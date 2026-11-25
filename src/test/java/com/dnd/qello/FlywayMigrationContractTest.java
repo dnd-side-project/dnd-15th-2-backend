@@ -5,6 +5,7 @@
  * Source scenario: TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-UNIT-026 (added 2026-10-09T18:14:46+09:00)
  * Source scenario: TEST-PLAN-GH-375-OPERATOR-ACCESS-LOG-INT-001 (V34 latest migration, added 2026-11-22T22:02:56+09:00)
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001 (V35 latest migration, added 2026-11-24T23:50:07+09:00)
+ * Source scenario: TEST-PLAN-GH-388-COORDINATE-ENCRYPTION-INT-001 (added 2026-11-25T01:43:04.889Z)
  */
 package com.dnd.qello;
 
@@ -79,6 +80,7 @@ class FlywayMigrationContractTest {
 				"V33__add_user_account_withdrawal.sql",
 				"V34__add_operator_access_log.sql",
 				"V35__add_operator_password_change_required.sql",
+				"V35__encrypt_exact_coordinates.sql",
 				"V36__add_location_consent_history.sql",
 				"V3__add_user_account_password_hash.sql",
 				"V4__add_user_account_optimistic_lock.sql",
