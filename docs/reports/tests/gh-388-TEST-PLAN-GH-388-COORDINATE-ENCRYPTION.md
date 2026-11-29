@@ -952,3 +952,18 @@ OCI는 2026-11-27T09:42:29Z 시작, 09:48:38Z 종료이며 E3_EXIT=0이다. SSH 
 - assumptions: 합성 데이터와 승인된 D3 경계 보정, §10.1의 사람 대체 수용 결정.
 - risks: 외부 지표 여덟 개 및 전체 peak RSS 미계측, 일부 조건의 큰 상대 지연, OCI/CI DB patch·arch 차이, dev key 주입 선행, migration 번호 충돌·기존 OSV 예외.
 - required_human_decisions: PR #389 반영·push와 리뷰 승인 여부, C9(#384) 먼저 병합한 뒤 C8 rebase/V36 번호 변경 및 재검증 시점, 별도 dev key 주입 인프라 Issue와 배포 판단. 이번 작업에서는 push·PR 수정·배포를 하지 않는다.
+
+### 10.13. 2026-11-29 C9(#384) 병합 후 rebase와 V37 재검증
+
+- 상태: PASS. 기준 `origin/main`은 `0253b090`(#384 병합), rebase 직후 HEAD는 `5b139218`다.
+- main에 #376의 V35와 #381의 V36이 있어 좌표 migration을 계획한 V36이 아니라 V37로 옮겼다(rebase 결합 승인 2026-11-29 @Byuntil, TASK.md). `V37__encrypt_exact_coordinates.sql`은 git mv만 수행했고 전후 Git blob은 `f3de31ba82ac7acf190be006118b19e3957ea246`로 동일하다.
+- 충돌 해결: `TASK.md`는 #388 계약을 유지했다. migration 계약·통합 테스트와 `schema-manifest.md`는 main의 #376·#381 검증과 설명을 보존하고 #388 항목을 더했다.
+- #381 결합 수정: 동의 테스트의 평문 `position` seed·조회를 `CoordinateProtector` 암호문으로 바꿨고, 스냅샷 비교는 bytea를 hex 내용으로 비교한다. 동의 migration 테스트는 V36 target까지만 적용한다. 위치 API를 호출하는 #388 테스트 두 개에는 명시적 동의 이력을 넣었다. production 코드는 바꾸지 않았다.
+- 최신 migration 37, V25 이후 적용 수 13을 검증한다. 좌표 migration INT-001~004는 빈 DB 및 V36 기준 upgrade로 검증한다.
+- 변경 후 DBML SHA-256: `3d4ecd7f4309f9fb9a8aa642bcff7e026065be2b21e39b703217dbee6841d3b6`, ERD SHA-256: `b5be1cda05f27ce6e5d75e613538e5425195ebaa503f80841c4f1cb47b05e4d1`. manifest 현행 표는 V36까지의 값을 유지한다.
+
+| 명령 | 결과 | 실제 실행 수 |
+| --- | --- | --- |
+| `./gradlew clean test integrationTest javaConventionCheck --console=plain` | exit 0, 5분 13초 | 단위 1,889 / 통합 1,031 |
+
+최종 XML은 `build/test-results/test/`의 229 suites 및 `build/test-results/integrationTest/`의 128 suites다. 두 suite 모두 실패·오류·skip 0이다. 성능 태그는 이번에 다시 실행하지 않았다. 매칭 SQL과 계산 코드는 바뀌지 않았기 때문이다.
