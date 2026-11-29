@@ -5,6 +5,7 @@
  * Source scenario: TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-UNIT-026 (added 2026-10-09T18:14:46+09:00)
  * Source scenario: TEST-PLAN-GH-375-OPERATOR-ACCESS-LOG-INT-001 (V34 latest migration, added 2026-11-22T22:02:56+09:00)
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001 (V35 latest migration, added 2026-11-24T23:50:07+09:00)
+ * Source scenario: TEST-PLAN-GH-388-COORDINATE-ENCRYPTION-INT-001 (added 2026-11-25T01:43:04.889Z)
  */
 package com.dnd.qello;
 
@@ -31,6 +32,47 @@ class FlywayMigrationContractTest {
 	private static final String ACCEPTED_DDL_SHA_256 = "cc93ba87aa5999bdd48589b63fa4da4e383270626fb36ecb7adac482ed3d95a7";
 	private static final String ACCEPTED_V2_SHA_256 = "c8daf71f9ce75fb75b6c30ecb49a4b2d912b887a34d8f602617c2ca8a27f4e04";
 	private static final String ACCEPTED_V8_SHA_256 = "082ed77d45bf48deaf31b9705baa979fd24633e78d3c3490a40421663eb852cb";
+	// 문자열 정렬이라 "V10"이 "V1_"보다 앞선다('0' < '_'). Flyway 자체는 버전을
+	// 수치로 비교해 순서에 영향이 없지만, 이 목록은 실제 디렉터리 정렬 순서와
+	// 일치해야 한다.
+	private static final List<String> EXPECTED_MIGRATIONS = List.of(
+			"V10__create_filtering_schema.sql",
+			"V11__add_filter_release_registry.sql",
+			"V12__add_direction_matching_outbox_contract.sql",
+			"V13__add_answer_moderation_job_deadline_and_outbox_contract.sql",
+			"V14__add_answer_moderation_retry_budget_and_release_gate.sql",
+			"V15__add_snapshot_health_and_emergency_migration.sql",
+			"V16__add_manual_review_priority_and_authority.sql",
+			"V17__add_notification_event_for_slack_manual_review.sql",
+			"V18__add_appeal_case_decision_and_window.sql",
+			"V19__add_report_case_and_evidence_snapshot.sql",
+			"V1__create_direction_communication_schema.sql",
+			"V20__add_operator_action_audit.sql",
+			"V21__add_user_account_nickname_uniqueness.sql",
+			"V22__add_user_account_profile_image.sql",
+			"V23__add_report_reporter_answer_suppression_index.sql",
+			"V24__add_notification_inbox_read_state.sql",
+			"V25__add_report_case_sla_and_manual_review_link.sql",
+			"V26__split_notification_user_setting.sql",
+			"V27__add_self_harm_sub_reason_and_evidence_purge_exception.sql",
+			"V28__add_push_dispatch_group_and_budget.sql",
+			"V29__seed_country_region_code.sql",
+			"V2__add_reactions_and_skip_pending.sql",
+			"V30__add_question_proposal_delete_and_mute.sql",
+			"V31__add_user_account_nickname_changed_at.sql",
+			"V32__allow_direction_post_moderation_target.sql",
+			"V33__add_user_account_withdrawal.sql",
+			"V34__add_operator_access_log.sql",
+			"V35__add_operator_password_change_required.sql",
+			"V36__add_location_consent_history.sql",
+			"V37__encrypt_exact_coordinates.sql",
+			"V3__add_user_account_password_hash.sql",
+			"V4__add_user_account_optimistic_lock.sql",
+			"V5__add_operator_credential.sql",
+			"V6__add_spring_session_tables.sql",
+			"V7__add_device_credential.sql",
+			"V8__widen_answer_visibility_to_recipients.sql",
+			"V9__require_country_before_user_account_creation.sql");
 
 	@Test
 	@DisplayName("V1은 승인된 독립 DDL과 동일하고 V2는 승인된 delta와 동일하다")
@@ -47,50 +89,11 @@ class FlywayMigrationContractTest {
 		assertThat(sha256(v2)).isEqualTo(ACCEPTED_V2_SHA_256);
 		assertThat(scriptConfiguration)
 				.containsEntry("executeInTransaction", "false");
-		// 문자열 정렬이라 "V10"이 "V1_"보다 앞선다('0' < '_'). Flyway 자체는 버전을
-		// 수치로 비교해 순서에 영향이 없지만, 이 목록은 실제 디렉터리 정렬 순서와
-		// 일치해야 한다.
-		assertThat(sqlMigrationNames()).containsExactly(
-				"V10__create_filtering_schema.sql",
-				"V11__add_filter_release_registry.sql",
-				"V12__add_direction_matching_outbox_contract.sql",
-				"V13__add_answer_moderation_job_deadline_and_outbox_contract.sql",
-				"V14__add_answer_moderation_retry_budget_and_release_gate.sql",
-				"V15__add_snapshot_health_and_emergency_migration.sql",
-				"V16__add_manual_review_priority_and_authority.sql",
-				"V17__add_notification_event_for_slack_manual_review.sql",
-				"V18__add_appeal_case_decision_and_window.sql",
-				"V19__add_report_case_and_evidence_snapshot.sql",
-				"V1__create_direction_communication_schema.sql",
-				"V20__add_operator_action_audit.sql",
-				"V21__add_user_account_nickname_uniqueness.sql",
-				"V22__add_user_account_profile_image.sql",
-				"V23__add_report_reporter_answer_suppression_index.sql",
-				"V24__add_notification_inbox_read_state.sql",
-				"V25__add_report_case_sla_and_manual_review_link.sql",
-				"V26__split_notification_user_setting.sql",
-				"V27__add_self_harm_sub_reason_and_evidence_purge_exception.sql",
-				"V28__add_push_dispatch_group_and_budget.sql",
-				"V29__seed_country_region_code.sql",
-				"V2__add_reactions_and_skip_pending.sql",
-				"V30__add_question_proposal_delete_and_mute.sql",
-				"V31__add_user_account_nickname_changed_at.sql",
-				"V32__allow_direction_post_moderation_target.sql",
-				"V33__add_user_account_withdrawal.sql",
-				"V34__add_operator_access_log.sql",
-				"V35__add_operator_password_change_required.sql",
-				"V36__add_location_consent_history.sql",
-				"V3__add_user_account_password_hash.sql",
-				"V4__add_user_account_optimistic_lock.sql",
-				"V5__add_operator_credential.sql",
-				"V6__add_spring_session_tables.sql",
-				"V7__add_device_credential.sql",
-				"V8__widen_answer_visibility_to_recipients.sql",
-				"V9__require_country_before_user_account_creation.sql");
+		assertThat(sqlMigrationNames()).containsExactlyElementsOf(EXPECTED_MIGRATIONS);
 	}
 
 	@Test
-	@DisplayName("TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-UNIT-026: V36까지 존재하며 V33은 유예 상태 값, 요청 시각 CHECK, sweep 부분 인덱스를 함께 추가한다")
+	@DisplayName("TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-UNIT-026: V37까지 존재하며 V33은 유예 상태 값, 요청 시각 CHECK, sweep 부분 인덱스를 함께 추가한다")
 	void v33AddsWithdrawalStateContract() throws IOException {
 		List<Integer> versions = sqlMigrationNames().stream()
 				.map(name -> Integer.parseInt(name.substring(1, name.indexOf("__"))))
@@ -98,7 +101,7 @@ class FlywayMigrationContractTest {
 				.toList();
 		String v33 = Files.readString(Path.of("src/main/resources/db/migration/V33__add_user_account_withdrawal.sql"));
 
-		assertThat(versions.get(versions.size() - 1)).isEqualTo(36);
+		assertThat(versions.get(versions.size() - 1)).isEqualTo(37);
 		assertThat(v33)
 				.contains("CHECK (status IN ('ACTIVE', 'WITHDRAWAL_PENDING', 'BLOCKED', 'DELETED'))")
 				.contains("ADD COLUMN withdrawal_requested_at TIMESTAMPTZ")
@@ -119,7 +122,7 @@ class FlywayMigrationContractTest {
 	}
 
 	@Test
-	@DisplayName("TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001: V36까지 존재하며 V35는 기존 행을 TRUE로 채우는 변경 필요 컬럼만 추가한다")
+	@DisplayName("TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001: V37까지 존재하며 V35는 기존 행을 TRUE로 채우는 변경 필요 컬럼만 추가한다")
 	void v35AddsPasswordChangeRequiredContract() throws IOException {
 		List<Integer> versions = sqlMigrationNames().stream()
 				.map(name -> Integer.parseInt(name.substring(1, name.indexOf("__"))))
@@ -128,7 +131,7 @@ class FlywayMigrationContractTest {
 		String v35 = Files.readString(
 				Path.of("src/main/resources/db/migration/V35__add_operator_password_change_required.sql"));
 
-		assertThat(versions.get(versions.size() - 1)).isEqualTo(36);
+		assertThat(versions.get(versions.size() - 1)).isEqualTo(37);
 		assertThat(v35)
 				.contains("ALTER TABLE operator_credential")
 				.contains("ADD COLUMN password_change_required BOOLEAN NOT NULL DEFAULT TRUE")

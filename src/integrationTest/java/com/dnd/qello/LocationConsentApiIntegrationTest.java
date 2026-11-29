@@ -8,6 +8,7 @@
  */
 package com.dnd.qello;
 
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -42,6 +43,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import com.dnd.qello.direction.gate.LocationCollectionGate;
 import com.dnd.qello.direction.gate.LocationCollectionGateProperties;
+import com.dnd.qello.direction.security.Coordinate;
+import com.dnd.qello.direction.security.CoordinateProtector;
+import com.dnd.qello.direction.security.CoordinatePurpose;
 import com.dnd.qello.filtering.moderation.NicknameModerationChecker;
 import com.dnd.qello.filtering.service.FilterReleaseRegistryService;
 import com.dnd.qello.notification.push.PushProvider;
@@ -76,6 +80,8 @@ class LocationConsentApiIntegrationTest extends PostgisContainerIntegrationTestS
 	private ObjectMapper mapper;
 	@Autowired
 	private LocationCollectionGate gate;
+	@Autowired
+	private CoordinateProtector coordinates;
 	@Autowired
 	private FilterReleaseRegistryService releases;
 	@MockitoSpyBean
@@ -184,8 +190,10 @@ class LocationConsentApiIntegrationTest extends PostgisContainerIntegrationTestS
 		assertThat(snapshot()).isEqualTo(before);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM direction_post WHERE sender_id = ?", Integer.class, user))
 				.isEqualTo(1);
-		assertThat(jdbc.queryForObject("SELECT ST_Y(position::geometry) FROM active_user_presence WHERE user_id = ?",
-				Double.class, user)).isEqualTo(37.512345);
+		byte[] stored = jdbc.queryForObject("SELECT position_ciphertext FROM active_user_presence WHERE user_id = ?",
+				byte[].class, user);
+		assertThat(coordinates.decrypt(stored, CoordinatePurpose.ACTIVE_USER_PRESENCE, user).latitude())
+				.isEqualByComparingTo("37.512345");
 	}
 
 	@Test
@@ -268,10 +276,12 @@ class LocationConsentApiIntegrationTest extends PostgisContainerIntegrationTestS
 
 	private void presence() {
 		jdbc.update("""
-				INSERT INTO active_user_presence (user_id, position, coarse_region_code, accuracy_m,
+				INSERT INTO active_user_presence (user_id, position_ciphertext, coarse_region_code, accuracy_m,
 					receive_allowed, location_at, expires_at)
-				VALUES (?, ST_SetSRID(ST_MakePoint(127,37.5),4326)::geography, 'KR', 1, true, ?, ?)
-				""", user, Timestamp.from(AT.minusSeconds(60)), Timestamp.from(AT.plusSeconds(3600)));
+				VALUES (?, ?, 'KR', 1, true, ?, ?)
+				""", user, coordinates.protect(new Coordinate(new BigDecimal("37.5"), new BigDecimal("127")),
+				CoordinatePurpose.ACTIVE_USER_PRESENCE, user), Timestamp.from(AT.minusSeconds(60)),
+				Timestamp.from(AT.plusSeconds(3600)));
 	}
 
 	private void consent() throws Exception {

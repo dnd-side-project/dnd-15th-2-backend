@@ -68,8 +68,8 @@ class NotificationPreferenceMigrationIntegrationTest extends PostgisContainerInt
 
 		MigrateResult result = migrateToLatest();
 
-		// V25~V36 12개가 적용된다. 새 migration을 추가하면 이 수를 함께 올린다.
-		assertThat(result.migrationsExecuted).isEqualTo(12);
+		// V25~V37 13개가 적용된다. 새 migration을 추가하면 이 수를 함께 올린다.
+		assertThat(result.migrationsExecuted).isEqualTo(13);
 		for (Map.Entry<String, Boolean> entry : ENABLED_BY_TYPE.entrySet()) {
 			assertThat(enabled(userId, entry.getKey())).isEqualTo(entry.getValue());
 		}
