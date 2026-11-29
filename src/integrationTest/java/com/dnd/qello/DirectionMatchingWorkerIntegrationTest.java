@@ -118,6 +118,10 @@ class DirectionMatchingWorkerIntegrationTest extends PostgisContainerIntegration
 		jdbc.update("DELETE FROM direction_segment");
 		jdbc.update("DELETE FROM direction_scheme");
 		jdbc.update("DELETE FROM approved_question");
+		jdbc.update("""
+				DELETE FROM location_consent_history WHERE user_id IN
+				(SELECT id FROM user_account WHERE coarse_region_code IN (?, ?))
+				""", REGION, OTHER_REGION);
 		jdbc.update("DELETE FROM user_account WHERE coarse_region_code = ?", REGION);
 		jdbc.update("DELETE FROM user_account WHERE coarse_region_code = ?", OTHER_REGION);
 		jdbc.update("DELETE FROM region_code WHERE code = ?", REGION);
@@ -146,6 +150,10 @@ class DirectionMatchingWorkerIntegrationTest extends PostgisContainerIntegration
 		presenceRepository.save(ActiveUserPresence.create(fixture.candidateIds().getFirst(),
 				new BigDecimal("37.51334567"), new BigDecimal("127.09876543"), null, REGION,
 				BigDecimal.ONE, true, at.minusSeconds(1), at.plusSeconds(7200)));
+		jdbc.update("""
+				INSERT INTO location_consent_history (user_id, terms_version, action, recorded_at)
+				VALUES (?, 'test-v1', 'CONSENT', ?)
+				""", fixture.senderId(), Timestamp.from(at.minusSeconds(120)));
 
 		long postId = submitThroughHttp(fixture, at);
 		Instant matchingAt = jdbc.queryForObject("""

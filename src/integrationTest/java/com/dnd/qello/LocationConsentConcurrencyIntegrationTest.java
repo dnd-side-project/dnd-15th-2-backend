@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -58,6 +59,9 @@ import com.dnd.qello.direction.domain.ActiveUserPresence;
 import com.dnd.qello.direction.error.DirectionErrorCode;
 import com.dnd.qello.direction.error.DirectionException;
 import com.dnd.qello.direction.repository.ActiveUserPresenceRepository;
+import com.dnd.qello.direction.security.Coordinate;
+import com.dnd.qello.direction.security.CoordinateProtector;
+import com.dnd.qello.direction.security.CoordinatePurpose;
 import com.dnd.qello.direction.service.DirectionPresenceService;
 import com.dnd.qello.filtering.moderation.NicknameModerationChecker;
 import com.dnd.qello.notification.push.PushProvider;
@@ -84,6 +88,8 @@ class LocationConsentConcurrencyIntegrationTest extends PostgisContainerIntegrat
 	private LocationConsentService consent;
 	@Autowired
 	private DirectionPresenceService presence;
+	@Autowired
+	private CoordinateProtector coordinates;
 	@Autowired
 	private AccountWithdrawalService withdrawal;
 	@Autowired
@@ -394,10 +400,12 @@ class LocationConsentConcurrencyIntegrationTest extends PostgisContainerIntegrat
 
 	private void seedPresence(long id) {
 		jdbc.update("""
-				INSERT INTO active_user_presence (user_id, position, coarse_region_code, accuracy_m, receive_allowed,
-					location_at, expires_at)
-				VALUES (?, ST_SetSRID(ST_MakePoint(127,37.5),4326)::geography, 'KR', 1, true, ?, ?)
-				""", id, Timestamp.from(AT.minusSeconds(60)), Timestamp.from(AT.plusSeconds(3600)));
+				INSERT INTO active_user_presence (user_id, position_ciphertext, coarse_region_code, accuracy_m,
+					receive_allowed, location_at, expires_at)
+				VALUES (?, ?, 'KR', 1, true, ?, ?)
+				""", id, coordinates.protect(new Coordinate(new BigDecimal("37.5"), new BigDecimal("127")),
+				CoordinatePurpose.ACTIVE_USER_PRESENCE, id), Timestamp.from(AT.minusSeconds(60)),
+				Timestamp.from(AT.plusSeconds(3600)));
 	}
 
 	private DirectionPresenceService.UpdateCommand command() {
@@ -436,9 +444,13 @@ class LocationConsentConcurrencyIntegrationTest extends PostgisContainerIntegrat
 	private List<Map<String, Object>> independentRows(String table, long id) throws SQLException {
 		try (Connection connection = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(),
 				postgres.getPassword())) {
-			return new JdbcTemplate(new SingleConnectionDataSource(connection, true))
+			List<Map<String, Object>> rows = new JdbcTemplate(new SingleConnectionDataSource(connection, true))
 					.queryForList("SELECT * FROM " + table + " WHERE user_id = ? ORDER BY user_id"
 							+ (table.equals("location_consent_history") ? ", id" : ""), id);
+			// byte[]는 참조로 비교되므로 암호문 컬럼은 내용으로 비교되도록 hex로 바꾼다.
+			rows.forEach(row -> row.replaceAll(
+					(column, value) -> value instanceof byte[] bytes ? HexFormat.of().formatHex(bytes) : value));
+			return rows;
 		}
 	}
 

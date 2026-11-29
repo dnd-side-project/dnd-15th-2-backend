@@ -112,6 +112,10 @@ class CoordinateProtectionFailureIntegrationTest extends PostgisContainerIntegra
 				"direction_segment", "direction_scheme", "approved_question")) {
 			jdbc.update("DELETE FROM " + table);
 		}
+		jdbc.update("""
+				DELETE FROM location_consent_history WHERE user_id IN
+				(SELECT id FROM user_account WHERE coarse_region_code = ?)
+				""", REGION);
 		jdbc.update("DELETE FROM user_account WHERE coarse_region_code = ?", REGION);
 		jdbc.update("DELETE FROM region_code WHERE code = ?", REGION);
 		jdbc.update("""
@@ -319,10 +323,15 @@ class CoordinateProtectionFailureIntegrationTest extends PostgisContainerIntegra
 	}
 
 	private long account(String nickname) {
-		return jdbc.queryForObject("""
+		long id = jdbc.queryForObject("""
 				INSERT INTO user_account (role, country_code, status, coarse_region_code, locale, timezone, nickname)
 				VALUES ('USER', 'KR', 'ACTIVE', ?, 'ko-KR', 'Asia/Seoul', ?) RETURNING id
 				""", Long.class, REGION, nickname);
+		jdbc.update("""
+				INSERT INTO location_consent_history (user_id, terms_version, action, recorded_at)
+				VALUES (?, 'test-v1', 'CONSENT', ?)
+				""", id, Timestamp.from(at.minusSeconds(120)));
+		return id;
 	}
 
 	@TestConfiguration(proxyBeanMethods = false)
