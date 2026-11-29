@@ -4,7 +4,7 @@
 > GitHub Issue: `#381`
 > Branch: `feat/gh-381-location-consent-history`
 > Commit: `c1d00f82`
-> 2026-11-24 rebase 및 V35 재검증 결과는 §10에 기록한다. 위 commit과 §3은 최초 구현 검증 이력이다.
+> 2026-11-24 rebase 및 V35 재검증 결과는 §10, 2026-11-29 rebase 및 V36 재검증 결과는 §11에 기록한다. 위 commit과 §3은 최초 구현 검증 이력이다.
 
 ## 1. Executive summary
 
@@ -74,7 +74,7 @@ pr-ready에서 로컬 stacked base가 다른 worktree에 checkout되어 fast-for
 | UNIT-008 | PASS | `LocationConsentPropertiesTest.acceptsValidConfiguration`, `rejectsInvalidConfigurationWithoutExposingValue` | B1 on/off와 1~100자 경계 |
 | UNIT-009 | PASS | `LocationConsentErrorCodeTest.exposesApprovedConsentErrorMappings`, `directionErrorCodesAreUnique` | 403 DIR-APP-009 / 409 DIR-APP-010, wire code 유일성 |
 | UNIT-010 | PASS | `LocationConsentControllerMockMvcTest.consentUsesAuthenticatedSubjectAndServerTime`, `withdrawalIgnoresExternalTarget`, `currentReadsOnlyAuthenticatedSubjectWithoutAppend`, `rejectsUnauthenticatedRequestsAcrossAllRoutes` | 본인 subject·공통 200·401 |
-| INT-001 | PASS | `LocationConsentPersistenceIntegrationTest.migratesFreshAndV34WithoutChangingHistory` | 빈 DB/V34→V35, checksum·FK·NOT NULL·CHECK·인덱스·RESTRICT |
+| INT-001 | PASS | `LocationConsentPersistenceIntegrationTest.migratesFreshAndV35WithoutChangingHistory` | 빈 DB/V35→V36, checksum·FK·NOT NULL·CHECK·인덱스·RESTRICT |
 | INT-002 | PASS | `LocationConsentPersistenceIntegrationTest.appendsEverySuccessfulRequestAndKeepsEarlierRows`, `withdrawalChoosesLatestVersionOrCurrentWhenEmpty` | 요청별 행 추가, 이전/타인 행 불변, GET 무쓰기 |
 | INT-003 | PASS | `LocationConsentPersistenceIntegrationTest.latestIdWinsOverVersionAndRecordedTime` | 전체 최신 id 우선, 과거 동의 부활 방지 |
 | INT-004 | PASS | `LocationConsentApiIntegrationTest.rejectsPresenceWithoutCurrentConsent` | 세 미동의 상태 × 기존 presence 유무, 전체 snapshot 불변 |
@@ -213,7 +213,7 @@ src/main/java/com/dnd/qello/direction/web/ActiveUserPresenceApiSpec.java
 src/main/java/com/dnd/qello/direction/web/DirectionPostApiSpec.java
 src/main/java/com/dnd/qello/direction/web/request/LocationConsentRequest.java
 src/main/java/com/dnd/qello/direction/web/response/LocationConsentResponse.java
-src/main/resources/db/migration/V35__add_location_consent_history.sql
+src/main/resources/db/migration/V36__add_location_consent_history.sql
 src/main/resources/application.yml
 src/main/resources/application-dev.yml
 src/main/resources/application-local.yml
@@ -277,3 +277,21 @@ src/integrationTest/resources/application-test.yml
 최초 통합 실패는 `build/resources`에 남은 이전 V34 동의 SQL과 main V34 operator SQL의 중복 때문이었다. 소스가 아닌 stale 빌드 리소스를 Gradle clean으로 재생성한 후 통과했다. 검사나 SQL을 우회·수정하지 않았다.
 이번 재실행 결과가 §3의 최초 실행 수보다 최신이며, 별도 성능 태그·운영 배포는 여전히 미실행이다.
 이미 V34 동의 migration을 적용한 기존 DB의 자동 변경은 수행하지 않았다. 해당 DB가 있다면 별도 승인된 이력 정합성 확인이 필요하다. push는 수행하지 않는다.
+
+## 11. 2026-11-29 main rebase 및 V36 재검증
+
+- 상태: PASS. 기준 `origin/main`은 `e00736f4`, rebase 직후 HEAD는 `97ebf8d4`다.
+- main의 #376이 `V35__add_operator_password_change_required.sql`을 추가해 동의 이력 migration을 V36으로 옮겼다(번호 변경 승인 2026-11-29 @Byuntil).
+- 충돌 해결: `TASK.md`는 #381 계약을 유지했다. `FlywayMigrationContractTest`는 main의 V34·V35 operator 검증을 보존하고 동의 migration 목록과 최신 버전 기대값만 V36으로 바꿨다.
+- `V36__add_location_consent_history.sql`은 git mv만 수행했다. 전후 Git blob은 `a6d0683700179cbb91e24733903bd5854d0a318f`로 동일하다. main의 V35 operator SQL과 production 로직은 변경하지 않았다.
+- 최신 migration 36, 전체 테이블 56, V25 이후 적용 수 12를 검증한다. INT-001은 빈 DB 및 V35→V36 upgrade를 검증한다.
+- DBML·ERD·manifest의 동의 버전을 V36으로 바꿨다. manifest 현행 체크섬은 변경 후 파일로 다시 계산했고 #376 값은 이력 표로 옮겼다.
+
+| 명령 | 결과 | 실제 실행 수 |
+| --- | --- | --- |
+| `./gradlew test javaConventionCheck --console=plain` | exit 0 | 단위 1,716 |
+| `./gradlew integrationTest --console=plain` | exit 0 | 통합 966 |
+
+최종 XML은 `build/test-results/test/`의 223 suites 및 `build/test-results/integrationTest/`의 122 suites다. 두 suite 모두 실패·오류·skip 0이다.
+`build/resources/main/db/migration`에 이전 V35 동의 SQL이 남지 않았음을 확인했다.
+이미 V34 또는 V35 동의 migration을 적용한 기존 DB의 자동 변경은 수행하지 않았다.
