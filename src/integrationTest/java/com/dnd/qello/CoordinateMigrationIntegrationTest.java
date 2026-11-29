@@ -23,15 +23,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class CoordinateMigrationIntegrationTest extends PostgisContainerIntegrationTestSupport {
 
 	@Test
-	@DisplayName("INT-001: 빈 DB에서 V35를 한 번 적용하고 재실행과 checksum 검증이 성공한다")
+	@DisplayName("INT-001: 빈 DB에서 V37을 한 번 적용하고 재실행과 checksum 검증이 성공한다")
 	void migratesEmptyDatabaseExactlyOnce() {
 		try (var database = CoordinateEncryptionTestFixture.database()) {
 			var flyway = database.flyway(null);
-			assertThat(flyway.migrate().migrationsExecuted).isEqualTo(35);
+			assertThat(flyway.migrate().migrationsExecuted).isEqualTo(37);
 			flyway.validate();
 			assertThat(flyway.migrate().migrationsExecuted).isZero();
 			assertThat(database.jdbc().queryForObject("""
-					SELECT count(*) FROM flyway_schema_history WHERE version = '35' AND success
+					SELECT count(*) FROM flyway_schema_history WHERE version = '37' AND success
 					""", Integer.class)).isEqualTo(1);
 			assertCiphertextCatalog(database.jdbc());
 		}
@@ -41,7 +41,7 @@ class CoordinateMigrationIntegrationTest extends PostgisContainerIntegrationTest
 	@DisplayName("INT-002: 정확 presence만 삭제하고 원점을 잃은 미완료 글만 MATCH_FAILED로 닫는다")
 	void discardsOnlyApprovedPlaintextAndPreservesMetadata() {
 		try (var database = CoordinateEncryptionTestFixture.database()) {
-			database.flyway("34").migrate();
+			database.flyway("36").migrate();
 			JdbcTemplate jdbc = database.jdbc();
 			List<Map<String, Object>> oldChecksums = jdbc.queryForList(
 					"SELECT version, checksum FROM flyway_schema_history WHERE success ORDER BY installed_rank");
@@ -84,7 +84,7 @@ class CoordinateMigrationIntegrationTest extends PostgisContainerIntegrationTest
 					FROM direction_post ORDER BY id
 					""")).isEqualTo(postsBefore);
 			assertThat(jdbc.queryForList("""
-					SELECT version, checksum FROM flyway_schema_history WHERE success AND version <> '35'
+					SELECT version, checksum FROM flyway_schema_history WHERE success AND version <> '37'
 					ORDER BY installed_rank
 					""")).isEqualTo(oldChecksums);
 		}
@@ -94,7 +94,7 @@ class CoordinateMigrationIntegrationTest extends PostgisContainerIntegrationTest
 	@DisplayName("INT-003: 상태 갱신 실패는 앞선 presence 삭제와 이력을 rollback하고 재시도는 한 번 성공한다")
 	void rollsBackWholeMigrationWhenStateUpdateFails() {
 		try (var database = CoordinateEncryptionTestFixture.database()) {
-			database.flyway("34").migrate();
+			database.flyway("36").migrate();
 			JdbcTemplate jdbc = database.jdbc();
 			long user = CoordinateEncryptionTestFixture.user(jdbc);
 			CoordinateEncryptionTestFixture.oldPresence(jdbc, user, true, null);
@@ -119,7 +119,7 @@ class CoordinateMigrationIntegrationTest extends PostgisContainerIntegrationTest
 					WHERE table_name = 'post_audience' AND column_name = 'origin_position_ciphertext'
 					""", Integer.class)).isZero();
 			assertThat(jdbc.queryForObject(
-					"SELECT count(*) FROM flyway_schema_history WHERE version = '35'", Integer.class)).isZero();
+					"SELECT count(*) FROM flyway_schema_history WHERE version = '37'", Integer.class)).isZero();
 			jdbc.execute("DROP TRIGGER coordinate_fail_update ON direction_post");
 			jdbc.execute("DROP FUNCTION coordinate_fail_update()");
 			assertThat(database.flyway(null).migrate().migrationsExecuted).isEqualTo(1);
@@ -132,7 +132,7 @@ class CoordinateMigrationIntegrationTest extends PostgisContainerIntegrationTest
 	void restoresSyntheticBackupOnlyToSeparateDatabase() throws Exception {
 		try (var database = CoordinateEncryptionTestFixture.database();
 				var restored = CoordinateEncryptionTestFixture.database()) {
-			database.flyway("34").migrate();
+			database.flyway("36").migrate();
 			long user = CoordinateEncryptionTestFixture.user(database.jdbc());
 			CoordinateEncryptionTestFixture.oldPresence(database.jdbc(), user, true, null);
 			long post = CoordinateEncryptionTestFixture.post(database.jdbc(), user, "MATCHING");

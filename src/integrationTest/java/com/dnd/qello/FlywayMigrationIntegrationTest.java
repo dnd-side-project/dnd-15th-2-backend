@@ -31,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-INT-001 (V33 latest version and catalog, added 2026-10-09T18:47:28+09:00),
  * TEST-PLAN-GH-375-OPERATOR-ACCESS-LOG-INT-001 (V34 latest version and catalog, added 2026-11-22T22:02:56+09:00),
  * TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001 (V35 latest version, column and backfill, added 2026-11-24T23:50:07+09:00)
- * Source scenario: TEST-PLAN-GH-388-COORDINATE-ENCRYPTION-INT-001 (V35 catalog, added 2026-11-24T17:42:01.738Z)
+ * Source scenario: TEST-PLAN-GH-388-COORDINATE-ENCRYPTION-INT-001 (V37 catalog, added 2026-11-24T17:42:01.738Z)
  */
 @SpringBootTest
 @ActiveProfiles({"test", "flyway-migration"})
@@ -175,7 +175,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"ct_media_status_preserves_content",
 			"ct_answer_reaction_reactor_can_view");
 
-	private static final int LATEST_MIGRATION_VERSION = 36;
+	private static final int LATEST_MIGRATION_VERSION = 37;
 
 	@Autowired
 	private Flyway flyway;

@@ -91,9 +91,9 @@ class LocationConsentPersistenceIntegrationTest extends PostgisContainerIntegrat
 			before = jdbc.queryForList("SELECT version, checksum FROM " + schema
 					+ ".flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank");
 		}
-		assertThat(migration(null).migrate().migrationsExecuted).isEqualTo(upgrade ? 1 : 36);
-		assertThat(migration(null).validateWithResult().validationSuccessful).isTrue();
-		assertThat(migration(null).migrate().migrationsExecuted).isZero();
+		assertThat(migration("36").migrate().migrationsExecuted).isEqualTo(upgrade ? 1 : 36);
+		assertThat(migration("36").validateWithResult().validationSuccessful).isTrue();
+		assertThat(migration("36").migrate().migrationsExecuted).isZero();
 		if (upgrade) {
 			assertThat(jdbc.queryForList("SELECT version, checksum FROM " + schema
 					+ ".flyway_schema_history WHERE success AND version::int <= 35 ORDER BY installed_rank"))

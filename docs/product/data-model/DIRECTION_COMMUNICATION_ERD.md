@@ -330,7 +330,7 @@ Issue #115는 방향글 제출과 수신자 매칭 사이의 경계를 transacti
 
 **짧은 TTL의 정확 좌표를 `active_user_presence`에 저장하고 외부에는 흐린 값만 제공한다.**
 
-- ADR-0009와 V35는 정확 좌표를 `active_user_presence.position_ciphertext`와 `post_audience.origin_position_ciphertext`의 nullable `bytea`로 저장한다. 좌표 전용 AES-256-GCM 키를 사용하며 version·key ID·table/column 용도·행 ID를 AAD로 인증한다.
+- ADR-0009와 V37은 정확 좌표를 `active_user_presence.position_ciphertext`와 `post_audience.origin_position_ciphertext`의 nullable `bytea`로 저장한다. 좌표 전용 AES-256-GCM 키를 사용하며 version·key ID·table/column 용도·행 ID를 AAD로 인증한다.
 - 앱만 좌표를 복호화한다. DB는 계정·만료·수신 허용·차단 조건과 정렬 자료를 한 snapshot으로 읽고, 앱은 GeographicLib WGS84로 거리·방위·역방위를 계산한다. 공간 GiST는 제거하며 후보를 미리 LIMIT하지 않는다.
 - 정확 좌표는 API 응답, 로그, 분석 이벤트, Outbox payload에 넣지 않는다. 외부에는 `distance_band`와 `coarse_region_code`만 나간다(불변식 13).
 - `expires_at`이 지난 좌표는 후보 탐색에서 제외한다. 실제 보존·삭제 기간은 P07에서 확정한다.
@@ -338,7 +338,7 @@ Issue #115는 방향글 제출과 수신자 매칭 사이의 경계를 transacti
 
 이 결정으로 매칭 파이프라인이 정확 좌표를 전제해도 되는 것이 확정됐다. 다만 실제 사용자 좌표를 수집하기 전에 데이터 흐름·접근 권한·로그 제외·암호화·삭제 작업에 대한 Security/Privacy 승인은 여전히 필요하다.
 
-V35는 정확 좌표가 있던 기존 presence를 삭제하고 셀만 있는 행은 보존한다. 모든
+V37은 정확 좌표가 있던 기존 presence를 삭제하고 셀만 있는 행은 보존한다. 모든
 기존 audience 원점은 폐기하지만 방향·거리 범위·시각·셀 등 메타데이터는 보존한다.
 정확 원점을 잃는 SUBMITTED·SAFETY_CHECKING·MATCHING·REVIEW_HELD 글만
 MATCH_FAILED로 닫으며 기존 Outbox·수신자·슬롯 이력은 변경하지 않는다.

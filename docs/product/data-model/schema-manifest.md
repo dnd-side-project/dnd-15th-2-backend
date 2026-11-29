@@ -28,8 +28,8 @@ V1~V28 스냅샷 집계와 과거 checksum은 해당 시점의 기록으로 보�
 
 ## V1~V28 스냅샷 파일 체크섬
 
-아래 해시는 V34까지의 이전 검증 값이다. V35 변경 파일의 해시와 실행 검증은
-아래 V35 절에서 별도로 기록하며, 이전 전체 카탈로그 집계를 V35 실측으로 해석하지 않는다.
+아래 해시는 V36까지의 이전 검증 값이다. V37 변경 파일의 해시와 실행 검증은
+아래 V37 절에서 별도로 기록하며, 이전 전체 카탈로그 집계를 V37 실측으로 해석하지 않는다.
 
 | Artifact | SHA-256 | 검증 시점·의미 |
 | --- | --- | --- |
@@ -297,9 +297,9 @@ V35가 위 인벤토리의 테이블에 더한 컬럼이다. 위 집계 수치�
 | --- | --- | --- | --- |
 | V35 (#376) | `operator_credential` | `password_change_required` | `BOOLEAN NOT NULL DEFAULT TRUE`. 기존 행은 TRUE로 채운다 |
 
-## V35 좌표 암호화 전환 (Issue #388)
+## V37 좌표 암호화 전환 (Issue #388)
 
-- migration: `V35__encrypt_exact_coordinates.sql`, ADR-0009.
+- migration: `V37__encrypt_exact_coordinates.sql`, ADR-0009.
 - `active_user_presence.position` geography를 제거하고 마지막 ordinal에
   `position_ciphertext bytea`를 추가한다. 열 수 8은 유지한다.
 - `post_audience.origin_position` geography를 제거하고 마지막 ordinal에
@@ -311,10 +311,10 @@ V35가 위 인벤토리의 테이블에 더한 컬럼이다. 위 집계 수치�
   전부 폐기하며 원점을 잃은 미완료 상태만 MATCH_FAILED로 전이한다.
   메타데이터·수신자·슬롯·Outbox 이력은 보존한다.
 - schema 정의 변경과 폐기는 하나의 Flyway transaction이다. 이미 적용된
-  V1~V34 파일은 수정하지 않는다. 복구는 migration 전 백업 복원으로만 가능하다.
-- 빈 DB·V34 업그레이드·실패 rollback·합성 백업 복원 검증과 현재 문서 해시는
+  V1~V36 파일은 수정하지 않는다. 복구는 migration 전 백업 복원으로만 가능하다.
+- 빈 DB·V36 업그레이드·실패 rollback·합성 백업 복원 검증과 현재 문서 해시는
   `docs/reports/tests/gh-388-TEST-PLAN-GH-388-COORDINATE-ENCRYPTION.md`에 기록한다.
-- #381(PR #384)도 V35를 사용하므로 나중에 병합되는 쪽에서 migration 번호를 이동한다.
+- #376이 V35, #381(PR #384)이 V36을 먼저 사용해 이 migration은 V37로 이동했다(2026-11-29).
 
 ## 2026-09-29 검증 근거와 한계
 
