@@ -175,7 +175,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"ct_media_status_preserves_content",
 			"ct_answer_reaction_reactor_can_view");
 
-	private static final int LATEST_MIGRATION_VERSION = 35;
+	private static final int LATEST_MIGRATION_VERSION = 36;
 
 	@Autowired
 	private Flyway flyway;
