@@ -1,6 +1,7 @@
 /**
  * Created at: 2026-11-24T17:42:01Z
  * Source scenario: TEST-PLAN-GH-388-COORDINATE-ENCRYPTION-INT-001 through INT-004
+ * Source scenario: TEST-PLAN-GH-395-COORDINATE-PURGE-INT-009 (V37 target pinned after V38, added 2026-12-03T18:14:02Z)
  */
 package com.dnd.qello;
 
@@ -26,7 +27,8 @@ class CoordinateMigrationIntegrationTest extends PostgisContainerIntegrationTest
 	@DisplayName("INT-001: 빈 DB에서 V37을 한 번 적용하고 재실행과 checksum 검증이 성공한다")
 	void migratesEmptyDatabaseExactlyOnce() {
 		try (var database = CoordinateEncryptionTestFixture.database()) {
-			var flyway = database.flyway(null);
+			// V38(#395) 이후에도 V37 단독 적용 계약을 그대로 검증하도록 target을 고정한다.
+			var flyway = database.flyway("37");
 			assertThat(flyway.migrate().migrationsExecuted).isEqualTo(37);
 			flyway.validate();
 			assertThat(flyway.migrate().migrationsExecuted).isZero();
@@ -62,7 +64,8 @@ class CoordinateMigrationIntegrationTest extends PostgisContainerIntegrationTest
 					SELECT id, sender_id, body_text, moderation_status, expires_at, published_at, deleted_at
 					FROM direction_post ORDER BY id
 					""");
-			database.flyway(null).migrate();
+			// V38(#395) 이후에도 V37 단독 변화만 비교하도록 target을 고정한다.
+			database.flyway("37").migrate();
 
 			assertDeliveryHistory(jdbc, recipientsBefore, slotsBefore, outboxBefore);
 			assertThat(jdbc.queryForList("SELECT user_id FROM active_user_presence", Long.class))
@@ -109,7 +112,7 @@ class CoordinateMigrationIntegrationTest extends PostgisContainerIntegrationTest
 					FOR EACH ROW EXECUTE FUNCTION coordinate_fail_update()
 					""");
 
-			assertThatThrownBy(() -> database.flyway(null).migrate()).isInstanceOf(FlywayException.class);
+			assertThatThrownBy(() -> database.flyway("37").migrate()).isInstanceOf(FlywayException.class);
 			assertThat(jdbc.queryForObject("SELECT count(*) FROM active_user_presence WHERE position IS NOT NULL",
 					Integer.class)).isEqualTo(1);
 			assertThat(jdbc.queryForObject("SELECT status FROM direction_post WHERE id = ?", String.class, post))
@@ -122,8 +125,8 @@ class CoordinateMigrationIntegrationTest extends PostgisContainerIntegrationTest
 					"SELECT count(*) FROM flyway_schema_history WHERE version = '37'", Integer.class)).isZero();
 			jdbc.execute("DROP TRIGGER coordinate_fail_update ON direction_post");
 			jdbc.execute("DROP FUNCTION coordinate_fail_update()");
-			assertThat(database.flyway(null).migrate().migrationsExecuted).isEqualTo(1);
-			assertThat(database.flyway(null).migrate().migrationsExecuted).isZero();
+			assertThat(database.flyway("37").migrate().migrationsExecuted).isEqualTo(1);
+			assertThat(database.flyway("37").migrate().migrationsExecuted).isZero();
 		}
 	}
 

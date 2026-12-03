@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * TEST-PLAN-GH-375-OPERATOR-ACCESS-LOG-INT-001 (V34 latest version and catalog, added 2026-11-22T22:02:56+09:00),
  * TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001 (V35 latest version, column and backfill, added 2026-11-24T23:50:07+09:00)
  * Source scenario: TEST-PLAN-GH-388-COORDINATE-ENCRYPTION-INT-001 (V37 catalog, added 2026-11-24T17:42:01.738Z)
+ * Source scenario: TEST-PLAN-GH-395-COORDINATE-PURGE-INT-009 (V38 latest version and purge indexes, added 2026-12-03T18:14:02Z)
  */
 @SpringBootTest
 @ActiveProfiles({"test", "flyway-migration"})
@@ -82,6 +83,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"uq_media_attachment_answer_order",
 			"region_code_parent_idx",
 			"active_user_presence_expiry_idx",
+			"active_user_presence_purge_idx",
 			"approved_question_active_idx",
 			"uq_direction_scheme_active",
 			"user_account_region_idx",
@@ -93,6 +95,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"direction_post_question_idx",
 			"direction_post_region_idx",
 			"post_audience_segment_idx",
+			"post_audience_origin_purge_idx",
 			"post_recipient_region_idx",
 			"answer_region_idx",
 			"report_target_user_idx",
@@ -175,7 +178,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"ct_media_status_preserves_content",
 			"ct_answer_reaction_reactor_can_view");
 
-	private static final int LATEST_MIGRATION_VERSION = 37;
+	private static final int LATEST_MIGRATION_VERSION = 38;
 
 	@Autowired
 	private Flyway flyway;
@@ -278,7 +281,10 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 		// 됐다.
 		// V34(#375)가 접근 기록 기간 조회·파기용 operator_access_log_occurred_at_idx 1개를 추가해 72가
 		// 됐다.
-		assertThat(EXPECTED_INDEXES).hasSize(71);
+		// V38(#395)이 좌표 파기 조회용 active_user_presence_purge_idx,
+		// post_audience_origin_purge_idx 2개를 추가해
+		// 73이 됐다.
+		assertThat(EXPECTED_INDEXES).hasSize(73);
 		assertThat(EXPECTED_FUNCTIONS).hasSize(11);
 		assertThat(EXPECTED_TRIGGERS).hasSize(10);
 
