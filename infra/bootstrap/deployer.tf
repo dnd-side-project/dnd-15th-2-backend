@@ -228,3 +228,8 @@ resource "aws_iam_role_policy_attachment" "infra_deployer_test_server_compute" {
   role       = aws_iam_role.infra_deployer.name
   policy_arn = aws_iam_policy.test_server_compute.arn
 }
+
+resource "aws_iam_role_policy_attachment" "infra_deployer_test_server_antivirus" {
+  role       = aws_iam_role.infra_deployer.name
+  policy_arn = aws_iam_policy.test_server_antivirus.arn
+}
