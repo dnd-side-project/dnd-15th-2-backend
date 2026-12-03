@@ -1,6 +1,7 @@
 /*
  * Created at: 2026-11-24T23:50:07+09:00
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-UNIT-016
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-UNIT-011 (added 2026-12-04T03:10:25+09:00)
  */
 package com.dnd.qello.auth.web;
 
@@ -60,6 +61,29 @@ class AuthEntryPointsTest {
 	@MethodSource("csrfFailures")
 	void csrfFailureKeepsCommonForbidden(String name, AccessDeniedException exception) throws Exception {
 		authenticate("ROLE_OPERATOR_PASSWORD_CHANGE");
+
+		MockHttpServletResponse response = deny(exception);
+
+		assertThat(response.getStatus()).isEqualTo(403);
+		assertThat(errorCode(response)).isEqualTo("CMN-DOM-001");
+	}
+
+	@Test
+	@DisplayName("UNIT-011: OTP 대기 세션의 권한 거부는 403 AUT-APP-012다")
+	void otpPendingSessionGetsVerificationRequiredCode() throws Exception {
+		authenticate("ROLE_OPERATOR_OTP_PENDING");
+
+		MockHttpServletResponse response = deny(new AccessDeniedException("Access Denied"));
+
+		assertThat(response.getStatus()).isEqualTo(403);
+		assertThat(errorCode(response)).isEqualTo("AUT-APP-012");
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@DisplayName("UNIT-011: OTP 대기 세션이라도 CSRF 거부는 공통 403이다")
+	@MethodSource("csrfFailures")
+	void otpPendingCsrfFailureKeepsCommonForbidden(String name, AccessDeniedException exception) throws Exception {
+		authenticate("ROLE_OPERATOR_OTP_PENDING");
 
 		MockHttpServletResponse response = deny(exception);
 

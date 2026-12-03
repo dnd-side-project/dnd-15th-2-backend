@@ -361,13 +361,15 @@ Table operator_credential [headercolor: #4E79A7] {
   role user_role [not null, default: 'OPERATOR', note: 'user_account.role과 복합 외래키를 이루기 위한 사본. 항상 OPERATOR다.; SQL type VARCHAR(20)']
   login_id varchar(50) [not null, note: '백오피스 로그인 식별자. 소문자만 허용한다.']
   password_hash varchar(255) [not null, note: '검증된 비밀번호 해시. 평문은 저장하지 않는다.']
-  failed_attempt_count smallint [not null, default: 0, note: '연속 로그인 실패 횟수. 성공하면 0으로 되돌린다.']
+  failed_attempt_count smallint [not null, default: 0, note: '연속 로그인 실패 횟수. 비밀번호·OTP 실패를 합산하고 OTP까지 성공하면 0으로 되돌린다(V38, #377).']
   locked_until timestamptz [note: '잠금이 풀리는 시각. 잠겨 있지 않으면 NULL이다.']
   password_updated_at timestamptz [not null, default: `clock_timestamp()`, note: '비밀번호 마지막 변경 시각. qello.auth.operator-password.max-age가 지나면 다음 로그인부터 변경을 요구한다(V35, #376).']
   password_change_required boolean [not null, default: true, note: '초기 비밀번호 여부(V35, #376). 시드 발급은 TRUE, 운영자가 직접 바꾸면 FALSE. TRUE면 변경 전까지 운영자 API를 막는다.']
-  last_login_at timestamptz [note: '마지막 로그인 성공 시각']
+  last_login_at timestamptz [note: '마지막 로그인 성공 시각. #377부터 OTP까지 통과한 시각이다.']
   created_at timestamptz [not null, default: `clock_timestamp()`, note: '행이 생성된 시각']
   updated_at timestamptz [not null, default: `clock_timestamp()`, note: '마지막으로 변경된 시각']
+  otp_secret_ciphertext bytea [note: 'TOTP secret의 AES-256-GCM envelope(V38, #377, ADR-0010). AAD에 운영자 user_id를 넣는다. NULL이면 OTP 미등록이며 로그인할 수 없다.']
+  otp_last_used_step bigint [note: '마지막으로 통과한 TOTP time step(Unix 초 / 30). 이 값 이하 step의 코드는 다시 받지 않는다(V38, #377).']
 
   indexes {
     login_id [unique, name: 'uq_operator_credential_login_id', note: '로그인 식별자는 계정 간 유일하다. CHECK가 소문자만 허용하므로 대소문자 차이로 같은 식별자가 둘 생기지 않는다']
@@ -375,12 +377,13 @@ Table operator_credential [headercolor: #4E79A7] {
 
 
   Note: '''
-테이블 설명: 백오피스 운영자의 로그인 자격증명과 잠금 상태를 관리하는 테이블이다. 필요 이유: 계정 생명주기와 자격증명 생명주기의 변경 주기가 다르고, 일반 사용자가 운영자 때문에 존재하는 NULL 컬럼을 들고 다니지 않게 한다. (user_id, role) 복합 외래키로 USER 계정에 자격증명이 붙는 것을 DB가 거절한다. V5 migration에서 추가되었다. V35(#376)가 초기 비밀번호 판별 컬럼 password_change_required를 추가했다.
+테이블 설명: 백오피스 운영자의 로그인 자격증명과 잠금 상태를 관리하는 테이블이다. 필요 이유: 계정 생명주기와 자격증명 생명주기의 변경 주기가 다르고, 일반 사용자가 운영자 때문에 존재하는 NULL 컬럼을 들고 다니지 않게 한다. (user_id, role) 복합 외래키로 USER 계정에 자격증명이 붙는 것을 DB가 거절한다. V5 migration에서 추가되었다. V35(#376)가 초기 비밀번호 판별 컬럼 password_change_required를 추가했다. V38(#377)이 TOTP 2차 인증의 암호화 secret과 마지막 통과 step 컬럼을 추가했다.
 
 Flyway CHECK constraints (SQL):
 ck_operator_credential_failed_attempt: CHECK (failed_attempt_count >= 0)
 ck_operator_credential_locked_until: CHECK (locked_until IS NULL OR locked_until > created_at)
 ck_operator_credential_login_id: CHECK (btrim(login_id::text) <> ''::text AND login_id::text = lower(login_id::text))
+ck_operator_credential_otp_last_used_step: CHECK (otp_last_used_step IS NULL OR otp_last_used_step >= 0)
 ck_operator_credential_role: CHECK (role::text = 'OPERATOR'::text)
 '''
 }
@@ -1449,13 +1452,13 @@ ck_operator_action_audit_target_type: CHECK (target_type::text = ANY (ARRAY['FIL
 
 Table operator_access_log [headercolor: #9C755F] {
   id bigint [pk, increment, not null]
-  event_type varchar(30) [not null, note: 'LOGIN_SUCCEEDED, LOGIN_FAILED, LOGOUT, API_CALL']
+  event_type varchar(30) [not null, note: 'LOGIN_SUCCEEDED, LOGIN_FAILED, LOGOUT, API_CALL, OTP_SUCCEEDED, OTP_FAILED(V38, #377)']
   operator_user_id bigint [note: '운영자 계정 id. 계정을 특정하지 못한 로그인 실패만 NULL']
   client_address varchar(64) [not null, note: '연결 주소(remoteAddr). X-Forwarded-For는 쓰지 않는다']
   http_method varchar(16) [not null]
   request_path varchar(512) [not null, note: 'query string을 뺀 요청 URI']
   http_status smallint [not null]
-  result_code varchar(30) [note: '로그인 실패의 오류 코드(AUT-APP-xxx). 그 밖의 이벤트는 NULL']
+  result_code varchar(30) [note: '로그인·OTP 실패의 오류 코드(AUT-APP-xxx). 그 밖의 이벤트는 NULL']
   occurred_at timestamptz [not null]
 
   indexes {
@@ -1467,7 +1470,7 @@ Table operator_access_log [headercolor: #9C755F] {
 운영자 로그인 결과·로그아웃·운영자 API 호출의 append-only 접근 기록이다(V34, #375). 운영자 식별자는 FK 없이 보존해 계정 삭제·탈퇴 뒤에도 남는다. 비밀번호, 세션 ID, CSRF 토큰, 요청 본문, query string은 담지 않는다. V1~V28 스냅샷 집계에는 포함하지 않는다.
 
 Flyway CHECK constraints (SQL):
-ck_operator_access_log_event_type: CHECK (event_type IN ('LOGIN_SUCCEEDED', 'LOGIN_FAILED', 'LOGOUT', 'API_CALL'))
+ck_operator_access_log_event_type: CHECK (event_type IN ('LOGIN_SUCCEEDED', 'LOGIN_FAILED', 'LOGOUT', 'API_CALL', 'OTP_SUCCEEDED', 'OTP_FAILED'))
 ck_operator_access_log_operator: CHECK (operator_user_id IS NULL OR operator_user_id > 0)
 ck_operator_access_log_operator_required: CHECK (event_type = 'LOGIN_FAILED' OR operator_user_id IS NOT NULL)
 ck_operator_access_log_client_address: CHECK (btrim(client_address) <> '')

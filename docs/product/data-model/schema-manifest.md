@@ -297,6 +297,17 @@ V35가 위 인벤토리의 테이블에 더한 컬럼이다. 위 집계 수치�
 | --- | --- | --- | --- |
 | V35 (#376) | `operator_credential` | `password_change_required` | `BOOLEAN NOT NULL DEFAULT TRUE`. 기존 행은 TRUE로 채운다 |
 
+## V38 운영자 TOTP 2차 인증 (Issue #377)
+
+- migration: `V38__add_operator_otp.sql`, ADR-0010. 아래는 정적 변경 목록이며 위 스냅샷 집계에는 포함하지 않는다.
+- `operator_credential`에 nullable `otp_secret_ciphertext BYTEA`(AES-256-GCM envelope)와 `otp_last_used_step BIGINT`를
+  마지막 ordinal에 더한다. 기존 행은 둘 다 NULL이며 시드로 등록하기 전까지 로그인할 수 없다.
+- CHECK `ck_operator_credential_otp_last_used_step`(`otp_last_used_step IS NULL OR otp_last_used_step >= 0`)를 더한다.
+- `ck_operator_access_log_event_type`을 `OTP_SUCCEEDED`·`OTP_FAILED`를 더한 정의로 교체한다. 다른 CHECK와 인덱스는
+  바꾸지 않는다. CHECK 순증 1이다.
+- 이미 적용된 V1~V37 파일은 수정하지 않는다. 검증은
+  `docs/reports/tests/gh-377-TEST-PLAN-GH-377-OPERATOR-OTP.md`에 기록한다.
+
 ## V37 좌표 암호화 전환 (Issue #388)
 
 - migration: `V37__encrypt_exact_coordinates.sql`, ADR-0009.

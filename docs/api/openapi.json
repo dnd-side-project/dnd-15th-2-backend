@@ -846,6 +846,25 @@
         },
         "type" : "object"
       },
+      "ApiResponseOperatorLoginResponse" : {
+        "properties" : {
+          "data" : {
+            "$ref" : "#/components/schemas/OperatorLoginResponse"
+          },
+          "status" : {
+            "enum" : [
+              "success",
+              "error"
+            ],
+            "type" : "string"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseOperatorSessionResponse" : {
         "properties" : {
           "data" : {
@@ -2379,6 +2398,34 @@
         ],
         "type" : "object"
       },
+      "OperatorLoginResponse" : {
+        "description" : "비밀번호 인증 성공 응답입니다. 세션은 Set-Cookie로 전달되며, OTP를 검증해야 운영자 API를 쓸 수 있습니다.",
+        "properties" : {
+          "otpRequired" : {
+            "description" : "OTP 검증이 필요한지 여부입니다. true면 이 세션은 POST /admin/otp와 POST /admin/logout(그리고 인증 없이 열린 GET /admin/csrf, POST /admin/login)만 호출할 수 있습니다.",
+            "type" : "boolean"
+          },
+          "userId" : {
+            "description" : "로그인한 운영자의 계정 식별자",
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OperatorOtpRequest" : {
+        "description" : "운영자 OTP 검증 요청",
+        "properties" : {
+          "code" : {
+            "description" : "인증 앱이 보여 주는 6자리 숫자 코드입니다. 30초마다 바뀌고, 한 번 통과한 코드는 다시 쓸 수 없습니다.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "code"
+        ],
+        "type" : "object"
+      },
       "OperatorPasswordChangeRequest" : {
         "description" : "운영자 비밀번호 변경 요청",
         "properties" : {
@@ -2423,7 +2470,7 @@
         "type" : "object"
       },
       "OperatorSessionResponse" : {
-        "description" : "로그인 성공 응답입니다. 세션은 Set-Cookie로 전달되며 본문에는 담기지 않습니다.",
+        "description" : "OTP 검증 성공 응답입니다. 새 세션 ID가 Set-Cookie로 전달되며 본문에는 담기지 않습니다.",
         "properties" : {
           "passwordChangeRequired" : {
             "description" : "비밀번호를 바꿔야 하는지 여부입니다. 초기 비밀번호이거나 변경 주기가 지났으면 true이고, 이때 세션은 POST /admin/password와 POST /admin/logout(그리고 인증 없이 열린 GET /admin/csrf, POST /admin/login)만 호출할 수 있습니다.",
@@ -4747,7 +4794,7 @@
     },
     "/admin/login" : {
       "post" : {
-        "description" : "운영자 계정으로 로그인하고 세션 쿠키를 발급합니다.\n\n로그인 전에 GET /admin/csrf로 CSRF 토큰을 받아 함께 보내야 합니다.\n\n이후 백오피스 요청은 발급된 세션 쿠키로 보냅니다. 같은 IP에서 짧은 시간에 너무 많이 호출하면 429를 반환합니다.\n\n응답의 passwordChangeRequired가 true면 초기 비밀번호이거나 변경 주기가 지난 비밀번호입니다. 이 세션으로는 POST /admin/password와 POST /admin/logout(그리고 인증 없이 열린 GET /admin/csrf, POST /admin/login)만 호출할 수 있고, 다른 운영자 API는 403 AUT-APP-008을 반환합니다.",
+        "description" : "운영자 계정의 비밀번호를 확인하고(1차 인증) OTP 검증을 기다리는 세션 쿠키를 발급합니다.\n\n로그인 전에 GET /admin/csrf로 CSRF 토큰을 받아 함께 보내야 합니다. 같은 IP에서 짧은 시간에 너무 많이 호출하면 429를 반환합니다.\n\n이 세션으로는 POST /admin/otp와 POST /admin/logout만 호출할 수 있고, 다른 운영자 API는 403 AUT-APP-012를 반환합니다. POST /admin/otp로 인증 앱의 코드를 검증해야 운영자 API를 쓸 수 있습니다.\n\nOTP가 등록되지 않은 운영자는 비밀번호가 맞아도 403 AUT-APP-013을 반환합니다. 비밀번호가 맞아도 실패 횟수는 지워지지 않고, OTP를 통과해야 지워집니다.",
         "operationId" : "login",
         "requestBody" : {
           "content" : {
@@ -4764,11 +4811,11 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseOperatorSessionResponse"
+                  "$ref" : "#/components/schemas/ApiResponseOperatorLoginResponse"
                 }
               }
             },
-            "description" : "로그인에 성공했습니다. 세션 쿠키가 발급됩니다."
+            "description" : "비밀번호를 확인했습니다. OTP 검증을 기다리는 세션 쿠키가 발급됩니다."
           },
           "400" : {
             "content" : {
@@ -4798,7 +4845,7 @@
                 }
               }
             },
-            "description" : "사용할 수 없는 계정이거나 CSRF 토큰이 유효하지 않습니다."
+            "description" : "사용할 수 없는 계정이거나(AUT-APP-003), OTP가 등록되지 않았거나(AUT-APP-013), CSRF 토큰이 유효하지 않습니다."
           },
           "423" : {
             "content" : {
@@ -4904,9 +4951,96 @@
         ]
       }
     },
+    "/admin/otp" : {
+      "post" : {
+        "description" : "비밀번호를 통과한 세션에서 인증 앱(TOTP, 30초·6자리)의 코드를 검증합니다(2차 인증).\n\nPOST /admin/login이 발급한 세션 쿠키와 CSRF 토큰이 필요합니다. 이 세션 외의 세션으로 호출하면 403입니다.\n\n성공하면 세션 ID를 새로 발급합니다(Set-Cookie). 이후 요청은 새 세션 쿠키로 보내야 합니다. 응답의 passwordChangeRequired가 true면 초기 비밀번호이거나 변경 주기가 지난 비밀번호입니다. 이 세션으로는 POST /admin/password와 POST /admin/logout만 호출할 수 있고, 다른 운영자 API는 403 AUT-APP-008을 반환합니다.\n\n틀린 코드, 6자리 숫자가 아닌 값, 이미 통과한 코드는 모두 400 AUT-APP-011입니다. 로그인 실패와 같은 횟수에 더해지고, 5회가 쌓이면 잠깁니다. 세션의 최대 수명은 로그인 시각 기준 그대로입니다.",
+        "operationId" : "verifyOtp",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OperatorOtpRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseOperatorSessionResponse"
+                }
+              }
+            },
+            "description" : "OTP를 확인했습니다. 새 세션 쿠키가 발급됩니다."
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "인증 코드가 올바르지 않습니다(AUT-APP-011). code가 없어도 400입니다."
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "세션이 없거나 만료되었습니다."
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "OTP 대기 세션이 아니거나, 사용할 수 없는 계정이거나(AUT-APP-003), OTP가 등록되지 않았거나(AUT-APP-013), CSRF 토큰이 유효하지 않습니다."
+          },
+          "423" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "비밀번호 또는 인증 코드를 연속으로 틀려 잠긴 계정입니다. 잠시 후 다시 시도해 주세요."
+          },
+          "500" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "서버 내부 오류가 발생했습니다."
+          }
+        },
+        "security" : [
+          {
+            "operatorSession" : [ ]
+          }
+        ],
+        "summary" : "운영자 OTP 검증",
+        "tags" : [
+          "백오피스 인증"
+        ]
+      }
+    },
     "/admin/password" : {
       "post" : {
-        "description" : "로그인한 운영자가 자기 비밀번호를 바꿉니다.\n\n운영자 로그인과 CSRF 토큰이 필요합니다. 비밀번호를 바꿔야 하는 세션(로그인 응답의 passwordChangeRequired가 true)도 호출할 수 있습니다.\n\n성공하면 세션 ID를 새로 발급합니다(Set-Cookie). 이후 요청은 새 세션 쿠키로 보내야 하며, 세션은 정상 운영자 권한을 갖습니다. 세션의 최대 수명은 로그인 시각 기준 그대로입니다.\n\n현재 비밀번호가 틀리면 로그인 실패와 같은 횟수에 더해지고, 5회가 쌓이면 잠깁니다.",
+        "description" : "로그인한 운영자가 자기 비밀번호를 바꿉니다.\n\n운영자 로그인(OTP 검증까지)과 CSRF 토큰이 필요합니다. 비밀번호를 바꿔야 하는 세션(OTP 검증 응답의 passwordChangeRequired가 true)도 호출할 수 있습니다. OTP 검증 전 세션은 403 AUT-APP-012입니다.\n\n성공하면 세션 ID를 새로 발급합니다(Set-Cookie). 이후 요청은 새 세션 쿠키로 보내야 하며, 세션은 정상 운영자 권한을 갖습니다. 세션의 최대 수명은 로그인 시각 기준 그대로입니다.\n\n현재 비밀번호가 틀리면 로그인 실패와 같은 횟수에 더해지고, 5회가 쌓이면 잠깁니다.",
         "operationId" : "changePassword",
         "requestBody" : {
           "content" : {
@@ -10507,6 +10641,10 @@
     {
       "description" : "인증 사용자 본인의 위치정보 이용 동의와 철회",
       "name" : "위치정보 동의"
+    },
+    {
+      "description" : "운영자 로그인(비밀번호·OTP)과 로그아웃",
+      "name" : "백오피스 인증"
     },
     {
       "description" : "방향별 후보 미리보기와 비동기 질문글 제출",

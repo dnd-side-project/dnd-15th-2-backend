@@ -39,6 +39,7 @@ ADR은 **Architecture Decision Record**의 약자입니다.
 | [ADR-0007](0007-require-country-before-user-account-creation.md) | 일반 사용자 계정 생성 전에 국가를 검증한다 | accepted |
 | [ADR-0008](0008-adopt-fcm-push-delivery-pipeline.md) | FCM HTTP v1과 데이터베이스 lease·fencing 기반 push delivery pipeline을 채택한다 | accepted |
 | [ADR-0009](0009-encrypt-coordinate-storage-and-replace-spatial-matching.md) | 정확 좌표를 앱에서 암호화하고 매칭 계산 경계를 분리한다 | accepted |
+| [ADR-0010](0010-require-totp-second-factor-for-operator-login.md) | 운영자 로그인에 TOTP 2차 인증을 요구한다 | accepted |
 
 역할은 다음과 같이 구분합니다.
 

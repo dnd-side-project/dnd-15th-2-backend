@@ -1,6 +1,7 @@
 /*
  * Created at: 2026-11-24T23:50:07+09:00
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-008
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-011 (OTP step, added 2026-12-04T03:10:25+09:00)
  */
 package com.dnd.qello;
 
@@ -33,6 +34,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import com.dnd.qello.auth.domain.LoginId;
 import com.dnd.qello.auth.security.RawPassword;
+import com.dnd.qello.auth.service.OperatorOtpEnrollmentService;
 import com.dnd.qello.auth.service.OperatorSeedService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -70,6 +72,9 @@ class OperatorPasswordExpiryIntegrationTest extends PostgisContainerIntegrationT
 	private OperatorSeedService operatorSeedService;
 
 	@Autowired
+	private OperatorOtpEnrollmentService otpEnrollmentService;
+
+	@Autowired
 	private ObjectMapper objectMapper;
 
 	@Autowired
@@ -98,9 +103,13 @@ class OperatorPasswordExpiryIntegrationTest extends PostgisContainerIntegrationT
 	void passwordExpiresAtExactMaxAge() throws Exception {
 		MvcResult loggedIn = mockMvc.perform(login(EXPIRED_LOGIN_ID))
 				.andExpect(status().isOk())
+				.andReturn();
+		// #377: 변경 필요 여부는 OTP 응답이 알려 준다.
+		MvcResult otpPassed = mockMvc.perform(otp(EXPIRED_LOGIN_ID, sessionCookie(loggedIn)))
+				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.passwordChangeRequired").value(true))
 				.andReturn();
-		Cookie session = sessionCookie(loggedIn);
+		Cookie session = sessionCookie(otpPassed);
 
 		mockMvc.perform(get(REPORT_CASES).cookie(session))
 				.andExpect(status().isForbidden())
@@ -124,10 +133,13 @@ class OperatorPasswordExpiryIntegrationTest extends PostgisContainerIntegrationT
 	void passwordIsValidOneSecondBeforeMaxAge() throws Exception {
 		MvcResult loggedIn = mockMvc.perform(login(VALID_LOGIN_ID))
 				.andExpect(status().isOk())
+				.andReturn();
+		MvcResult otpPassed = mockMvc.perform(otp(VALID_LOGIN_ID, sessionCookie(loggedIn)))
+				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.passwordChangeRequired").value(false))
 				.andReturn();
 
-		mockMvc.perform(get(REPORT_CASES).cookie(sessionCookie(loggedIn))).andExpect(status().isOk());
+		mockMvc.perform(get(REPORT_CASES).cookie(sessionCookie(otpPassed))).andExpect(status().isOk());
 	}
 
 	// 시드 후 변경을 마친 운영자로 만들고 마지막 변경 시각을 JDBC로 직접 넣는다.
@@ -135,6 +147,7 @@ class OperatorPasswordExpiryIntegrationTest extends PostgisContainerIntegrationT
 		operatorSeedService.seedIfAbsent(
 				LoginId.of(loginId), new RawPassword(PASSWORD), nickname, REGION_CODE, "ko-KR", "Asia/Seoul");
 		OperatorTestAccounts.completePasswordChange(jdbcTemplate, loginId);
+		OperatorTestAccounts.enrollOtp(otpEnrollmentService, loginId);
 		jdbcTemplate.update("UPDATE operator_credential SET password_updated_at = ? WHERE login_id = ?",
 				Timestamp.from(passwordUpdatedAt), loginId);
 	}
@@ -143,6 +156,13 @@ class OperatorPasswordExpiryIntegrationTest extends PostgisContainerIntegrationT
 		return withCsrf(post("/admin/login"))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"loginId\":\"%s\",\"password\":\"%s\"}".formatted(loginId, PASSWORD));
+	}
+
+	private MockHttpServletRequestBuilder otp(String loginId, Cookie pendingSession) {
+		return withCsrf(post("/admin/otp"))
+				.cookie(pendingSession)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(OperatorTestAccounts.otpBody(OperatorTestAccounts.otpCode(jdbcTemplate, loginId, clock)));
 	}
 
 	private MockHttpServletRequestBuilder withCsrf(MockHttpServletRequestBuilder request) {

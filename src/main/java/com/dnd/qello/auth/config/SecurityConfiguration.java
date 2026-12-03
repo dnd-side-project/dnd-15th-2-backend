@@ -45,6 +45,7 @@ public class SecurityConfiguration {
 	public static final String LOGIN_PATH = "/admin/login";
 	public static final String LOGOUT_PATH = "/admin/logout";
 	public static final String PASSWORD_PATH = "/admin/password";
+	public static final String OTP_PATH = "/admin/otp";
 	public static final String CSRF_PATH = "/admin/csrf";
 	public static final String API_PATH = "/api/**";
 	public static final String OPERATOR_API_PATH = "/api/v1/operator/**";
@@ -53,10 +54,13 @@ public class SecurityConfiguration {
 	public static final String API_DOCS_PATH = "/v3/api-docs";
 	public static final String API_DOCS_SUBPATH = "/v3/api-docs/**";
 
-	// 운영자 세션의 권한(#376). 비밀번호를 바꿔야 하는 운영자는 OPERATOR 대신 OPERATOR_PASSWORD_CHANGE를 받는다
-	// (OperatorLoginController). 이름은 OperatorAccessContext 한곳에 둔다.
+	// 운영자 세션의 권한. 비밀번호만 통과하면 OPERATOR_OTP_PENDING(#377), OTP까지 통과하면 OPERATOR 또는
+	// 비밀번호를
+	// 바꿔야 하는 OPERATOR_PASSWORD_CHANGE(#376)를 받는다(OperatorLoginController). 이름은
+	// OperatorAccessContext 한곳에 둔다.
 	private static final String OPERATOR_ROLE = OperatorAccessContext.OPERATOR_ROLE;
 	private static final String PASSWORD_CHANGE_ROLE = OperatorAccessContext.PASSWORD_CHANGE_ROLE;
+	private static final String OTP_PENDING_ROLE = OperatorAccessContext.OTP_PENDING_ROLE;
 
 	private final AuthEntryPoints authEntryPoints;
 	private final Clock clock;
@@ -144,10 +148,14 @@ public class SecurityConfiguration {
 						// 인증 없이 열려 있어야 한다. 이 둘이 세트다.
 						.requestMatchers(HttpMethod.GET, CSRF_PATH).permitAll()
 						.requestMatchers(HttpMethod.POST, LOGIN_PATH).permitAll()
-						// 비밀번호를 바꿔야 하는 세션도 비밀번호를 바꾸거나 로그아웃할 수 있어야 한다. 나머지는 정상
-						// 운영자만 통과하고, 거부는 AuthEntryPoints가 AUT-APP-008로 알린다(#376).
-						.requestMatchers(HttpMethod.POST, PASSWORD_PATH, LOGOUT_PATH)
-						.hasAnyRole(OPERATOR_ROLE, PASSWORD_CHANGE_ROLE)
+						// OTP 검증은 비밀번호만 통과한 세션 전용이다(#377). 이미 OTP를 통과한 세션이 다시 부를 일은 없다.
+						.requestMatchers(HttpMethod.POST, OTP_PATH).hasRole(OTP_PENDING_ROLE)
+						// 로그아웃은 모든 운영자 세션이 할 수 있어야 한다. 제한 세션이 빠져나갈 길이 없으면 안 된다.
+						.requestMatchers(HttpMethod.POST, LOGOUT_PATH)
+						.hasAnyRole(OPERATOR_ROLE, PASSWORD_CHANGE_ROLE, OTP_PENDING_ROLE)
+						// 비밀번호 변경은 2차 인증을 통과한 세션만 한다. OTP 대기 세션은 막는다(ADR-0010 D3).
+						// 나머지는 정상 운영자만 통과하고, 거부는 AuthEntryPoints가 AUT-APP-012·008로 알린다.
+						.requestMatchers(HttpMethod.POST, PASSWORD_PATH).hasAnyRole(OPERATOR_ROLE, PASSWORD_CHANGE_ROLE)
 						.anyRequest().hasRole(OPERATOR_ROLE))
 				.exceptionHandling(handling -> handling
 						.authenticationEntryPoint(authEntryPoints.unauthorized())
@@ -232,11 +240,12 @@ public class SecurityConfiguration {
 	}
 
 	// 운영자 API 호출 접근 기록(#375). 세션 기반 두 체인에만 넣는다. SecurityContextHolderFilter 바로
-	// 뒤에 둬서 세션의 인증 정보를 읽을 수 있고, CsrfFilter가 거절한 인증된 요청도 남긴다. 로그인·로그아웃은
-	// 컨트롤러가 결과와 함께 따로 남기고 CSRF 발급은 상태를 바꾸지 않으므로 세 요청은 뺀다.
+	// 뒤에 둬서 세션의 인증 정보를 읽을 수 있고, CsrfFilter가 거절한 인증된 요청도 남긴다. 로그인·OTP 검증·로그아웃은
+	// 판정 결과와 함께 따로 남기고(OTP는 #377) CSRF 발급은 상태를 바꾸지 않으므로 네 요청은 뺀다.
 	private OperatorAccessLogFilter operatorAccessLogFilter() {
 		return new OperatorAccessLogFilter(operatorAccessLogRecorder, clock, Set.of(
 				OperatorAccessLogFilter.endpoint(HttpMethod.POST.name(), LOGIN_PATH),
+				OperatorAccessLogFilter.endpoint(HttpMethod.POST.name(), OTP_PATH),
 				OperatorAccessLogFilter.endpoint(HttpMethod.POST.name(), LOGOUT_PATH),
 				OperatorAccessLogFilter.endpoint(HttpMethod.GET.name(), CSRF_PATH)));
 	}

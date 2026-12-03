@@ -30,7 +30,9 @@ final class OperatorCredentialJpaMapper {
 				entity.getLockedUntil(),
 				entity.getPasswordUpdatedAt(),
 				entity.isPasswordChangeRequired(),
-				entity.getLastLoginAt());
+				entity.getLastLoginAt(),
+				entity.getOtpSecretCiphertext(),
+				entity.getOtpLastUsedStep());
 	}
 
 	/**

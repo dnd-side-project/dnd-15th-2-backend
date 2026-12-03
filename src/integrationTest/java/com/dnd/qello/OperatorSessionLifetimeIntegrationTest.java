@@ -2,10 +2,12 @@
  * Created at: 2026-10-09T20:42:16+09:00
  * Source scenario: TEST-PLAN-GH-342-OPERATOR-SESSION-LIFETIME-INT-001 through INT-008
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-010 (seed helper, added 2026-11-24T23:50:07+09:00)
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-011 (OTP step, added 2026-12-04T03:10:25+09:00)
  */
 package com.dnd.qello;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
@@ -27,6 +29,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import com.dnd.qello.auth.domain.LoginId;
 import com.dnd.qello.auth.security.RawPassword;
+import com.dnd.qello.auth.service.OperatorOtpEnrollmentService;
 import com.dnd.qello.auth.service.OperatorSeedService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -67,6 +70,12 @@ class OperatorSessionLifetimeIntegrationTest extends PostgisContainerIntegration
 	private OperatorSeedService operatorSeedService;
 
 	@Autowired
+	private OperatorOtpEnrollmentService otpEnrollmentService;
+
+	@Autowired
+	private Clock clock;
+
+	@Autowired
 	private ObjectMapper objectMapper;
 
 	@BeforeEach
@@ -82,6 +91,7 @@ class OperatorSessionLifetimeIntegrationTest extends PostgisContainerIntegration
 		operatorSeedService.seedIfAbsent(
 				LoginId.of(LOGIN_ID), new RawPassword(PASSWORD), LOGIN_ID, REGION_CODE, "ko-KR", "Asia/Seoul");
 		OperatorTestAccounts.completePasswordChange(jdbcTemplate, LOGIN_ID);
+		OperatorTestAccounts.enrollOtp(otpEnrollmentService, LOGIN_ID);
 	}
 
 	@Test
@@ -200,12 +210,16 @@ class OperatorSessionLifetimeIntegrationTest extends PostgisContainerIntegration
 		assertThat(sessionRows(login)).isEqualTo(1);
 	}
 
+	// #377: 비밀번호 뒤 OTP까지 통과한 운영자 세션이다. OTP 단계는 세션 ID만 바꾸고 생성 시각과 만료 설정은 그대로 둔다.
 	private OperatorLogin login() throws Exception {
-		MvcResult result = mockMvc.perform(loginRequest(csrf(issueCsrf())))
+		Csrf csrf = csrf(issueCsrf());
+		MvcResult result = mockMvc.perform(loginRequest(csrf))
 				.andExpect(status().isOk())
 				.andReturn();
-		Cookie sessionCookie = result.getResponse().getCookie("SESSION");
-		assertThat(sessionCookie).isNotNull();
+		Cookie pending = result.getResponse().getCookie("SESSION");
+		assertThat(pending).isNotNull();
+		Cookie sessionCookie = OperatorTestAccounts.passOtp(mockMvc, pending, csrf.headerName(), csrf.token(),
+				csrf.cookies(), jdbcTemplate, LOGIN_ID, clock);
 		return new OperatorLogin(sessionCookie);
 	}
 

@@ -2,8 +2,11 @@
  * Created at: 2026-08-11T00:00:00+09:00
  * Source scenario: TEST-PLAN-GH-104-RELEASE-REGISTRY-INT-001 through INT-006
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-010 (seed helper, added 2026-11-24T23:50:07+09:00)
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-011 (OTP step, added 2026-12-04T03:10:25+09:00)
  */
 package com.dnd.qello;
+
+import java.time.Clock;
 
 import jakarta.servlet.http.Cookie;
 
@@ -24,6 +27,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import com.dnd.qello.auth.domain.LoginId;
 import com.dnd.qello.auth.security.RawPassword;
+import com.dnd.qello.auth.service.OperatorOtpEnrollmentService;
 import com.dnd.qello.auth.service.OperatorSeedService;
 import com.dnd.qello.filtering.domain.FilterRelease;
 import com.dnd.qello.filtering.repository.FilterReleaseRepository;
@@ -53,6 +57,10 @@ class FilterReleaseRegistryIntegrationTest extends PostgisContainerIntegrationTe
 	@Autowired
 	private OperatorSeedService operatorSeedService;
 	@Autowired
+	private OperatorOtpEnrollmentService otpEnrollmentService;
+	@Autowired
+	private Clock clock;
+	@Autowired
 	private ObjectMapper objectMapper;
 	@Autowired
 	private FilterReleaseRepository filterReleaseRepository;
@@ -78,6 +86,7 @@ class FilterReleaseRegistryIntegrationTest extends PostgisContainerIntegrationTe
 				LoginId.of(LOGIN_ID), new RawPassword(PASSWORD),
 				"qello-admin", REGION_CODE, "ko-KR", "Asia/Seoul");
 		OperatorTestAccounts.completePasswordChange(jdbcTemplate, LOGIN_ID);
+		OperatorTestAccounts.enrollOtp(otpEnrollmentService, LOGIN_ID);
 
 		MvcResult issued = mockMvc.perform(get("/admin/csrf")).andReturn();
 		JsonNode data = objectMapper.readTree(issued.getResponse().getContentAsString()).get("data");
@@ -90,7 +99,9 @@ class FilterReleaseRegistryIntegrationTest extends PostgisContainerIntegrationTe
 				.content("{\"loginId\":\"%s\",\"password\":\"%s\"}".formatted(LOGIN_ID, PASSWORD)))
 				.andExpect(status().isOk())
 				.andReturn();
-		sessionCookie = loggedIn.getResponse().getCookie("SESSION");
+		sessionCookie = OperatorTestAccounts.passOtp(mockMvc, loggedIn.getResponse().getCookie("SESSION"),
+				csrfHeaderName, csrfToken, csrfCookies,
+				jdbcTemplate, LOGIN_ID, clock);
 	}
 
 	@Test

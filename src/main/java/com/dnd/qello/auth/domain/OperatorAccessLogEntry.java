@@ -14,7 +14,7 @@ import com.dnd.qello.auth.error.AuthErrorCode;
  * @param operatorUserId
  *            운영자 계정 id. 계정을 특정하지 못한 로그인 실패만 null이다
  * @param resultCode
- *            로그인 실패의 오류 코드. 그 밖의 이벤트는 null이다
+ *            로그인·OTP 실패의 오류 코드. 그 밖의 이벤트는 null이다
  */
 public record OperatorAccessLogEntry(
 		OperatorAccessEvent eventType,
@@ -53,6 +53,18 @@ public record OperatorAccessLogEntry(
 	public static OperatorAccessLogEntry loginFailed(
 			Long operatorUserId, AuthErrorCode errorCode, OperatorAccessRequest request, Instant occurredAt) {
 		return new OperatorAccessLogEntry(OperatorAccessEvent.LOGIN_FAILED, operatorUserId, request,
+				errorCode.httpStatus().value(), errorCode.code(), occurredAt);
+	}
+
+	public static OperatorAccessLogEntry otpSucceeded(
+			long operatorUserId, OperatorAccessRequest request, Instant occurredAt) {
+		return new OperatorAccessLogEntry(
+				OperatorAccessEvent.OTP_SUCCEEDED, operatorUserId, request, SUCCESS_STATUS, null, occurredAt);
+	}
+
+	public static OperatorAccessLogEntry otpFailed(
+			long operatorUserId, AuthErrorCode errorCode, OperatorAccessRequest request, Instant occurredAt) {
+		return new OperatorAccessLogEntry(OperatorAccessEvent.OTP_FAILED, operatorUserId, request,
 				errorCode.httpStatus().value(), errorCode.code(), occurredAt);
 	}
 

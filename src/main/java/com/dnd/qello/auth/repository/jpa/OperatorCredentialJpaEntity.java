@@ -45,6 +45,14 @@ public class OperatorCredentialJpaEntity extends JpaAuditableEntity {
 	@Column(name = "last_login_at")
 	private Instant lastLoginAt;
 
+	// 쓰기는 조건부 UPDATE(SpringDataOperatorCredentialRepository)로만 한다. 새 자격증명은
+	// 미등록(NULL)으로 저장한다.
+	@Column(name = "otp_secret_ciphertext")
+	private byte[] otpSecretCiphertext;
+
+	@Column(name = "otp_last_used_step")
+	private Long otpLastUsedStep;
+
 	OperatorCredentialJpaEntity(
 			Long userId,
 			String loginId,

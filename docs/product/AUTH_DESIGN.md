@@ -382,8 +382,11 @@ X-XSRF-TOKEN: ...
 Set-Cookie: SESSION=...; HttpOnly; Secure; SameSite=Lax; Path=/
 Content-Type: application/json
 
-{ "status": "success", "data": { "userId": 1024 }, "timestamp": "2026-08-07T09:00:00Z" }
+{ "status": "success", "data": { "userId": 1024, "otpRequired": true }, "timestamp": "2026-08-07T09:00:00Z" }
 ```
+
+#377부터 이 응답의 세션은 OTP 대기 세션이고 `otpRequired`는 항상 `true`다. 비밀번호 변경 필요 여부
+(`passwordChangeRequired`)는 로그인 응답이 아니라 `POST /admin/otp` 응답에 담긴다(5.3절).
 
 ADR-0005가 204 No Content를 쓰지 않기로 했으므로 성공 응답도 200과 `ApiResponse` 형식으로
 나간다. 세션 자체는 본문이 아니라 `Set-Cookie` 헤더로 전달하고, 본문에는 화면 구성에 필요한
@@ -395,7 +398,10 @@ ADR-0005가 204 No Content를 쓰지 않기로 했으므로 성공 응답도 200
 2. `passwordHasher.matches(rawPassword, passwordHash)` (기존 `BCryptPasswordHasher`).
 3. 실패 시 `failed_attempt_count + 1`. 5회 도달 시 `locked_until = now() + 15분`.
 4. 계정 상태가 `ACTIVE`가 아니면 403(`AUT-APP-003`). 차단이 세션에 반영되는 지점이다.
-5. 성공 시 카운터 0, `last_login_at` 갱신, **세션 ID 재발급**(session fixation 방어).
+5. OTP secret이 없으면 403(`AUT-APP-013`). 실패 횟수는 올리지 않는다(#377).
+6. 성공 시 **세션 ID 재발급**(session fixation 방어)과 `ROLE_OPERATOR_OTP_PENDING` 부여. #377부터 비밀번호 성공은
+   실패 카운터와 `last_login_at`을 건드리지 않는다. 지우면 비밀번호를 아는 사람이 재로그인으로 카운터를 비워 OTP를
+   끝없이 대입할 수 있다. 카운터 초기화와 `last_login_at` 갱신은 OTP 성공에서 한다.
 
 실패 판정은 트랜잭션을 rollback시키지 않는다. `AuthException`으로 rollback되면 실패 카운터
 증가가 함께 사라져 잠금이 영원히 걸리지 않는다. 로그인 실패는 "실패를 기록하고 거절한다"는
@@ -445,6 +451,32 @@ ADR-0005가 204 No Content를 쓰지 않기로 했으므로 성공 응답도 200
   않는다. 성공하면 비밀번호·변경 시각·변경 필요 여부·실패 기록·잠금을 함께 갱신하고, 커밋 뒤 세션 ID를 재발급하고
   세션 권한을 `ROLE_OPERATOR`로 바꾼다. 세션 ID만 바꾸므로 세션 생성 시각(절대 만료 기준)은 그대로다. 같은 운영자의
   다른 세션은 끊지 않는다.
+
+### 5.3 TOTP 2차 인증(#377, ADR-0010)
+
+- **단계**: 비밀번호 → OTP → (필요하면) 비밀번호 변경. 비밀번호를 통과한 세션은 `ROLE_OPERATOR_OTP_PENDING`이고
+  `POST /admin/otp`와 `POST /admin/logout`만 통과한다. 나머지 운영자 경로는 `POST /admin/password`를 포함해 403
+  `AUT-APP-012`다. OTP를 통과하면 커밋 뒤 세션 ID를 재발급하고(`changeSessionId`라 생성 시각은 유지) 비밀번호
+  변경 필요 여부에 따라 `ROLE_OPERATOR` 또는 `ROLE_OPERATOR_PASSWORD_CHANGE`를 준다. 응답은
+  `{ "userId": 1024, "passwordChangeRequired": false }`다.
+- **코드**: RFC 6238 TOTP(HMAC-SHA1, 30초, 6자리), 현재 step ±1을 받는다. 검사 순서는 잠금(`AUT-APP-002`) → secret
+  등록(`AUT-APP-013`) → 계정 활성(`AUT-APP-003`) → 코드(`AUT-APP-011`)다. 형식 위반·불일치·재사용을 같은 코드로
+  거절하고 모두 비밀번호와 같은 `failed_attempt_count`에 더한다. 합산 5회면 15분 잠긴다. 실패 기록은 rollback하지
+  않는다.
+- **재사용 방지**: `otp_last_used_step` 이하 step의 코드는 받지 않는다. 성공은 `otp_last_used_step < :step`
+  조건부 UPDATE 하나로 step·실패 0·잠금 해제·`last_login_at`을 함께 쓴다. 같은 코드를 동시에 보낸 두 요청 중 0행이 된
+  쪽은 먼저 커밋된 행을 다시 읽어 실패를 더하고 `AUT-APP-011`로 거절한다.
+- **등록**: 등록 API는 없다. `qello.auth.operator-seed.totp-secret`(Base32, 160비트 이상)을 시드 runner가 운영자
+  생성 전에 검사하고, secret이 비어 있는 운영자에게만 조건부 UPDATE로 등록한다. 이미 있는 secret은 덮어쓰지 않는다.
+  secret을 잃은 운영자는 DB 운영 절차로 secret을 비운 뒤 시드로 다시 등록한다(#377 범위 밖 절차).
+- **암호화**: secret은 `AesGcmOtpSecretProtector`가 AES-256-GCM으로 암호화한 envelope(버전 | key id | nonce |
+  암호문+tag)로만 저장한다. AAD에 header, 용도 문자열, 운영자 `user_id`를 넣어 다른 행으로 옮긴 암호문은 복호화되지
+  않는다. key는 `qello.auth.operator-otp.*`의 좌표와 다른 전용 key ring이고 기본값이 없어 key 없이는 기동하지 않는다.
+  회전 중에는 이전 key를 `previous`로 넣어 읽기만 한다. 재암호화는 없으므로 previous key를 지우기 전에 해당 운영자를
+  재등록해야 한다. 복호화 실패(key 누락·변조)는 500으로 끝나고 세션 권한을 바꾸지 않는다(fail-closed).
+- **접근 기록**: `OTP_SUCCEEDED`·`OTP_FAILED`를 판정 트랜잭션 안에서 남긴다. 기록 필터는 `POST /admin/otp`를 건너뛰어
+  `API_CALL` 중복 행을 만들지 않는다. 코드와 secret은 기록·로그·예외에 넣지 않는다.
+- **알려진 한계**: OTP 대기 세션은 유휴 만료(`PT8H`)와 절대 만료(`PT12H`)까지 남는다. 시도 횟수의 상한은 잠금이다.
 
 ## 6. Spring Security 구성
 

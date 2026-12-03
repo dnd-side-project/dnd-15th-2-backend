@@ -27,22 +27,25 @@ import com.dnd.qello.auth.security.RawPassword;
 import com.dnd.qello.auth.service.OperatorAccessLogRecorder;
 import com.dnd.qello.auth.service.OperatorLoginResult;
 import com.dnd.qello.auth.service.OperatorLoginService;
+import com.dnd.qello.auth.service.OperatorOtpVerificationService;
 import com.dnd.qello.auth.service.OperatorPasswordChangeService;
 import com.dnd.qello.common.web.response.ApiResponse;
 import com.dnd.qello.common.web.response.ApiResponseFactory;
 
 import lombok.RequiredArgsConstructor;
 
-// 백오피스 로그인, 로그아웃, 비밀번호 변경.
+// 백오피스 로그인(비밀번호·OTP 두 단계), 로그아웃, 비밀번호 변경.
 //
 // 운영자 계정 생성 엔드포인트는 두지 않는다. 자체 가입 경로는 그 자체가 공격면이며
 // 운영자는 시드 migration으로만 만든다.
 //
-// 로그인 판정 결과는 OperatorLoginService가 접근 기록에 남긴다. 서비스에 닿지 않는 요청 제한 거절과
+// 로그인 판정 결과는 OperatorLoginService가, OTP 판정 결과는 OperatorOtpVerificationService가 접근 기록에 남긴다.
+// 서비스에 닿지 않는 요청 제한 거절과
 // 로그아웃은 여기서 남긴다(#375). 비밀번호 변경은 기록 필터가 API 호출로 남긴다. 경로와 문서 애노테이션은
 // OperatorLoginApiSpec에 있다.
 //
-// 비밀번호를 바꿔야 하는 운영자에게는 ROLE_OPERATOR 대신 ROLE_OPERATOR_PASSWORD_CHANGE를 준다(#376). 이 권한은
+// 비밀번호를 통과하면 ROLE_OPERATOR_OTP_PENDING만 준다(#377). 이 권한은 OTP 검증과 로그아웃만 통과한다. OTP를 통과하면
+// ROLE_OPERATOR를 주고, 비밀번호를 바꿔야 하는 운영자에게는 대신 ROLE_OPERATOR_PASSWORD_CHANGE를 준다(#376). 이 권한은
 // 비밀번호 변경과 로그아웃만 통과한다(SecurityConfiguration).
 @RestController
 @RequestMapping("/admin")
@@ -50,6 +53,7 @@ import lombok.RequiredArgsConstructor;
 public class OperatorLoginController implements OperatorLoginApiSpec {
 
 	private final OperatorLoginService operatorLoginService;
+	private final OperatorOtpVerificationService otpVerificationService;
 	private final OperatorPasswordChangeService passwordChangeService;
 	private final AuthRequestRateLimiter rateLimiter;
 	private final OperatorAccessLogRecorder accessLogRecorder;
@@ -58,13 +62,13 @@ public class OperatorLoginController implements OperatorLoginApiSpec {
 	private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
 
 	@Override
-	public ResponseEntity<ApiResponse<OperatorSessionResponse>> login(
+	public ResponseEntity<ApiResponse<OperatorLoginResponse>> login(
 			OperatorLoginRequest request,
 			HttpServletRequest httpRequest,
 			HttpServletResponse httpResponse) {
 		OperatorAccessRequest accessRequest = OperatorAccessContext.request(httpRequest);
 		checkRateLimit(httpRequest, accessRequest);
-		OperatorLoginResult result = operatorLoginService.login(
+		long operatorUserId = operatorLoginService.login(
 				LoginId.of(request.loginId()), new RawPassword(request.password()), accessRequest);
 
 		// 인증 전에 심어진 세션 ID를 버리고 새로 발급한다. SecurityFilterChain의
@@ -75,12 +79,31 @@ public class OperatorLoginController implements OperatorLoginApiSpec {
 			existingSession.invalidate();
 		}
 		httpRequest.getSession(true);
+		saveAuthentication(operatorUserId, OperatorAccessContext.OTP_PENDING_AUTHORITY, httpRequest, httpResponse);
 
+		return ResponseEntity.ok(responseFactory.success(new OperatorLoginResponse(operatorUserId, true)));
+	}
+
+	// OTP 검증이 커밋된 뒤 세션 ID를 재발급하고 권한을 바꾼다(#377). 비밀번호 단계의 세션 ID가 그대로면, 그 사이에 새어 나간
+	// 세션 ID가 2차 인증을 통과한 세션으로 이어진다. changeSessionId라 세션 생성 시각(절대 만료 기준)은 유지된다.
+	@Override
+	public ResponseEntity<ApiResponse<OperatorSessionResponse>> verifyOtp(
+			OperatorOtpRequest request,
+			HttpServletRequest httpRequest,
+			HttpServletResponse httpResponse) {
+		Long operatorUserId = OperatorAccessContext.currentOperatorId();
+		if (operatorUserId == null) {
+			// SecurityConfiguration이 OTP 대기 세션만 들여보내므로 여기 오지 않는다. 오면 인증 정보가 깨진 것이다.
+			throw new AuthException(AuthErrorCode.CREDENTIAL_NOT_FOUND, null, "자격증명을 찾을 수 없습니다");
+		}
+		OperatorLoginResult result = otpVerificationService.verify(
+				operatorUserId, request.code(), OperatorAccessContext.request(httpRequest));
+
+		httpRequest.changeSessionId();
 		String authority = result.passwordChangeRequired()
 				? OperatorAccessContext.PASSWORD_CHANGE_AUTHORITY
 				: OperatorAccessContext.OPERATOR_AUTHORITY;
 		saveAuthentication(result.userId(), authority, httpRequest, httpResponse);
-
 		return ResponseEntity.ok(responseFactory.success(
 				new OperatorSessionResponse(result.userId(), result.passwordChangeRequired())));
 	}

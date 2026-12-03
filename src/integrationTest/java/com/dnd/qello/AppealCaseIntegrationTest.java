@@ -3,11 +3,13 @@
  * Source scenario: TEST-PLAN-GH-112-AUTHOR-APPEAL-AND-MANUAL-RESTORE-INT-001 through INT-016
  *                  (INT-014는 기존 FilteringPersistenceIntegrationTest가 담당한다)
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-010 (seed helper, added 2026-11-24T23:50:07+09:00)
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-011 (OTP step, added 2026-12-04T03:10:25+09:00)
  */
 package com.dnd.qello;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -39,6 +41,7 @@ import com.dnd.qello.answer.domain.Answer;
 import com.dnd.qello.answer.repository.AnswerRepository;
 import com.dnd.qello.auth.domain.LoginId;
 import com.dnd.qello.auth.security.RawPassword;
+import com.dnd.qello.auth.service.OperatorOtpEnrollmentService;
 import com.dnd.qello.auth.service.OperatorSeedService;
 import com.dnd.qello.filtering.domain.AppealAcceptance;
 import com.dnd.qello.filtering.domain.AppealAcceptanceReasonCode;
@@ -92,6 +95,10 @@ class AppealCaseIntegrationTest extends PostgisContainerIntegrationTestSupport {
 	private ObjectMapper objectMapper;
 	@Autowired
 	private OperatorSeedService operatorSeedService;
+	@Autowired
+	private OperatorOtpEnrollmentService otpEnrollmentService;
+	@Autowired
+	private Clock clock;
 	@Autowired
 	private AnswerRepository answerRepository;
 	@Autowired
@@ -539,6 +546,7 @@ class AppealCaseIntegrationTest extends PostgisContainerIntegrationTestSupport {
 		operatorSeedService.seedIfAbsent(
 				LoginId.of(LOGIN_ID), new RawPassword(PASSWORD), "qello-operator", REGION, "ko-KR", "Asia/Seoul");
 		OperatorTestAccounts.completePasswordChange(jdbc, LOGIN_ID);
+		OperatorTestAccounts.enrollOtp(otpEnrollmentService, LOGIN_ID);
 
 		MvcResult issued = mockMvc.perform(get("/admin/csrf")).andReturn();
 		JsonNode data = objectMapper.readTree(issued.getResponse().getContentAsString()).get("data");
@@ -553,7 +561,10 @@ class AppealCaseIntegrationTest extends PostgisContainerIntegrationTestSupport {
 				.content("{\"loginId\":\"%s\",\"password\":\"%s\"}".formatted(LOGIN_ID, PASSWORD)))
 				.andExpect(status().isOk())
 				.andReturn();
-		return new OperatorSession(csrfHeaderName, csrfToken, csrfCookies, loggedIn.getResponse().getCookie("SESSION"));
+		return new OperatorSession(csrfHeaderName, csrfToken, csrfCookies,
+				OperatorTestAccounts.passOtp(mockMvc, loggedIn.getResponse().getCookie("SESSION"), csrfHeaderName,
+						csrfToken, csrfCookies,
+						jdbc, LOGIN_ID, clock));
 	}
 
 	private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder withSession(
