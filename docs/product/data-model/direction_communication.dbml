@@ -441,12 +441,13 @@ Table active_user_presence [headercolor: #4E79A7] {
 
   indexes {
     expires_at [name: 'active_user_presence_expiry_idx', note: 'SQL DDL은 receive_allowed=true인 partial index']
+    expires_at [name: 'active_user_presence_purge_idx', note: 'V38(#395): 만료 행 파기 sweep용. receive_allowed와 관계없는 전체 인덱스']
     coarse_region_code [name: 'active_user_presence_region_idx', note: 'region_code 삭제 시 RESTRICT 검사와 지역 단위 후보 조회용 FK 인덱스']
   }
 
 
   Note: '''
-수신자 매칭에 사용할 최근 위치와 수신 상태를 TTL 형태로 보관한다. ADR-0009와 V37은 평문 position을 폐기하고 position_ciphertext로 전환한다. 정확 좌표가 있던 기존 presence는 삭제하며 셀만 있는 행은 보존한다. post_audience에도 암호화된 발송 원점이 있으므로 정확 좌표의 유일 저장소가 아니다. GiST는 제거하고 비공간 조건을 통과한 한 snapshot의 후보를 앱에서 복호화·계산한다. TTL 만료는 조회 제외이며 보존·물리 파기는 C6 범위다.
+수신자 매칭에 사용할 최근 위치와 수신 상태를 TTL 형태로 보관한다. ADR-0009와 V37은 평문 position을 폐기하고 position_ciphertext로 전환한다. 정확 좌표가 있던 기존 presence는 삭제하며 셀만 있는 행은 보존한다. post_audience에도 암호화된 발송 원점이 있으므로 정확 좌표의 유일 저장소가 아니다. GiST는 제거하고 비공간 조건을 통과한 한 snapshot의 후보를 앱에서 복호화·계산한다. TTL 만료는 조회 제외이고, V38(#395)의 좌표 파기 sweep이 만료 행을 물리 삭제한다.
 
 Flyway CHECK constraints (SQL):
 ck_active_user_presence_accuracy: CHECK (accuracy_m IS NULL OR accuracy_m >= 0::numeric)
@@ -750,10 +751,11 @@ Table post_audience [headercolor: #F28E2B] {
   max_distance_m bigint [not null, note: '수신 후보 최대 거리 미터']
   origin_cell_id varchar(100) [note: '정확 좌표를 대체하지 않고 보조로 두는 발송 원점 공간 셀. 선택 입력이다.']
   snapshotted_at timestamptz [not null, default: `clock_timestamp()`, note: '발송 조건을 확정한 시각']
-  origin_position_ciphertext bytea [note: 'ADR-0009: 발송 원점의 AES-256-GCM envelope. 용도와 post_id 결합 AAD로 인증한다. V37이 폐기한 기존 원점은 NULL이며 셀도 NULL일 수 있다. 신규 발송은 정확 원점을 요구한다.']
+  origin_position_ciphertext bytea [note: 'ADR-0009: 발송 원점의 AES-256-GCM envelope. 용도와 post_id 결합 AAD로 인증한다. V37이 폐기한 기존 원점은 NULL이며 셀도 NULL일 수 있다. 신규 발송은 정확 원점을 요구한다. 질문글 expires_at이 지나면 V38(#395) 파기 sweep이 NULL로 바꾼다.']
 
   indexes {
     (direction_scheme_id, selected_segment_key) [name: 'post_audience_segment_idx', note: 'direction_segment 복합 FK의 RESTRICT 검사와 방향 구간별 집계용']
+    post_id [name: 'post_audience_origin_purge_idx', note: 'V38(#395): SQL DDL은 origin_position_ciphertext IS NOT NULL인 partial index. 만료 글 원점 파기 sweep용']
   }
 
 

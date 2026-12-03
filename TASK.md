@@ -32,7 +32,7 @@
 ## Scope
 
 - 파기 전용 repository·SQL과 `CoordinatePurgeSweepWorker`.
-- `CoordinatePurgeSweepScheduledAdapter`, `WorkerSchedulingProperties.coordinatePurgeSweep`, `WorkerMetrics` 항목.
+- `CoordinatePurgeSweepScheduledAdapter`, `CoordinatePurgeSweepProperties`, `WorkerMetrics` 항목.
 - 위치 수집 환경의 파기 sweep 필수 기동 가드.
 - `V38__add_coordinate_purge_indexes.sql`: presence `expires_at` 전체 인덱스, `post_audience(post_id) WHERE origin_position_ciphertext IS NOT NULL` 부분 인덱스.
 - `application.yml`, `application-dev.yml` 설정.
@@ -68,11 +68,14 @@ Java 경로 접두사는 `src/main/java/com/dnd/qello/`다. 테스트 파일은 
 | 신규 | `direction/sweep/CoordinatePurgeSweepWorker.java` | batch 반복과 결과 집계 |
 | 신규 | `direction/gate/CoordinatePurgeRequirement.java` | 위치 수집 환경 기동 가드 |
 | 신규 | `scheduling/adapter/CoordinatePurgeSweepScheduledAdapter.java` | 주기 실행 |
-| 수정 | `scheduling/config/WorkerSchedulingProperties.java`, `scheduling/observability/WorkerMetrics.java` | 설정·지표 항목 |
+| 신규 | `scheduling/config/CoordinatePurgeSweepProperties.java` | sweep 설정 |
+| 수정 | `scheduling/observability/WorkerMetrics.java` | 지표 항목 |
 | 신규 | `src/main/resources/db/migration/V38__add_coordinate_purge_indexes.sql` | 파기 조회 인덱스 |
 | 수정 | `src/main/resources/application.yml`, `application-dev.yml` | sweep 설정 |
 | 수정 | `docs/location-collection-gate.md`, `docs/product/data-model/DIRECTION_COMMUNICATION_ERD.md`, `direction_communication.dbml`, `schema-manifest.md` | 파기 기준·인덱스 문서 |
 | 신규 | `docs/test-plans/gh-395-*.md`, `docs/reports/tests/gh-395-*.md` | 테스트 계획·보고 |
+
+구현 중 변경(2026-12-04): sweep 설정은 `WorkerSchedulingProperties`에 필드를 더하지 않고 같은 prefix 아래 별도 record로 분리했다. 기존 record를 직접 생성하는 테스트 3개를 바꾸지 않기 위해서다. `WorkerSchedulingProperties.java`는 수정하지 않는다.
 
 V38 추가로 최신 버전 기대가 바뀌는 기존 테스트(`FlywayMigrationContractTest`, `NotificationPreferenceMigrationIntegrationTest`, `CoordinateMigrationIntegrationTest`)는 테스트 계획에서 허용 범위를 정한다.
 

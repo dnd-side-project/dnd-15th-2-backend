@@ -316,6 +316,17 @@ V35가 위 인벤토리의 테이블에 더한 컬럼이다. 위 집계 수치�
   `docs/reports/tests/gh-388-TEST-PLAN-GH-388-COORDINATE-ENCRYPTION.md`에 기록한다.
 - #376이 V35, #381(PR #384)이 V36을 먼저 사용해 이 migration은 V37로 이동했다(2026-11-29).
 
+## V38 좌표 파기 인덱스 (Issue #395)
+
+- migration: `V38__add_coordinate_purge_indexes.sql`. 테이블·컬럼·제약은 바꾸지 않고 인덱스 2개만 더한다.
+- `active_user_presence_purge_idx`: `active_user_presence (expires_at)` 전체 인덱스. 기존
+  `active_user_presence_expiry_idx`는 `receive_allowed = TRUE` 부분 인덱스라 수신을 끈 만료 행을 찾지 못한다.
+- `post_audience_origin_purge_idx`: `post_audience (post_id) WHERE origin_position_ciphertext IS NOT NULL`.
+  원점이 남은 행만 담아 파기 후에는 인덱스가 다시 작아진다.
+- 이미 적용된 V1~V37 파일은 수정하지 않는다. 빈 DB 적용·재실행·V1~V37 checksum 불변 검증은
+  `docs/reports/tests/gh-395-TEST-PLAN-GH-395-COORDINATE-PURGE.md`에 기록한다.
+- 위 카탈로그 표는 이전 스냅샷 기준이며 V38 인덱스를 소급해 넣지 않는다.
+
 ## 2026-09-29 검증 근거와 한계
 
 - Java 21에서 기존 `FlywayMigrationIntegrationTest` 11개 통과. 별도 빈 PostgreSQL 16/PostGIS 3.5에 변경하지 않은 V1~V28 migration 28개를 적용하고 전체 `public` 카탈로그를 추출했다. 생성 전후 migration 파일의 정렬된 SHA-256 목록은 일치했고 임시 DB는 제거했다.
