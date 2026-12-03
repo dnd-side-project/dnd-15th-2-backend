@@ -1,5 +1,10 @@
 # Default-profile integration contexts still bind production properties, so they use obvious fixed test-only keys.
 qello:
+  auth:
+    operator-otp:
+      # 운영자 TOTP secret 암호화 key(#377). 합성 데이터 전용이며 test 프로필·좌표·push fixture와 다른 값이다.
+      current-key-id: integration-default-operator-otp
+      current-key-base64: cXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXE=
   notification:
     push:
       # 기본 프로필도 provider를 명시해야 하므로 통합 테스트는 실제 발송 없는 noop을 고른다.

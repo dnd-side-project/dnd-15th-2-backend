@@ -273,6 +273,7 @@
 | `AUT-VAL-003` | INVALID_INSTALLATION_ID | 400 | VAL | 기기 식별자가 올바르지 않습니다. |
 | `AUT-VAL-004` | INVALID_COUNTRY_CODE | 400 | VAL | 국가 코드가 올바르지 않습니다. |
 | `AUT-VAL-005` | PASSWORD_POLICY_VIOLATION | 400 | VAL | 비밀번호 작성 규칙에 맞지 않습니다. |
+| `AUT-VAL-006` | INVALID_TOTP_SECRET | 400 | VAL | TOTP secret 형식이 올바르지 않습니다. |
 | `AUT-DOM-001` | INVALID_CREDENTIAL_STATE | 400 | DOM | 자격증명 상태가 올바르지 않습니다. |
 | `AUT-APP-001` | LOGIN_FAILED | 401 | APP | 로그인 정보가 올바르지 않습니다. |
 | `AUT-APP-002` | CREDENTIAL_LOCKED | 423 | APP | 잠긴 계정입니다. 잠시 후 다시 시도해 주세요. |
@@ -284,6 +285,9 @@
 | `AUT-APP-008` | PASSWORD_CHANGE_REQUIRED | 403 | APP | 비밀번호를 변경해야 합니다. |
 | `AUT-APP-009` | CURRENT_PASSWORD_MISMATCH | 400 | APP | 현재 비밀번호가 올바르지 않습니다. |
 | `AUT-APP-010` | PASSWORD_NOT_CHANGED | 400 | APP | 현재 비밀번호와 다른 비밀번호를 입력해 주세요. |
+| `AUT-APP-011` | OTP_MISMATCH | 400 | APP | 인증 코드가 올바르지 않습니다. |
+| `AUT-APP-012` | OTP_VERIFICATION_REQUIRED | 403 | APP | 인증 코드를 확인해야 합니다. |
+| `AUT-APP-013` | OTP_NOT_ENROLLED | 403 | APP | 2차 인증이 등록되지 않은 계정입니다. |
 
 `AUT-APP-001`은 존재하지 않는 `login_id`와 잘못된 비밀번호를 **구분하지 않는다**. 두 경우에
 다른 코드나 다른 `reason`을 주면 계정 열거에 쓰인다. 같은 이유로 자격증명이 없을 때도 더미
@@ -318,6 +322,25 @@
 원인을 숨기지 않는다. 401을 쓰면 클라이언트가 세션 만료로 오해하므로 400이다. 로그인 실패와 같은 횟수에 더해 5회면
 `AUT-APP-002`로 잠긴다. 검사 순서는 잠금(`AUT-APP-002`) → 현재 비밀번호(`AUT-APP-009`) → 작성 규칙(`AUT-VAL-005`) →
 현재와 같은 값(`AUT-APP-010`)이다.
+
+`AUT-VAL-006`은 시드 설정 `qello.auth.operator-seed.totp-secret`이 Base32(RFC 4648)가 아니거나 160비트보다 짧을 때
+기동 단계에서 나간다(#377). API 응답으로는 나가지 않고, 운영자를 만들기 전에 검사해 기동을 실패시킨다. 예외에 입력값을
+담지 않는다.
+
+`AUT-APP-011`은 `POST /admin/otp`의 코드 불일치다(#377, ADR-0010). 틀린 코드, 6자리 ASCII 숫자가 아닌 값, 이미 통과한
+time step 이하의 코드, 같은 코드를 먼저 통과시킨 요청이 있어 조건부 갱신이 0행인 경우를 구분하지 않는다. 모두 로그인과
+같은 실패 횟수에 더해 합산 5회면 `AUT-APP-002`로 잠긴다. 비밀번호를 통과한 세션에서만 나오므로 401을 쓰면 세션 만료로
+오해한다. 요청 본문의 형식 검증(`CMN-VAL-*`)으로 막지 않는 것도 같은 이유다. 형식 오류가 실패 횟수를 건너뛰면 대입
+통로가 된다. 검사 순서는 잠금(`AUT-APP-002`) → secret 등록(`AUT-APP-013`) → 계정 활성(`AUT-APP-003`) → 코드
+(`AUT-APP-011`)다.
+
+`AUT-APP-012`는 비밀번호만 통과한 OTP 대기 세션이 `POST /admin/otp`, `POST /admin/logout`, CSRF 발급 밖의
+`/admin/**`, `/api/v1/operator/**`를 호출하면 `AuthEntryPoints`가 낸다(#377). `POST /admin/password`도 여기에
+포함된다. 같은 세션의 CSRF 거부는 `CMN-DOM-001`이다.
+
+`AUT-APP-013`은 OTP secret이 등록되지 않은 운영자가 `POST /admin/login`에서 비밀번호를 맞혔을 때 나간다(#377).
+비밀번호가 틀리면 `AUT-APP-001`이 먼저 나가므로 등록 여부로 계정을 열거할 수 없다. 실패 횟수는 올리지 않는다. 등록은
+시드 설정으로만 한다(ADR-0010 D1).
 
 필터 단계에서 끝나는 인증·인가 실패는 controller에 닿지 않아 `GlobalExceptionHandler`를
 거치지 않는다. `AuthEntryPoints`가 같은 형식으로 `CMN-VAL-003`(401)과 `CMN-DOM-001`(403)을
