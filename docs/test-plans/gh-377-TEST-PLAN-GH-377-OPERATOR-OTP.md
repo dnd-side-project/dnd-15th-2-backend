@@ -148,6 +148,7 @@ OTP 대기 세션이 운영자 API에 닿거나, OTP 실패가 잠금에 묶이�
   - `otpCode(JdbcTemplate, loginId, Clock)`: `otp_last_used_step`을 비우고 컨텍스트 `Clock`의 현재 step 코드를 만든다. 같은 30초 안의 반복 로그인 때문에 비운다. 테스트 전용이다.
   - 적용 후보: `AppealCaseIntegrationTest`, `FilterReleaseRegistryIntegrationTest`, `ManualReviewPriorityIntegrationTest`, `OperatorAccessLogFailureIntegrationTest`, `OperatorAccessLogIntegrationTest`, `OperatorPasswordChangeIntegrationTest`, `OperatorPasswordExpiryIntegrationTest`, `OperatorReportCaseIntegrationTest`, `OperatorSessionLifetimeIntegrationTest`, `SnapshotHealthMigrationIntegrationTest`, `AuthRateLimitIntegrationTest`, `OperatorLoginIntegrationTest`. 첫 실행에서 실패하는 클래스만 고친다.
   - 허용하는 기대값 변경: 로그인 뒤 OTP 요청 추가, OTP로 생기는 `OTP_SUCCEEDED` 접근 기록 행, 로그인 응답의 `passwordChangeRequired` → OTP 응답 이동. 그 밖의 기대값을 바꿔야 하면 멈추고 보고한다.
+  - 추가 승인(2026-12-04, @tkv00, Claude Code 세션 질의 응답): `CoordinateMigrationIntegrationTest`(#388)가 최신 migration을 V37로 가정해 V38에서 실패한다. 기대값은 그대로 두고 flyway target만 `37`로 고정한다.
 - Database isolation: 공유 컨텍스트와 클래스별 TRUNCATE(#350). C는 고정 `Clock` 때문에 컨텍스트를 따로 쓴다.
 - Clock/randomness: C는 `@Primary Clock.fixed`(실제 현재 시각을 초 단위로 자른 값. 세션 절대 만료와 충돌하지 않게 #376 E와 같은 방식). nonce는 `SecureRandom` 그대로 두고 결과의 상등만 비교하지 않는다.
 - External API doubles: 없음.
@@ -170,7 +171,8 @@ A 소유 파일:
 
 - 신규 production: `auth/security/otp/TotpSecret.java`, `auth/security/otp/TotpCodeVerifier.java`, `auth/security/otp/OtpSecretKeyRing.java`, `auth/security/otp/OtpSecretProtector.java`, `auth/security/otp/AesGcmOtpSecretProtector.java`, `auth/security/otp/OtpSecretProtectionException.java`, `auth/config/OperatorOtpProperties.java`
 - 신규 production: `src/main/resources/db/migration/V38__add_operator_otp.sql`
-- 수정 production: `auth/domain/OperatorCredential.java`, `auth/repository/OperatorCredentialRepository.java`, `auth/repository/jpa/OperatorCredentialJpaEntity.java`, `auth/repository/jpa/OperatorCredentialJpaMapper.java`, `auth/repository/jpa/JpaOperatorCredentialRepository.java`, `auth/repository/jpa/SpringDataOperatorCredentialRepository.java`
+- 신규 production: `auth/repository/OperatorOtpCredentialRepository.java`(조건부 갱신 두 개. 기존 `OperatorCredentialRepository`에 더하면 범위 밖 테스트 fake가 깨져 나눴다)
+- 수정 production: `auth/domain/OperatorCredential.java`, `auth/repository/jpa/OperatorCredentialJpaEntity.java`, `auth/repository/jpa/OperatorCredentialJpaMapper.java`, `auth/repository/jpa/JpaOperatorCredentialRepository.java`, `auth/repository/jpa/SpringDataOperatorCredentialRepository.java`
 - 설정: `src/main/resources/application.yml`, `application-local.yml`, `application-dev.yml`(`qello.auth.operator-otp`, `qello.auth.operator-seed.totp-secret` 자리), `src/integrationTest/resources/application-test.yml`, `application-default.yml`
 - 문서: `docs/product/data-model/DIRECTION_COMMUNICATION_ERD.md`, `direction_communication.dbml`, `schema-manifest.md`
 - 신규 테스트: `auth/security/otp/TotpCodeVerifierTest.java`(UNIT-001~003), `TotpSecretTest.java`(UNIT-004), `AesGcmOtpSecretProtectorTest.java`(UNIT-005~006)
