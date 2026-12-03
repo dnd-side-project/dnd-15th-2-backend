@@ -174,3 +174,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "enable_antivirus" {
+  description = "ClamAV 1.4를 SSM State Manager association으로 설치·운영할지 여부. Infrastructure Design Report D-8(#393)로 활성화가 승인되었다. 같은 모듈을 쓰는 다른 환경에서도 기본으로 켜진다."
+  type        = bool
+  default     = true
+}
