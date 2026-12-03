@@ -8,21 +8,21 @@
 
 ## 1. Executive summary
 
-- Result: `PARTIAL` — 승인된 시나리오 21개와 PERF-001, 단위 전체 1,905개가 통과했다. 전체 통합 1,044개 중 이 변경과 무관한
-  `PushSecretDeploymentIntegrationTest` INT002 1건이 기기 과부하에서 180초 제한을 넘었다(§5 F8).
-- status: `BLOCKED` — 전체 통합 녹색 결과를 이 기기에서 아직 얻지 못했다. 부하가 내려간 뒤 재실행하거나 CI 결과로 확인한다.
+- Result: `PASS` — 승인된 시나리오 21개와 PERF-001, 최종 `./harness pr-ready --project-tests`에서 단위 1,905개·통합 1,044개가
+  실패·오류·건너뜀 없이 통과했다. 앞선 전체 실행의 무관한 시간 초과 1건(§5 F8)은 기기 부하 때문이었고 부하가 내려간 뒤 통과했다.
+- status: `PASS`
 - Tested scope: 만료 presence 행 삭제와 만료 글 원점 암호문 NULL 처리, batch 반복·상한·실패 격리, `SKIP LOCKED` 동시 실행,
   위치 갱신과의 잠금 경합, 원점 파기 후 멱등 재생·수신함/답변 거리·매칭 worker 불변, 위치 수집 환경 기동 가드,
   V38 인덱스 migration, dev 6 worker 등록, 설정 파일 값.
 - Unverified scope: 운영 DB 크기·부하에서의 실행 시간, 실제 다중 인스턴스 배포, 운영 환경 설정 반영(범위 밖).
-- Release recommendation: F8이 CI나 재실행에서 통과하면 병합 가능. 운영 수집 개시 전에는 운영 설정에서 전역 scheduling과 파기 sweep이 켜져 있어야 하며,
+- Release recommendation: 병합 가능. 운영 수집 개시 전에는 운영 설정에서 전역 scheduling과 파기 sweep이 켜져 있어야 하며,
   켜져 있지 않으면 기동 가드가 애플리케이션 기동을 막는다.
 - issue_number: `395`
 - task_id: `TASK.md / TEST-PLAN-GH-395-COORDINATE-PURGE`
 - design_id: 해당 없음. 승인 계획의 D1~D3을 적용했다.
 - assumptions: 최대 잔존 시간은 대상별 만료 backlog가 실행당 처리량(10,000건) 이하라는 가정에서 계산했다.
 - required_human_decisions: 신고서 4.4 문구를 §7의 최대 잔존 시간에 맞출지 결정. #377과의 V38 번호 순서.
-- executed_checks / passed_checks: §3. failed_checks: F8(환경, 무관 테스트). 수정한 실패는 §5. blocked_checks: 전체 통합 녹색 결과.
+- executed_checks / passed_checks: §3. failed_checks: 최종 결과 없음(중간 실패와 처리는 §5). blocked_checks: 없음.
 - risks: §6, §7.
 
 ## 2. Environment
@@ -56,6 +56,11 @@
 | `./harness test-run --id TEST-PLAN-GH-395-COORDINATE-PURGE` (4차) | FAIL | 단위 통과(변경 없음), 통합 실패 1 후 중단 | 약 22분 | §5 F6·F8 |
 | `GRADLE_USER_HOME=<분리 경로> ./harness test-run --id TEST-PLAN-GH-395-COORDINATE-PURGE` (최종) | 통합 1건 환경 실패 | 단위 1,905 전부 통과(3차 실행 결과, 입력 동일해 재사용). 통합 1,044, 실패 1 | 통합 21분 47초 | §5 F8. 좌표 파기 관련 통합 테스트 전부 통과 |
 | `./gradlew integrationTest --tests '*PushSecretDeploymentIntegrationTest'` | FAIL | 13, 실패 1 | 5분 39초 | §5 F8. 기기 load average 32~77 |
+| `./harness pr-ready --project-tests` (1차, 6개 커밋 후) | FAIL | 통합 1,044, 실패 1 | 20분 | §5 F8. harness check·hooks·diff check는 통과 |
+| 같은 단일 테스트, `origin/main` 별도 작업 폴더 | PASS | 13 | 4분 44초 | load average 5~11. F8 비교 기준 |
+| 같은 단일 테스트, 이 브랜치 | PASS | 13 | 3분 31초 | load average 5~11. INT002 102초 |
+| `./harness pr-ready --project-tests` (최종) | PASS | 단위 1,905(입력 동일해 재사용), 통합 1,044. 실패·오류·건너뜀 0 | 9분 36초 | `Local PR readiness checks passed.` |
+| `./harness check`, `npm run hooks:validate`, `git diff --check origin/main...HEAD` | PASS | — | — | 커밋 후 실행 |
 
 ## 4. Scenario results
 
@@ -137,7 +142,8 @@ PERF-001: 대상별 만료 10,000건 + 만료 전 10,000건, `BatchCommand(500, 
 - F8(테스트 환경, 이 변경과 무관): 3·4차와 최종 실행, 단독 실행에서 `PushSecretDeploymentIntegrationTest` INT002가
   Python sandbox 프로세스 180초 제한을 넘었다. 이 테스트는 `infra/modules/app-server/user_data.sh.tftpl`과
   `.github/workflows/deploy-test-server.yml`만 읽으며 이 브랜치는 두 파일을 바꾸지 않았다. 측정 시점 기기 load average가 32~77(8 core)로,
-  다른 작업의 빌드가 함께 돌고 있었다. 재현 조건은 높은 기기 부하이며, 미검증 범위는 이 테스트 하나다. CI 또는 부하가 낮을 때 재실행해 확인한다.
+  다른 작업의 빌드가 함께 돌고 있었다. 부하가 5~11로 내려간 뒤 `origin/main`과 이 브랜치에서 각각 단독으로 통과했고(INT002 102초),
+  최종 pr-ready 전체 실행에서도 통과했다. 재현 조건은 높은 기기 부하다.
 
 ## 6. Potential issues
 
