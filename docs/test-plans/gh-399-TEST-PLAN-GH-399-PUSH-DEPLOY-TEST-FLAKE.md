@@ -26,6 +26,8 @@
 - 추가 승인(@tkv00, 2026-12-04): 파일을 staged 하면 메서드 길이 검사(QELLO-JAVA-SIZE-001, 50줄)를 받는다.
   INT002(기존 약 52줄)·INT009(기존 70줄)의 Python 시나리오 앞부분을 `failureCases()`·`rejectedPushInputs()`
   private 문자열 메서드로 옮긴다. 실행되는 시나리오 문자열은 분리 전과 바이트 단위로 같아야 한다.
+- rebase 결정(@tkv00, 2026-12-04): #401이 같은 파일을 바꿔 먼저 병합됐다. #401 버전 위에 INT-001·INT-002 변경만 다시 적용하고,
+  #401의 helper(`prepublicationFailureCases()`, `pushRejection*()`)를 그대로 쓴다. #401 대비 실행 문자열 차이는 두 변경뿐이어야 한다.
 - 저장소 밖 scratch 사본에서 부하 반복 실행과 변이 확인을 수행하고 결과를 보고서에 기록한다.
 
 ### Excluded
@@ -54,7 +56,7 @@
 | INT011·INT012, CPU 부하(코어 수만큼 `yes`) 동시 실행 | 6회 중 3회 실패, trace에 `["sleep", 0.05]` 수십 개 | 8회 모두 통과, 폴링 sleep 0건 |
 | INT002 단독 실행(macOS) | 198초(Gradle 경유 173초), 예산 180초 | 49초 |
 | INT002 CI(Linux, #397 실행 측정 기록) | 41초 | 측정 예정 |
-| 40개 케이스의 기준 배포 결과 | `.env`·`compose.push.yaml`·`previous.json`이 모두 같고 sandbox 경로 미포함 | — |
+| 40개 sandbox(실패 39 + 잠금 1)의 기준 배포 결과 | `.env`·`compose.push.yaml`·`previous.json`이 모두 같고 sandbox 경로 미포함 | — |
 
 ## 4. Risk inventory
 
@@ -78,7 +80,7 @@ Owner I는 통합 테스트 실행 에이전트다. 전부 기존 `PushSecretDep
 | Scenario ID | Components | Setup | Action | Expected result | Cleanup |
 | --- | --- | --- | --- | --- | --- |
 | TEST-PLAN-GH-399-PUSH-DEPLOY-TEST-FLAKE-INT-001 | 실제 workflow deploy step·`workflow_runner`·fake aws | 가짜 `time` 모듈(monotonic·sleep만 가상)을 `sys.modules["time"]`로 workflow에만 노출, `subprocess`는 실제 `time` 유지 | 기존 INT011·INT012 시나리오를 assertion 변경 없이 실행 | 조회 시각 `[0,5,15,35,65,95]`, 조회 timeout, sleep 순서가 기존 기대와 정확히 같고 trace에 1초 미만 sleep 없음 | `@TempDir`, 자식 프로세스 강제 종료(기존 `run()`) |
-| TEST-PLAN-GH-399-PUSH-DEPLOY-TEST-FLAKE-INT-002 | 실제 runtime·실제 Compose config·SSM double | 기준 sandbox 하나에서 성공 배포 1회. 각 케이스 sandbox는 새로 만들고 `.env`·`compose.push.yaml`·`.runtime/`을 권한째 복제한 뒤 pair·backup이 기준과 같음을 assert | 기존 40개 실패 케이스(조회·파싱·Compose·rename·좌표 응답 행렬)와 잠금 케이스를 그대로 실행 | 케이스 수·실패 stage·active/backup 보존·`up` 미증가·`safe_files` assertion 모두 기존과 동일하게 통과, 로컬 macOS 60초 안팎 | 동일 |
+| TEST-PLAN-GH-399-PUSH-DEPLOY-TEST-FLAKE-INT-002 | 실제 runtime·실제 Compose config·SSM double | 기준 sandbox 하나에서 성공 배포 1회. 각 케이스 sandbox는 새로 만들고 `.env`·`compose.push.yaml`·`.runtime/`을 권한째 복제한 뒤 pair·backup이 기준과 같음을 assert | 기존 39개 실패 케이스(조회·파싱·Compose·rename·좌표 응답 행렬)와 잠금 케이스를 그대로 실행 | 케이스 수·실패 stage·active/backup 보존·`up` 미증가·`safe_files` assertion 모두 기존과 동일하게 통과, 로컬 macOS 60초 안팎 | 동일 |
 | TEST-PLAN-GH-399-PUSH-DEPLOY-TEST-FLAKE-INT-003 | 저장소 밖 scratch 사본 | 저장소 파일을 복사한 사본에만 변이 주입: (a) workflow 백오프 배수를 바꿈 (b) secrets 단계 실패 전에 `.env`를 게시 (c) 좌표 key 길이 검증 제거 | 수정된 fixture로 해당 시나리오 실행 | 각 변이가 INT011/INT012 또는 INT002에서 실패로 잡힘. 저장소와 OCI·CI에는 변이를 남기지 않음 | scratch 사본 삭제 |
 | TEST-PLAN-GH-399-PUSH-DEPLOY-TEST-FLAKE-INT-004 | 로컬 부하 재현 | 코어 수만큼 CPU 부하, 수정 fixture에서 INT011·INT012 Python 시나리오 각 10회 동시 실행(저장소 밖 추출본) | 반복 실행 | 20회 모두 통과. 같은 조건에서 원본 fixture는 실패를 재현(대조군) | 부하 프로세스·scratch 삭제 |
 

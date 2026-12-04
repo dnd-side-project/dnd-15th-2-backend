@@ -17,9 +17,10 @@
 - 로컬 macOS(Docker Desktop)에서 `PushSecretDeploymentIntegrationTest`가 production 결함 없이 실패해 `./harness pr-ready --project-tests`와 pre-push가 막히는 문제를 테스트 fixture 수정으로 해결한다. CI(Linux)는 통과한다.
 - 확인된 사실(2026-12-04, origin/main 6cf8297b·ce66349d, 대상 파일 동일):
   - INT011·INT012: `workflow_runner`가 전역 `time.sleep`·`time.monotonic`을 가상 시계로 바꾼다. `subprocess.run(timeout=…)`의 POSIX 대기 루프(`Popen._wait`)가 같은 `time.sleep`을 호출해, 자식 프로세스 회수가 늦으면 가상 시계가 밀린다. CPU 부하 아래 6회 중 3회 실패했다(INT012 390행, INT011 389행). #364에서 도입됐다.
-  - INT002: #390이 실패 케이스를 12개에서 40개로 늘렸다. 케이스마다 같은 성공 기준 배포(약 3초)를 반복한다. CI 41초, 로컬 단독 173~198초로 `run()` 예산 180초를 넘는다. 기준 배포 결과 파일은 40개 sandbox에서 바이트 단위로 같고 경로를 포함하지 않는다.
+  - INT002: #390이 실패 케이스를 11개에서 39개로 늘렸다(잠금 케이스 별도). 케이스마다 같은 성공 기준 배포(약 3초)를 반복한다. CI 41초, 로컬 단독 173~198초로 `run()` 예산 180초를 넘는다. 기준 배포 결과 파일은 40개 sandbox에서 바이트 단위로 같고 경로를 포함하지 않는다.
 - 결정(2026-12-04, @tkv00): Issue 초안대로 진행한다. 테스트 계획 승인은 별도다.
 - 결정(2026-12-04, @tkv00): 테스트 계획 D1~D4를 추천안대로 승인했다. 메서드 길이 검사(QELLO-JAVA-SIZE-001) 통과를 위해 INT002·INT009 시나리오 일부를 private 문자열 메서드로 분리하는 것을 추가 승인했다. 실행 문자열은 바이트 단위로 같아야 한다.
+- 결정(2026-12-04, @tkv00): PR #402 생성 직후 #401(운영자 OTP SSM 주입)이 같은 테스트 파일을 바꿔 병합됐다. #401 버전 위에 이 작업의 두 변경(workflow 가상 시계 범위, INT002 기준 배포 복제)만 다시 적용한다. #401이 INT002·INT009를 자체 helper로 이미 나눴으므로 이 브랜치의 helper 분리는 쓰지 않는다.
 
 ## Scope
 
