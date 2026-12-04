@@ -17,19 +17,34 @@
 - #377(PR #397)이 dev 프로필에서 요구하는 운영자 TOTP secret 암호화 key와, test-server에서 운영자를 만들고 OTP를 등록하는 시드 값을 컨테이너에 주입하는 경로를 추가한다. #390(D-6)의 좌표 key 주입 경로를 따른다.
 - DESIGN-ID: `D-9` (D-7은 #394 HTTPS, D-8은 #396 백신이 쓴다)
 - Design report: `docs/reports/infrastructure/gh-400-D-9.md`
-- Design status: 미승인. 설계 승인 전에는 Terraform·배포 스크립트·테스트를 변경하지 않는다.
+- Design status: `APPROVED_FOR_BUILD` — @tkv00, 2026-12-04, rev 3 추천안(H-1~H-9).
+- 승인 증거: `https://github.com/dnd-side-project/dnd-15th-2-backend/issues/400#issuecomment-7402762169`
+- 테스트 계획 승인은 별도다. 테스트 파일은 그 승인 전에 바꾸지 않는다.
 - 확인된 사실(2026-12-04):
   - PR #397의 `application-dev.yml`은 `QELLO_OPERATOR_OTP_CURRENT_KEY_ID`, `QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64`를 기본값 없이 요구하고, `QELLO_OPERATOR_OTP_PREVIOUS_KEY_ID`, `QELLO_OPERATOR_OTP_PREVIOUS_KEY_BASE64`는 빈 값을 허용한다(ADR-0010 D2).
   - `OperatorSeedRunner`는 `qello.auth.operator-seed.enabled=true`일 때만 동작하고, 시드가 켜져 있으면 `totp-secret`(Base32, 160비트 이상)이 없거나 틀릴 때 기동에 실패한다. 이미 있는 운영자에게는 secret이 비어 있을 때만 등록한다(ADR-0010 D1).
   - test-server 배포 템플릿(`user_data.sh.tftpl`)에는 현재 `qello.auth.operator-seed.*` 환경변수가 없다. 시드가 꺼져 있어 OTP 등록 경로가 없다.
   - D-5·D-6은 SSM SecureString + `value_wo`, `ssm_parameter_arns`로 한정한 EC2 role과 허용 목록 밖 Deny, 배포 SSM 명령에서 `.env` 갱신, `infrastructure-apply.yml` TF_VAR binding을 사용했다.
 - 결정(2026-12-04, @tkv00): 유형 인프라, Priority P0. 범위는 OTP key ring 2개 + 시드 활성화(login ID·비밀번호·TOTP secret을 SecureString으로 주입). 비밀이 아닌 시드 값의 주입 방식과 previous key 슬롯은 설계에서 정한다.
-- 설계 rev 2(2026-12-04, 독립 보안 검토 반영 제안, 미승인): 이번 PR은 시드 비밀을 주입하되 `QELLO_AUTH_OPERATOR_SEED_ENABLED=false`. 시드 활성화는 #397 배포와 test-server HTTPS(#394) 적용 뒤 후속 PR로 한다.
+- 승인된 설계(rev 3): 이번 PR은 시드 비밀을 주입하되 `QELLO_AUTH_OPERATOR_SEED_ENABLED=false`. 시드 활성화는 #397 배포와 test-server HTTPS(#394) 적용 뒤 후속 PR로 한다.
 
 ## Scope
 
 - D-9 Infrastructure Design Report 작성(`/harness-infra-design`). 독립 보안·비용 검토 결과를 구분해 통합한다.
-- 설계 승인 후: 승인된 D-9의 Terraform 소유 파일, 배포 runtime 템플릿, apply workflow의 TF_VAR 줄, 배포 fixture 테스트. 구체 파일 목록은 승인된 설계 §Terraform 소유 파일을 따른다.
+- 승인된 D-9 §9 구현 파일:
+  1. `infra/environments/dev/test-server/main.tf`
+  2. `infra/environments/dev/test-server/variables.tf`
+  3. `infra/environments/dev/test-server/outputs.tf`
+  4. `infra/environments/dev/test-server/README.md`
+  5. `infra/modules/app-server/variables.tf`
+  6. `infra/modules/app-server/main.tf`
+  7. `infra/modules/app-server/user_data.sh.tftpl`
+  8. `.github/workflows/infrastructure-apply.yml` (TF_VAR binding 5줄만)
+  9. `src/test/java/com/dnd/qello/infrastructure/PushSecretEncodingTest.java` (테스트 계획 승인 후)
+  10. `src/integrationTest/java/com/dnd/qello/infrastructure/PushSecretDeploymentIntegrationTest.java` (테스트 계획 승인 후)
+  11. binding 단위 테스트 1개, `src/test/java/com/dnd/qello/auth/config/` 아래 새 파일 (테스트 계획 승인 후)
+- H-7 담당: 발급·병합 동결 @Byuntil, 복구본 보관 @tkv00, TOTP 등록 운영자·후속 Issue @tkv00. 회전 재검토일 2027-06-04.
+- H-9 후속 Issue(이번 PR 범위 밖): 시드 2단계 활성화, 3단계 비활성화·비밀 제거, OTP secret DB 재등록 절차, apply workflow action SHA 고정·step env 축소.
 
 ## Explicit exclusions
 
