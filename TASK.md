@@ -1,90 +1,77 @@
-# GitHub Issue #377 Task Contract
+# GitHub Issue #400 Task Contract
 
-> Generated at: `2026-12-04T02:54:20+09:00`
+> Generated at: `2026-12-04T14:35:12+09:00`
 >
 > 이 파일은 현재 작업 브랜치의 계약이다. 저장소 전역 정책은 `AGENTS.md`를
 > 따른다.
 
 ## Work gate
 
-- Title: `운영자 로그인 OTP 2차 인증`
-- GitHub Issue: `#377`
-- Branch: `feat/gh-377-operator-otp`
+- Title: `test-server 운영자 OTP key와 시드 TOTP secret SSM 주입`
+- GitHub Issue: `#400`
+- Branch: `infra/gh-400-dev-operator-otp-ssm`
 - Base branch: `main`
 
 ## Objective
 
-- 위치기반서비스 운영 배포 전 점검표 첨부 2 1항의 작업 C5. 운영자 로그인을 비밀번호 → TOTP 두 단계로 나눠, OTP를 통과한 세션만 `ROLE_OPERATOR`(또는 #376의 `ROLE_OPERATOR_PASSWORD_CHANGE`)를 받게 한다.
-- 확인된 사실(2026-12-04, `origin/main` 6cf8297b):
-  - `OperatorLoginService.login`은 비밀번호 성공 시 `recordSuccess`로 실패 횟수와 잠금을 지운다.
-  - #375(PR #378) 접근 기록 `operator_access_log`의 이벤트는 V34 CHECK로 네 가지만 허용한다.
-  - #376(PR #392) `ROLE_OPERATOR_PASSWORD_CHANGE`는 `POST /admin/password`, `POST /admin/logout`만 통과한다.
-  - 최신 migration은 `V37__encrypt_exact_coordinates.sql`이다. C6(좌표 파기) 병행 세션도 migration을 더할 수 있어 PR 전에 번호를 다시 확인한다.
-  - 2026-12-04 #395(PR #398)가 `V38__add_coordinate_purge_indexes.sql`로 먼저 병합돼, main 병합 시 OTP migration을 `V39__add_operator_otp.sql`로 올렸다(SQL 내용은 그대로).
-  - 좌표(`direction/security`)와 push 토큰(`notification/push/security`)에 AES-GCM key ring 구현이 있다.
-  - 로컬 `feat/gh-377-operator-otp`는 고유 커밋 없이 예전 main을 가리키고 있어 `origin/main`으로 fast-forward했다.
-- 결정(2026-12-04, 사용자 질의 응답):
-  - D1 최초 OTP 등록은 시드 설정(`qello.auth.operator-seed.totp-secret`)으로 한다. 등록 API는 두지 않는다.
-  - D2 secret 암호화 key는 좌표와 같은 방식의 별도 key ring(`qello.auth.operator-otp.*`)이다. local·test는 fixture, dev는 환경변수 이름만 두고 key가 없으면 기동 실패. test-server SSM 주입은 별도 infra Issue.
-  - D3 단계 순서는 비밀번호 → OTP → (필요하면) 비밀번호 변경이다.
-- ADR: `docs/adr/0010-require-totp-second-factor-for-operator-login.md`, `accepted`. D4~D9 승인자 @tkv00, 2026-12-04(Claude Code 세션 질의 응답).
-- Test plan: `docs/test-plans/gh-377-TEST-PLAN-GH-377-OPERATOR-OTP.md`, `APPROVED`. 단위 14·통합 13. 승인자 @tkv00, 2026-12-04(Claude Code 세션 질의 응답).
+- #377(PR #397)이 dev 프로필에서 요구하는 운영자 TOTP secret 암호화 key와, test-server에서 운영자를 만들고 OTP를 등록하는 시드 값을 컨테이너에 주입하는 경로를 추가한다. #390(D-6)의 좌표 key 주입 경로를 따른다.
+- DESIGN-ID: `D-9` (D-7은 #394 HTTPS, D-8은 #396 백신이 쓴다)
+- Design report: `docs/reports/infrastructure/gh-400-D-9.md`
+- Design status: 미승인. 설계 승인 전에는 Terraform·배포 스크립트·테스트를 변경하지 않는다.
+- 확인된 사실(2026-12-04):
+  - PR #397의 `application-dev.yml`은 `QELLO_OPERATOR_OTP_CURRENT_KEY_ID`, `QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64`를 기본값 없이 요구하고, `QELLO_OPERATOR_OTP_PREVIOUS_KEY_ID`, `QELLO_OPERATOR_OTP_PREVIOUS_KEY_BASE64`는 빈 값을 허용한다(ADR-0010 D2).
+  - `OperatorSeedRunner`는 `qello.auth.operator-seed.enabled=true`일 때만 동작하고, 시드가 켜져 있으면 `totp-secret`(Base32, 160비트 이상)이 없거나 틀릴 때 기동에 실패한다. 이미 있는 운영자에게는 secret이 비어 있을 때만 등록한다(ADR-0010 D1).
+  - test-server 배포 템플릿(`user_data.sh.tftpl`)에는 현재 `qello.auth.operator-seed.*` 환경변수가 없다. 시드가 꺼져 있어 OTP 등록 경로가 없다.
+  - D-5·D-6은 SSM SecureString + `value_wo`, `ssm_parameter_arns`로 한정한 EC2 role과 허용 목록 밖 Deny, 배포 SSM 명령에서 `.env` 갱신, `infrastructure-apply.yml` TF_VAR binding을 사용했다.
+- 결정(2026-12-04, @tkv00): 유형 인프라, Priority P0. 범위는 OTP key ring 2개 + 시드 활성화(login ID·비밀번호·TOTP secret을 SecureString으로 주입). 비밀이 아닌 시드 값의 주입 방식과 previous key 슬롯은 설계에서 정한다.
+- 설계 rev 2(2026-12-04, 독립 보안 검토 반영 제안, 미승인): 이번 PR은 시드 비밀을 주입하되 `QELLO_AUTH_OPERATOR_SEED_ENABLED=false`. 시드 활성화는 #397 배포와 test-server HTTPS(#394) 적용 뒤 후속 PR로 한다.
 
 ## Scope
 
-- ADR-0010 작성과 승인 기록.
-- TOTP 계산·검증, Base32 secret, 전용 AES-256-GCM key ring과 설정.
-- V39 migration(OTP 컬럼 2개, 접근 기록 이벤트 CHECK 교체).
-- `POST /admin/otp`, OTP 대기 세션 권한, 로그인 응답 변경, 시드 등록.
-- 오류 코드(`AuthErrorCode`, `docs/error-codes.md`), `docs/api/openapi.json` 재생성, ERD·DBML·schema manifest, `AUTH_DESIGN.md`.
-- 승인된 테스트 계획에 따른 단위·통합 테스트와 보고서.
+- D-9 Infrastructure Design Report 작성(`/harness-infra-design`). 독립 보안·비용 검토 결과를 구분해 통합한다.
+- 설계 승인 후: 승인된 D-9의 Terraform 소유 파일, 배포 runtime 템플릿, apply workflow의 TF_VAR 줄, 배포 fixture 테스트. 구체 파일 목록은 승인된 설계 §Terraform 소유 파일을 따른다.
 
 ## Explicit exclusions
 
-- OTP 분실 복구·재등록 API, WebAuthn·패스키, 이메일·SMS OTP.
-- 운영 SSM 파라미터 등 Terraform 변경.
-- 운영자 경로 허용 IP·VPN 제한(B3).
-- 테스트 계획 승인 전 production 코드와 migration 변경.
+- 운영(prod) key·시드 주입, key 자동 회전, TOTP secret 분실 복구 절차, 애플리케이션 코드 변경.
+- 설계 승인 전 Terraform 구현.
+- terraform apply·State 명령·AWS 리소스 직접 변경. 실제 key·secret 생성과 등록은 secret owner가 한다.
+- `.github/workflows/*apply*` 변경은 설계 승인에 명시된 TF_VAR binding 외에는 하지 않는다.
 - 인프라 apply, 배포, 프로덕션 변경은 별도 승인 없이는 실행하지 않는다.
 - Secret, 계정 식별자, 토큰, `.env` 값은 기록하지 않는다.
-- `~/Downloads`의 신고서 파일은 건드리지 않는다.
 
 ## Ownership
 
 | Area | Owner | Required review |
 | --- | --- | --- |
 | `TASK.md`, 범위 | @tkv00 | 사람의 범위 승인 |
-| ADR, 테스트 계획 | 계획 에이전트(Claude Code) | 사람의 ADR·계획 승인 |
-| migration, 인증·암호화 코드, 테스트 | 실행 에이전트(Claude Code) | PR에서 작성자가 아닌 백엔드 한 명 승인 |
-
-## Implementation file ownership
-
-테스트 계획 9절의 A·B 소유 파일 목록을 따른다(승인 @tkv00, 2026-12-04).
-
-허용하지 않는다. 필요하면 멈추고 보고한다.
-
-- `direction/**`, `notification/**`(구조 참고만 하고 공통화하지 않는다).
-- `config/java-conventions/baseline.json`, `.github/workflows/**`, `infra/**`, 다른 도메인 코드.
-- 테스트 계획 8절에 없는 기존 테스트의 기대값 변경, 테스트 삭제·skip·suppression.
+| D-9 설계 보고서 | 설계 오케스트레이터 | 독립 보안·비용 검토 후 사람의 설계 승인 |
+| D-9 구현 파일 | 실행 에이전트 | 정적 검사 후 독립 검증, PR에서 작성자가 아닌 `@Byuntil` 리뷰 |
+| key·secret 발급, 보호된 입력, plan·apply | 사람 | PR·Environment 게이트 |
 
 ## Existing user-owned changes
 
-- 작업 시작 시 `git status --short` 출력은 비어 있었다(task-init 전).
+- 작업 시작 시 `git status --short` 출력은 `TASK.md`(task-init) 하나였다.
 - `gh`와 `harness`는 `env -u SSL_CERT_FILE -u SSL_CERT_DIR`로 시스템 CA를 사용한다.
+- #394(HTTPS, 미병합)가 같은 test-server·app-server 파일을 고친다. 먼저 병합되는 쪽 기준으로 rebase한다.
 
 ## Validation
 
 ```bash
 ./harness check
-./gradlew test
-./gradlew integrationTest
 ./harness pr-ready --project-tests
 npm run hooks:validate
 git diff --check
+terraform fmt -check -recursive
+terraform init -backend=false
+terraform validate
 ```
 
 ## Completion criteria
 
-- #377 완료 조건 6개(테스트 계획 3절 대응표)를 만족한다.
-- ADR-0010 D4~D9와 테스트 계획에 사람 승인 기록이 있다.
-- PR 본문에 test-server OTP key 주입 선행 필요와 프론트 로그인 응답 변경을 적는다.
+- D-9 설계가 `APPROVED_FOR_BUILD`이고 사람 승인 증거가 있다.
+- 새 파라미터가 모두 `SecureString`이고 `value_wo`로 넣어 State에 값이 남지 않는다.
+- EC2 role의 SSM·KMS 범위가 기존 파라미터와 새 파라미터로만 한정된다.
+- Terraform 정적 검사와 구성된 검사(TFLint, Checkov 등)가 통과한다.
+- 배포 fixture 테스트에서 새 환경변수가 `.env`와 compose `environment`에 매핑되고, 형식 오류에서 배포가 멈추고, 값이 출력되지 않는다.
+- PR까지 만든다. plan은 사람이 승인된 Plan 환경에서 실행하고, apply와 배포는 보호된 workflow만 한다.
