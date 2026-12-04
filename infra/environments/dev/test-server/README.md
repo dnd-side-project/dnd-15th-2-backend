@@ -17,6 +17,7 @@ Push secret 주입은 승인된 `docs/reports/infrastructure/gh-364-D-5.md`(D-5,
 | ECR 리포지토리 | 백엔드 이미지. 최근 `ecr_max_image_count`개만 보존 |
 | SSM SecureString 파라미터 9개 | 기존 DB·access token 2개, D-5 push 설정 5개, D-6 좌표 current 설정 2개. `value_wo`로 값을 전달한다 |
 | EventBridge Scheduler | 매일 새벽 3시 EC2 자동 정지(H-1). 자동 시작은 없다 |
+| SSM 문서 + State Manager association | D-8 서버 백신. ClamAV 1.4를 설치·구성하고 매일 06:00 KST(State Manager cron을 UTC로 해석한다는 가정, apply 후 첫 정기 실행 시각으로 확인)에 다시 적용·판정한다. 모듈의 `enable_antivirus`(기본 true) |
 
 ## 예산
 
@@ -228,6 +229,30 @@ bytes의 SHA-256을 사용한다. 원본/복구본/SSM은 사람 로컬 메모�
 - 컨테이너 로그는 인스턴스 안에서 `docker compose -f /opt/qello/compose.yaml logs`로 확인한다.
 - 데이터 초기화가 필요하면 데이터 볼륨을 재생성한다. Flyway가 빈 DB에
   스키마를 다시 적용한다(V1~V27).
+
+## 서버 백신(D-8)
+
+`docs/reports/infrastructure/gh-393-D-8.md`(D-8, #393)에 따라 모듈이 ClamAV 1.4 구성 SSM 문서와
+State Manager association을 만든다. association 대상은 모듈이 이 인스턴스 ID 하나로 고정하며
+스택 변수로 바꿀 수 없다. 이 스택은 `enable_antivirus`를 넘기지 않아 기본값(켜짐)을 쓴다.
+
+association 일정 `cron(0 21 * * ? *)`은 06:00 KST이며, State Manager cron을 UTC로 해석한다는 가정(D-8 §1 ASSUMED)에 기댄다.
+apply 후 콘솔에서 첫 정기 실행 시각이 06:00 KST인지 확인하고 다르면 표현식을 고친다.
+
+첫 검사는 자동으로 시작하지 않는다. 낮 시간 apply 직후 2 GiB 서버에서 검사가 메모리를 쓰는 것을 피하기 위해서다.
+apply 후 `sudo systemctl start qello-clamscan.service`를 한 번 실행하고 **끝난 뒤** 아래 화면을 캡처한다
+(검사 시간은 최대 4시간이며 `systemctl is-active qello-clamscan.service`가 `inactive`가 되면 끝난 것이다).
+검사 결과가 없으면 `sudo qello-av-status`에 마지막 검사 결과가 나오지 않는다.
+
+apply 후 신고서 증빙은 다음 순서로 캡처한다. 상세 절차와 실패 코드 대응은
+`docs/security/antivirus-operations.md`를 따른다.
+
+1. Systems Manager → State Manager → `antivirus_document_name` output과 같은 이름의 association.
+   상태 Success, 일정, 최근 실행 이력.
+2. Session Manager에서 `sudo qello-av-status`. 엔진·시그니처 버전, 마지막 업데이트 성공, 다음 업데이트·검사 시각, 마지막 검사 결과.
+3. `systemctl list-timers 'qello-*'`와 `sudo tail -n 20 /var/log/clamav/freshclam.log`.
+
+캡처에서 계정 ID, 인스턴스 ID, IP와 ARN은 가린다. 문서는 콘솔에서 고치지 않고 PR로만 바꾼다.
 
 ## 알려진 제약
 
