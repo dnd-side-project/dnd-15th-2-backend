@@ -54,7 +54,7 @@ variable "ecr_repository_arn" {
 }
 
 variable "ssm_parameter_arns" {
-  description = "인스턴스 Role이 값을 읽을 SSM 파라미터의 정확한 ARN 9개 목록(DB 비밀번호, 인증 토큰 시크릿, push 설정 5개, 좌표 설정 2개)."
+  description = "인스턴스 Role이 값을 읽을 SSM 파라미터의 정확한 ARN 14개 목록(DB 비밀번호, 인증 토큰 시크릿, push 설정 5개, 좌표 설정 2개, 운영자 OTP key 2개, 운영자 시드 비밀 3개)."
   type        = list(string)
 }
 
@@ -131,6 +131,31 @@ variable "coordinate_current_key_id_parameter_name" {
 
 variable "coordinate_current_key_parameter_name" {
   description = "현재 좌표 암호화 key의 Base64 값을 담은 SSM 파라미터 이름."
+  type        = string
+}
+
+variable "operator_otp_current_key_id_parameter_name" {
+  description = "현재 운영자 OTP key ID를 담은 SSM 파라미터 이름."
+  type        = string
+}
+
+variable "operator_otp_current_key_parameter_name" {
+  description = "현재 운영자 OTP 암호화 key의 Base64 값을 담은 SSM 파라미터 이름."
+  type        = string
+}
+
+variable "operator_seed_login_id_parameter_name" {
+  description = "시드 운영자 login ID를 담은 SSM 파라미터 이름."
+  type        = string
+}
+
+variable "operator_seed_password_parameter_name" {
+  description = "시드 운영자 초기 비밀번호를 담은 SSM 파라미터 이름."
+  type        = string
+}
+
+variable "operator_seed_totp_secret_parameter_name" {
+  description = "시드 운영자 TOTP secret의 Base32 값을 담은 SSM 파라미터 이름."
   type        = string
 }
 

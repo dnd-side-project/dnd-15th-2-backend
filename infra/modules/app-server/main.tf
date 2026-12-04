@@ -254,6 +254,11 @@ resource "aws_instance" "this" {
     push_fcm_credential_json_parameter_name          = var.push_fcm_credential_json_parameter_name
     coordinate_current_key_id_parameter_name         = var.coordinate_current_key_id_parameter_name
     coordinate_current_key_parameter_name            = var.coordinate_current_key_parameter_name
+    operator_otp_current_key_id_parameter_name       = var.operator_otp_current_key_id_parameter_name
+    operator_otp_current_key_parameter_name          = var.operator_otp_current_key_parameter_name
+    operator_seed_login_id_parameter_name            = var.operator_seed_login_id_parameter_name
+    operator_seed_password_parameter_name            = var.operator_seed_password_parameter_name
+    operator_seed_totp_secret_parameter_name         = var.operator_seed_totp_secret_parameter_name
     media_bucket_name                                = var.media_bucket_name
     spring_profiles_active                           = var.spring_profiles_active
     compose_version                                  = var.compose_version

@@ -58,6 +58,31 @@ output "coordinate_current_key_parameter_name" {
   value       = aws_ssm_parameter.coordinate_current_key.name
 }
 
+output "operator_otp_current_key_id_parameter_name" {
+  description = "현재 운영자 OTP key ID의 SSM 파라미터 이름. 비밀값은 반환하지 않는다."
+  value       = aws_ssm_parameter.operator_otp_current_key_id.name
+}
+
+output "operator_otp_current_key_parameter_name" {
+  description = "현재 운영자 OTP 암호화 key의 SSM 파라미터 이름. 비밀값은 반환하지 않는다."
+  value       = aws_ssm_parameter.operator_otp_current_key.name
+}
+
+output "operator_seed_login_id_parameter_name" {
+  description = "시드 운영자 login ID의 SSM 파라미터 이름. 비밀값은 반환하지 않는다."
+  value       = aws_ssm_parameter.operator_seed_login_id.name
+}
+
+output "operator_seed_password_parameter_name" {
+  description = "시드 운영자 초기 비밀번호의 SSM 파라미터 이름. 비밀값은 반환하지 않는다."
+  value       = aws_ssm_parameter.operator_seed_password.name
+}
+
+output "operator_seed_totp_secret_parameter_name" {
+  description = "시드 운영자 TOTP secret의 SSM 파라미터 이름. 비밀값은 반환하지 않는다."
+  value       = aws_ssm_parameter.operator_seed_totp_secret.name
+}
+
 output "antivirus_document_name" {
   description = "백신 구성 SSM 문서 이름. Systems Manager State Manager에서 이 이름의 association을 찾아 증빙을 캡처한다(D-8). 비활성이면 null이다."
   value       = module.app_server.antivirus_document_name
