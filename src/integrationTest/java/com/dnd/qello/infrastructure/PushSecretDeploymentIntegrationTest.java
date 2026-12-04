@@ -1586,7 +1586,7 @@ class PushSecretDeploymentIntegrationTest {
 				assert settings["tls_domain_parameter"] == "/fixture/tls-domain"
 				assert "prefix" not in settings
 				assert "/fixture/tls-domain" not in settings["parameters"].values()
-				assert set(settings["parameters"]) == {*namespace["RUNTIME_KEYS"], "QELLO_DB_PASSWORD",
+				assert set(settings["parameters"]) == {*namespace["PARAMETER_KEYS"], "QELLO_DB_PASSWORD",
 				                                       "QELLO_AUTH_ACCESS_TOKEN_SECRET"}
 				success(boot.host(source))
 				success(existing.workflow())
