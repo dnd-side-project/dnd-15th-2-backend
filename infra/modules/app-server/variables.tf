@@ -134,6 +134,31 @@ variable "coordinate_current_key_parameter_name" {
   type        = string
 }
 
+variable "operator_otp_current_key_id_parameter_name" {
+  description = "현재 운영자 OTP key ID를 담은 SSM 파라미터 이름."
+  type        = string
+}
+
+variable "operator_otp_current_key_parameter_name" {
+  description = "현재 운영자 OTP 암호화 key의 Base64 값을 담은 SSM 파라미터 이름."
+  type        = string
+}
+
+variable "operator_seed_login_id_parameter_name" {
+  description = "시드 운영자 login ID를 담은 SSM 파라미터 이름."
+  type        = string
+}
+
+variable "operator_seed_password_parameter_name" {
+  description = "시드 운영자 초기 비밀번호를 담은 SSM 파라미터 이름."
+  type        = string
+}
+
+variable "operator_seed_totp_secret_parameter_name" {
+  description = "시드 운영자 TOTP secret의 Base32 값을 담은 SSM 파라미터 이름."
+  type        = string
+}
+
 variable "media_bucket_name" {
   description = "애플리케이션이 접근하는 #63 dev 이미지 S3 버킷 이름."
   type        = string

@@ -31,6 +31,11 @@ variables {
   push_fcm_credential_json_parameter_name          = "/example/server/fcm-credential"
   coordinate_current_key_id_parameter_name         = "/example/server/coordinate-key-id"
   coordinate_current_key_parameter_name            = "/example/server/coordinate-key"
+  operator_otp_current_key_id_parameter_name       = "/example/server/operator-otp-key-id"
+  operator_otp_current_key_parameter_name          = "/example/server/operator-otp-key"
+  operator_seed_login_id_parameter_name            = "/example/server/operator-seed-login-id"
+  operator_seed_password_parameter_name            = "/example/server/operator-seed-password"
+  operator_seed_totp_secret_parameter_name         = "/example/server/operator-seed-totp-secret"
   media_bucket_name                                = "example-media"
 }
 

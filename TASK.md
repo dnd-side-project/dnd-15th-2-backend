@@ -43,6 +43,7 @@
   9. `src/test/java/com/dnd/qello/infrastructure/PushSecretEncodingTest.java` (테스트 계획 승인 후)
   10. `src/integrationTest/java/com/dnd/qello/infrastructure/PushSecretDeploymentIntegrationTest.java` (테스트 계획 승인 후)
   11. binding 단위 테스트 1개, `src/test/java/com/dnd/qello/auth/config/` 아래 새 파일 (테스트 계획 승인 후)
+- 추가 승인(@tkv00, 2026-12-04, https://github.com/dnd-side-project/dnd-15th-2-backend/issues/400#issuecomment-7403034409): `infra/modules/app-server/tests/antivirus.tftest.hcl`의 `variables` 블록에 합성 파라미터 이름 5줄만 추가한다. run·assert 변경 없음.
 - H-7 담당: 발급·병합 동결 @Byuntil, 복구본 보관 @tkv00, TOTP 등록 운영자·후속 Issue @tkv00. 회전 재검토일 2027-06-04.
 - H-9 후속 Issue(이번 PR 범위 밖): 시드 2단계 활성화, 3단계 비활성화·비밀 제거, OTP secret DB 재등록 절차, apply workflow action SHA 고정·step env 축소.
 

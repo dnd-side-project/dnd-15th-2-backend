@@ -307,6 +307,96 @@ variable "coordinate_current_key_base64_version" {
   }
 }
 
+variable "operator_otp_current_key_id" {
+  description = "현재 운영자 TOTP secret 암호화 key ID. 보호된 Environment 입력으로만 제공한다."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "operator_otp_current_key_id_version" {
+  description = "운영자 OTP current key ID의 value_wo_version. 첫 회전 설계 승인 전에는 초기 버전만 허용한다."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.operator_otp_current_key_id_version == 1
+    error_message = "operator_otp_current_key_id_version은 값 교체를 승인하는 설계 변경 전까지 1이어야 한다."
+  }
+}
+
+variable "operator_otp_current_key_base64" {
+  description = "운영자 TOTP secret AES-256 key의 standard Base64 값. push·좌표 key와 독립된 값이며 보호된 Environment 입력으로만 제공한다."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "operator_otp_current_key_base64_version" {
+  description = "운영자 OTP current key의 value_wo_version. 첫 회전 설계 승인 전에는 초기 버전만 허용한다."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.operator_otp_current_key_base64_version == 1
+    error_message = "operator_otp_current_key_base64_version은 값 교체를 승인하는 설계 변경 전까지 1이어야 한다."
+  }
+}
+
+variable "operator_seed_login_id" {
+  description = "시드 운영자 login ID. 보호된 Environment 입력으로만 제공한다."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "operator_seed_login_id_version" {
+  description = "시드 운영자 login ID의 value_wo_version. 값 교체를 승인하는 설계 변경 전에는 초기 버전만 허용한다."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.operator_seed_login_id_version == 1
+    error_message = "operator_seed_login_id_version은 값 교체를 승인하는 설계 변경 전까지 1이어야 한다."
+  }
+}
+
+variable "operator_seed_password" {
+  description = "시드 운영자 초기 비밀번호. 보호된 Environment 입력으로만 제공한다."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "operator_seed_password_version" {
+  description = "시드 운영자 초기 비밀번호의 value_wo_version. 값 교체를 승인하는 설계 변경 전에는 초기 버전만 허용한다."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.operator_seed_password_version == 1
+    error_message = "operator_seed_password_version은 값 교체를 승인하는 설계 변경 전까지 1이어야 한다."
+  }
+}
+
+variable "operator_seed_totp_secret" {
+  description = "시드 운영자 TOTP secret의 Base32 값. 보호된 Environment 입력으로만 제공한다."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "operator_seed_totp_secret_version" {
+  description = "시드 운영자 TOTP secret의 value_wo_version. 값 교체를 승인하는 설계 변경 전에는 초기 버전만 허용한다."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.operator_seed_totp_secret_version == 1
+    error_message = "operator_seed_totp_secret_version은 값 교체를 승인하는 설계 변경 전까지 1이어야 한다."
+  }
+}
+
 variable "tags" {
   description = "이 스택이 생성하는 리소스에 공통으로 적용할 태그. infra-apply 역할의 IAM 권한 조건(aws:ResourceTag/Project)이 이 태그를 전제로 한다."
   type        = map(string)

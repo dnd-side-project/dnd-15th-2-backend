@@ -210,6 +210,70 @@ bytes의 SHA-256을 사용한다. 원본/복구본/SSM은 사람 로컬 메모�
 암호문과 백업이 요구하는 key는 보존하고, DB rollback은 #388 담당과 별도 승인한다.
 첫 회전은 previous 인프라·reader-first 배포·기술적 배포/부팅 동결을 별도 승인받은 뒤에만 한다.
 
+## 운영자 OTP key와 시드 비밀 준비와 적용(D-9)
+
+`docs/reports/infrastructure/gh-400-D-9.md`(D-9, #400)에 따라 운영자 TOTP secret 암호화 key 2개와 시드 비밀 3개를
+같은 SSM SecureString + `value_wo` 경로로 주입한다. 이 단계에서 시드는 꺼져 있다
+(`QELLO_AUTH_OPERATOR_SEED_ENABLED=false`는 배포 runtime 상수). 운영자 계정은 새로 생기지 않는다.
+시드 활성화는 #397 배포, test-server HTTPS(#394)와 평문 운영자 경로 차단 확인, TOTP secret 재발급 뒤 별도 PR로 한다.
+OTP key는 current만 두며 previous 슬롯과 회전은 별도 설계 전까지 쓰지 않는다. 회전 재검토일은 `2027-06-04`다.
+담당(key 발급·병합 동결 `@Byuntil`, 복구본 보관·TOTP 등록 운영자 `@tkv00`)은 H-7을 따른다.
+
+| Terraform 입력 | infrastructure-apply Environment secret | app 환경변수 | 삭제 보호 |
+| --- | --- | --- | --- |
+| `operator_otp_current_key_id` | `TF_VAR_OPERATOR_OTP_CURRENT_KEY_ID` | `QELLO_OPERATOR_OTP_CURRENT_KEY_ID` | `prevent_destroy` |
+| `operator_otp_current_key_base64` | `TF_VAR_OPERATOR_OTP_CURRENT_KEY_BASE64` | `QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64` | `prevent_destroy` |
+| `operator_seed_login_id` | `TF_VAR_OPERATOR_SEED_LOGIN_ID` | `QELLO_AUTH_OPERATOR_SEED_LOGIN_ID` | 없음 |
+| `operator_seed_password` | `TF_VAR_OPERATOR_SEED_PASSWORD` | `QELLO_AUTH_OPERATOR_SEED_PASSWORD` | 없음 |
+| `operator_seed_totp_secret` | `TF_VAR_OPERATOR_SEED_TOTP_SECRET` | `QELLO_AUTH_OPERATOR_SEED_TOTP_SECRET` | 없음 |
+
+새 다섯 secret은 repository/organization 수준에 등록하지 않고 `infrastructure-apply` Environment secret에만 등록한다.
+값 변수는 sensitive/ephemeral이며 `value_wo`로만 전달한다. SSM 파라미터는 Terraform이 만들므로 수동 선생성하지 않는다.
+`_version` 변수는 1만 허용한다. 값을 바꿀 때는 승인된 코드 변경으로 제한을 풀고 version을 올린다.
+
+준비할 값의 형식은 배포 runtime이 staging 전에 검사하고, 어긋나면 기존 `.env`·`compose.push.yaml`·실행 중 app을
+보존한 채 배포를 멈춘다. 원문은 출력하지 않는다.
+
+- OTP key ID: 비공백, NUL 없음, UTF-8 255 bytes 이하. 좌표·push key ID와 겹치지 않는 값으로 정한다.
+- OTP key: 신뢰한 로컬 CSPRNG로 만든 32 bytes를 canonical standard Base64 한 줄로 만든다. push AES/HMAC key, 좌표 key와 같으면 거부한다.
+- 시드 login ID: 앞뒤 공백 없음, 소문자, 50자 이하.
+- 시드 초기 비밀번호: #376 규칙(출력 가능 ASCII, 72자 이하, login ID와 대소문자 무시 동일 금지, 영문 대문자·소문자·숫자·특수문자 중
+  2종이면 10자 이상, 3종 이상이면 8자 이상). 첫 로그인 뒤 변경이 강제된다.
+- 시드 TOTP secret: 20 bytes 이상 CSPRNG 값을 RFC 4648 Base32로 만든다. 같은 값을 운영자가 인증 앱에 직접 입력하며
+  QR 이미지·메신저·에이전트에 보내지 않는다.
+
+닉네임·지역 코드·locale·timezone은 비밀이 아니므로 SSM에 두지 않고 runtime 상수로 둔다. 바꾸려면 코드 리뷰를 거친다.
+
+초기 적용 순서(이 순서를 지킨다).
+
+1. 사람이 위 다섯 값을 만들어 Environment secret으로 등록하고, 원본과 복구본을 별도 보호 저장소에 보관한다.
+2. 인프라 PR을 승인·병합한다. 병합 직전 기존 배포가 끝났는지 확인하고, `@Byuntil`은 apply·주입 검증이 끝날 때까지
+   자동 deploy trigger 경로의 main 병합과 임의 dispatch를 동결한다. 새 runtime이 아직 없는 파라미터를 조회하면 배포가 실패한다.
+3. 승인된 PR과 보호 Environment 게이트를 통과한 workflow에서 사람이 apply한다.
+4. `image_sha`를 비운 정상 `workflow_dispatch`로 기존 앱에 주입한다. `image_sha`를 지정하면 보관 세트를 쓰는 rollback
+   모드여서 새 SSM 값을 읽지 않는다.
+5. OTP key ID·key를 좌표 key와 같은 방식(D-6 §7)의 fingerprint 대조로 원본·복구본·SSM·실행 중 컨테이너에서 확인한다.
+   MATCH/MISMATCH만 남기고 하나라도 MISMATCH이거나 비교할 수 없으면 #397 병합을 막는다. 시드 비밀 세 개는 형식 검사만 한다.
+   실제 값·ID·전체 config/inspect·오류 원문은 출력하지 않는다.
+6. app health, DB·auth·push·좌표 값 보존, 실행 중 컨테이너에 다섯 변수와 `ENABLED=false`가 전달됐는지(값 출력 없이 존재 여부만),
+   허용 목록 밖 파라미터 read/decrypt 거부를 확인한다.
+7. 대조가 끝난 뒤에만 #397을 병합·배포하고 동결을 해제한다.
+
+이 단계에서는 시드를 켜지 않는다. 시드가 켜지면 비밀번호와 TOTP secret이 있는 운영자가 새로 만들어지므로
+후속 Issue의 전제 조건(HTTPS 적용, 평문 운영자 경로 차단 확인, TOTP secret 재발급)을 모두 충족한 뒤 상수를
+`true`로 바꾸는 PR로만 활성화한다.
+
+비밀 재등록 순서(TOTP secret 분실·노출 시). 반드시 이 순서를 지킨다.
+
+1. SSM의 TOTP secret을 새 값으로 바꾸기 위해 Environment secret을 갱신하고 `_version`을 올리는 승인된 변경을 적용한다.
+2. 정상 `workflow_dispatch`로 재배포해 새 값을 컨테이너에 주입한다.
+3. 그 다음에 DB의 저장된 secret을 비운다. DB부터 비우면 재기동 때 노출된 옛 secret이 자동으로 다시 등록된다.
+
+운영자 credential 행 자체를 지우지 않는다. 행을 지우면 알려진 초기 비밀번호로 운영자가 다시 만들어진다.
+
+롤백은 위 Push 배포 롤백과 같은 경로를 쓴다. #397 병합 뒤에는 OTP key 설정을 제거하지 않는다.
+OTP key 파라미터를 삭제하려면 `prevent_destroy` 해제를 별도로 승인받는다.
+
 ## 값 갱신
 
 `db_password`나 `auth_token_secret`을 바꿀 때는 같은 값을 다시 넣어도

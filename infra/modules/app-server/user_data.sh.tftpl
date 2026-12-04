@@ -155,7 +155,28 @@ SUFFIXES = (
 )
 COORDINATE_KEYS = ("QELLO_COORDINATE_CURRENT_KEY_ID", "QELLO_COORDINATE_CURRENT_KEY_BASE64")
 COORDINATE_SUFFIXES = ("coordinate-current-key-id", "coordinate-current-key")
-RUNTIME_KEYS = PUSH_KEYS + COORDINATE_KEYS
+OPERATOR_OTP_KEYS = ("QELLO_OPERATOR_OTP_CURRENT_KEY_ID", "QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64")
+OPERATOR_OTP_SUFFIXES = ("operator-otp-current-key-id", "operator-otp-current-key")
+OPERATOR_SEED_KEYS = (
+    "QELLO_AUTH_OPERATOR_SEED_LOGIN_ID",
+    "QELLO_AUTH_OPERATOR_SEED_PASSWORD",
+    "QELLO_AUTH_OPERATOR_SEED_TOTP_SECRET",
+)
+OPERATOR_SEED_SUFFIXES = ("operator-seed-login-id", "operator-seed-password", "operator-seed-totp-secret")
+# 비밀이 아닌 시드 값은 SSM이 아니라 runtime이 직접 넣는다. 신규 부팅과 기존 호스트 배포가 같은 구간을 쓰고
+# 배포 경로의 settings에는 defaults가 없기 때문이다. ENABLED는 D-9 1단계 동안 false로 고정한다.
+# 활성화(true)는 #397 배포, HTTPS와 평문 운영자 경로 차단, TOTP secret 재발급 뒤 별도 PR로만 바꾼다.
+OPERATOR_SEED_CONSTANTS = {
+    "QELLO_AUTH_OPERATOR_SEED_ENABLED": "false",
+    "QELLO_AUTH_OPERATOR_SEED_NICKNAME": "qello-operator",
+    "QELLO_AUTH_OPERATOR_SEED_COARSE_REGION_CODE": "KR",
+    "QELLO_AUTH_OPERATOR_SEED_LOCALE": "ko-KR",
+    "QELLO_AUTH_OPERATOR_SEED_TIMEZONE": "Asia/Seoul",
+}
+PARAMETER_KEYS = PUSH_KEYS + COORDINATE_KEYS + OPERATOR_OTP_KEYS + OPERATOR_SEED_KEYS
+PARAMETER_SUFFIXES = SUFFIXES + COORDINATE_SUFFIXES + OPERATOR_OTP_SUFFIXES + OPERATOR_SEED_SUFFIXES
+RUNTIME_KEYS = PARAMETER_KEYS + tuple(OPERATOR_SEED_CONSTANTS)
+BASE32_ALPHABET = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz234567")
 
 
 def run(args, data=None):
@@ -244,6 +265,50 @@ def validate_coordinate(values):
         raise ValueError()
 
 
+def validate_operator_otp(values):
+    if any(not isinstance(values.get(key), str) or not values[key].strip() or "\0" in values[key]
+           for key in OPERATOR_OTP_KEYS):
+        raise ValueError()
+    if len(values[OPERATOR_OTP_KEYS[0]].encode("utf-8")) > 255:
+        raise ValueError()
+    encoded = values[OPERATOR_OTP_KEYS[1]]
+    raw = base64.b64decode(encoded, validate=True)
+    if len(raw) != 32 or base64.b64encode(raw).decode("ascii") != encoded:
+        raise ValueError()
+    if any(raw == base64.b64decode(values[key], validate=True)
+           for key in PUSH_KEYS[1:3] + COORDINATE_KEYS[1:]):
+        raise ValueError()
+
+
+def validate_operator_seed(values):
+    if any(not isinstance(values.get(key), str) or not values[key].strip() or "\0" in values[key]
+           for key in OPERATOR_SEED_KEYS):
+        raise ValueError()
+    login_id, password, secret = (values[key] for key in OPERATOR_SEED_KEYS)
+    # LoginId 규칙. Java String.length는 UTF-16 code unit 수이므로 같은 단위로 센다.
+    if login_id != login_id.strip() or login_id != login_id.lower() or len(login_id.encode("utf-16-le")) > 100:
+        raise ValueError()
+    # OperatorPasswordPolicy 규칙. 출력 가능 ASCII만 허용해 글자 수가 곧 바이트 수다.
+    if any(not " " <= char <= "~" for char in password) or len(password) > 72:
+        raise ValueError()
+    if password.lower() == login_id.lower():
+        raise ValueError()
+    types = sum((
+        any("A" <= char <= "Z" for char in password),
+        any("a" <= char <= "z" for char in password),
+        any("0" <= char <= "9" for char in password),
+        any(not char.isalnum() for char in password),
+    ))
+    if types < 2 or (types >= 3 and len(password) < 8) or (types == 2 and len(password) < 10):
+        raise ValueError()
+    # TotpSecret.fromBase32 규칙. RFC 4648 Base32, 대소문자 무시, 끝 padding 선택, 20바이트 이상.
+    body = secret.rstrip("=")
+    if not body or any(char not in BASE32_ALPHABET for char in body):
+        raise ValueError()
+    if len(base64.b32decode(body.upper() + "=" * (-len(body) % 8))) < 20:
+        raise ValueError()
+
+
 def stage_pair(directory, pair):
     directory.mkdir(mode=0o700)
     for name in (".env", "compose.push.yaml"):
@@ -327,8 +392,8 @@ def deploy(settings):
             values = dict(settings.get("defaults", {}))
             names = settings.get("parameters")
             if names is None:
-                names = dict(zip(RUNTIME_KEYS, [settings["prefix"] + "/" + suffix
-                                               for suffix in SUFFIXES + COORDINATE_SUFFIXES]))
+                names = dict(zip(PARAMETER_KEYS, [settings["prefix"] + "/" + suffix
+                                                 for suffix in PARAMETER_SUFFIXES]))
             for key, name in names.items():
                 response = json.loads(run(["aws", "ssm", "get-parameter", "--region", settings["region"],
                                            "--name", name, "--with-decryption", "--output", "json"]))
@@ -336,8 +401,11 @@ def deploy(settings):
                 if not isinstance(value, str) or not value.strip() or "\0" in value:
                     raise ValueError()
                 values[key] = value
+            values.update(OPERATOR_SEED_CONSTANTS)
             validate_push(values)
             validate_coordinate(values)
+            validate_operator_otp(values)
+            validate_operator_seed(values)
             values["APP_IMAGE"] = image
             override = "services:\n  app:\n    environment:\n" + "".join(
                 "      " + key + ": $" + "{" + key + ":?required}\n" for key in RUNTIME_KEYS
@@ -446,6 +514,11 @@ sys.exit(deploy({
         "QELLO_NOTIFICATION_PUSH_FCM_CREDENTIAL_JSON": ${jsonencode(push_fcm_credential_json_parameter_name)},
         "QELLO_COORDINATE_CURRENT_KEY_ID": ${jsonencode(coordinate_current_key_id_parameter_name)},
         "QELLO_COORDINATE_CURRENT_KEY_BASE64": ${jsonencode(coordinate_current_key_parameter_name)},
+        "QELLO_OPERATOR_OTP_CURRENT_KEY_ID": ${jsonencode(operator_otp_current_key_id_parameter_name)},
+        "QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64": ${jsonencode(operator_otp_current_key_parameter_name)},
+        "QELLO_AUTH_OPERATOR_SEED_LOGIN_ID": ${jsonencode(operator_seed_login_id_parameter_name)},
+        "QELLO_AUTH_OPERATOR_SEED_PASSWORD": ${jsonencode(operator_seed_password_parameter_name)},
+        "QELLO_AUTH_OPERATOR_SEED_TOTP_SECRET": ${jsonencode(operator_seed_totp_secret_parameter_name)},
     },
 }))
 PY_RUNTIME
