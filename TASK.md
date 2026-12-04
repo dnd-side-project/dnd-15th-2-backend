@@ -19,7 +19,7 @@
 - Design report: `docs/reports/infrastructure/gh-400-D-9.md`
 - Design status: `APPROVED_FOR_BUILD` — @tkv00, 2026-12-04, rev 3 추천안(H-1~H-9).
 - 승인 증거: `https://github.com/dnd-side-project/dnd-15th-2-backend/issues/400#issuecomment-7402762169`
-- 테스트 계획 승인은 별도다. 테스트 파일은 그 승인 전에 바꾸지 않는다.
+- Test plan: `docs/test-plans/gh-400-TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY.md` — `APPROVED`, @tkv00, 2026-12-04, https://github.com/dnd-side-project/dnd-15th-2-backend/issues/400#issuecomment-7402822429
 - 확인된 사실(2026-12-04):
   - PR #397의 `application-dev.yml`은 `QELLO_OPERATOR_OTP_CURRENT_KEY_ID`, `QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64`를 기본값 없이 요구하고, `QELLO_OPERATOR_OTP_PREVIOUS_KEY_ID`, `QELLO_OPERATOR_OTP_PREVIOUS_KEY_BASE64`는 빈 값을 허용한다(ADR-0010 D2).
   - `OperatorSeedRunner`는 `qello.auth.operator-seed.enabled=true`일 때만 동작하고, 시드가 켜져 있으면 `totp-secret`(Base32, 160비트 이상)이 없거나 틀릴 때 기동에 실패한다. 이미 있는 운영자에게는 secret이 비어 있을 때만 등록한다(ADR-0010 D1).
