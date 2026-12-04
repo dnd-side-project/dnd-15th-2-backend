@@ -2,7 +2,7 @@
 
 > Created at: `2026-12-04T14:35:22+09:00`
 > GitHub Issue: `#399`
-> Status: Draft — 사람 승인 대기. 승인 전에는 테스트 코드를 수정하거나 실행 보고서를 만들지 않는다.
+> Status: `APPROVED` — 2026-12-04, @tkv00 (D1~D4 추천안 승인). 테스트 코드 작성·실행 승인.
 
 ## 1. Objective
 
@@ -140,6 +140,6 @@ INT-003·INT-004는 저장소에 커밋하지 않는 실행 증거다. 명령과
 
 ## 12. Human approval
 
-- Reviewer:
-- Decision:
-- Approved at:
+- Reviewer: @tkv00
+- Decision: D1~D4 추천안대로 승인
+- Approved at: 2026-12-04 (작업 세션 대화)
