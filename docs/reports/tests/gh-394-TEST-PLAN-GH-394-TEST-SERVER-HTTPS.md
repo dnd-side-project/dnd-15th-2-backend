@@ -4,7 +4,7 @@
 > GitHub Issue: `#394`
 > Branch: `infra/gh-394-test-server-https`
 > Commit: `7e66c4f9`(작업 트리의 D-7 1단계 변경을 포함해 실행, 커밋 전)
-> Rebased onto: `e874557b`(#397, #401 병합 뒤). 재실행 결과는 §3.1에 있다.
+> Rebased onto: `085d8644`(#397, #401, #402 병합 뒤). 재실행 결과는 §3.1에 있다.
 
 ## 1. Executive summary
 
@@ -47,6 +47,7 @@
 
 `origin/main`에 #397(운영자 TOTP)과 #401(운영자 OTP key 2개·시드 비밀 3개 SSM 주입)이 병합되어 rebase했다.
 배포 runtime, Terraform, 두 배포 테스트 파일에서 충돌이 나서 양쪽 변경을 모두 유지했다.
+이어서 #402(배포 테스트 안정화)가 병합되어 한 번 더 rebase했다(통합 테스트 파일 충돌, §5). 아래 `pr-ready` 행은 마지막 rebase 기준이다.
 
 | Command / suite | Result | Tests | Notes |
 | --- | --- | --- | --- |
@@ -54,7 +55,7 @@
 | `OperatorSessionDefaultsTest` | PASS | 3 | |
 | `PushSecretDeploymentIntegrationTest` | 27 PASS, 1 FAIL → 수정 후 PASS | 28 | 실패 1건은 아래 §5. 수정 후 그 메서드만 재실행해 통과. 클래스 합계 478.4초, 가장 긴 메서드 87.0초(한도 180초) |
 | `ForwardedClientAddressIntegrationTest` | PASS | 4 | |
-| `./harness pr-ready --project-tests` | PASS | 단위 2008 / 통합 1077, 0 실패 / 0 skip | 수정 커밋 포함 전체, BUILD SUCCESSFUL 16분 12초. `PushSecretDeploymentIntegrationTest` 28개 448.0초, 가장 긴 메서드 78.7초 |
+| `./harness pr-ready --project-tests` | PASS | 단위 2008 / 통합 1077, 0 실패 / 0 skip | #402 rebase 뒤 전체, BUILD SUCCESSFUL 13분 54초. `PushSecretDeploymentIntegrationTest` 28개 435.0초. INT002 본 메서드 28.8초(#402 기준 배포 복제), 좌표 조회 메서드 90.6초(한도 180초) |
 
 ## 4. Scenario results
 
@@ -104,6 +105,8 @@
   - UNIT-002: runtime 키 묶음이 push 5·좌표 2에서 `PARAMETER_KEYS`(push 5·좌표 2·운영자 5)와 시드 상수 5개로 바뀌어 기대값을 갱신했다. 기대 키 이름은 runtime 목록이 아니라 테스트에 따로 적은 값이며 `tls-domain`이 `.env`·override에 없다는 단정은 그대로다.
   - GH394-INT008이 실패했다(`AssertionError`). 부팅 parameters 비교 기준이 `RUNTIME_KEYS`였는데 병합 뒤 여기에 SSM 조회 대상이 아닌 시드 상수가 들어갔다. 기준을 `PARAMETER_KEYS`로 바꿨고(별도 커밋) 그 메서드만 다시 실행해 통과했다.
 - 기존 INT011의 가상 시계 경합(간헐 실패)을 고쳤다. timeout이 있는 `subprocess.run`이 자식 종료를 `time.sleep`으로 기다릴 때, 그 대기를 workflow 백오프로 세지 않게 했다.
+  #402가 같은 문제를 workflow 코드에만 가상 `time` 모듈을 주는 방식으로 main에서 고쳤다. rebase에서 이 브랜치의 수정(`real_sleep` 교체)을 버리고 #402 방식을 그대로 썼다.
+  두 방식을 함께 두면 이 브랜치 쪽 `finally`가 실제 `time` 모듈에 가상 sleep을 넣어 #402의 격리를 깨기 때문이다. #402의 INT002 기준 배포 1회 복제 방식도 그대로 받았다.
 
 ## 6. Potential issues
 
@@ -140,7 +143,7 @@
 
 ## 7. Regression and residual risk
 
-- 분할한 INT002 두 메서드는 정상 부하에서 57~89초다(rebase 뒤 72.1초·87.0초, 1분 load 약 5~8). 15분 load average가 40 수준인 과부하에서는 두 메서드 모두 180초 한도를 넘었다. CI나 로컬이 크게 붐비면 timeout이 날 수 있다. 근본 대책(배포 fixture 속도 개선 또는 케이스 재배분)은 후속 과제로 남긴다.
+- 분할한 INT002 두 메서드는 정상 부하에서 57~89초다(#402 rebase 뒤 본 메서드 28.8초, 좌표 조회 메서드 90.6초, 1분 load 약 6). 15분 load average가 40 수준인 과부하에서는 두 메서드 모두 180초 한도를 넘었다. CI나 로컬이 크게 붐비면 timeout이 날 수 있다. 근본 대책(배포 fixture 속도 개선 또는 케이스 재배분)은 후속 과제로 남긴다.
 - 실제 환경 확인(TLS 1.2 이상만 협상, 인증서 발급자·키·유효기간, 평문 포트 차단)은 D-7 §10 절차로 apply 후 사람이 수행한다.
 
 ## 8. Artifacts

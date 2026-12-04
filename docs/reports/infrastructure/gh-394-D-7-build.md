@@ -5,7 +5,7 @@
 > DESIGN-ID: `D-7`
 > Branch: `infra/gh-394-test-server-https`
 > Baseline commit: `7e66c4f9`
-> Rebased onto: `e874557b` (#397 운영자 TOTP, #401 운영자 OTP key·시드 비밀 SSM 주입 병합 뒤, 2026-12-04)
+> Rebased onto: `085d8644` (#397 운영자 TOTP, #401 운영자 OTP key·시드 비밀 SSM 주입, #402 배포 테스트 안정화 병합 뒤, 2026-12-04). #402는 테스트 파일만 바꿔 Terraform 재검증 결과는 `e874557b` 기준과 같다
 > 범위: 설계 §9의 1단계(443·SSM·IAM·Caddy·앱 설정·문서). 2단계는 구현하지 않았다.
 > Status: 로컬 정적 검증 PASS. Caddyfile 실행 검증, 고정 Compose 버전 검증, 사람 plan·실환경 확인은 미실행.
 
