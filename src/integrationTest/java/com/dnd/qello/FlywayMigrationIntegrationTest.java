@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * TEST-PLAN-GH-375-OPERATOR-ACCESS-LOG-INT-001 (V34 latest version and catalog, added 2026-11-22T22:02:56+09:00),
  * TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001 (V35 latest version, column and backfill, added 2026-11-24T23:50:07+09:00)
  * Source scenario: TEST-PLAN-GH-388-COORDINATE-ENCRYPTION-INT-001 (V37 catalog, added 2026-11-24T17:42:01.738Z)
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-001 (V39 latest version and catalog, added 2026-12-04T03:10:25+09:00)
  * Source scenario: TEST-PLAN-GH-395-COORDINATE-PURGE-INT-009 (V38 latest version and purge indexes, added 2026-12-03T18:14:02Z)
  */
 @SpringBootTest
@@ -178,7 +179,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"ct_media_status_preserves_content",
 			"ct_answer_reaction_reactor_can_view");
 
-	private static final int LATEST_MIGRATION_VERSION = 38;
+	private static final int LATEST_MIGRATION_VERSION = 39;
 
 	@Autowired
 	private Flyway flyway;
@@ -270,7 +271,10 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 		// operator_required,
 		// client_address, http_method, request_path, http_status, result_code)를 추가해
 		// 142가 됐다.
-		assertThat(countConstraints(constraints, "c")).isEqualTo(141);
+		// V37(#388)이 ck_post_audience_origin 1개를 제거해 141이 됐다.
+		// V39(#377)이 ck_operator_credential_otp_last_used_step 1개를 추가해 142가 됐다
+		// (ck_operator_access_log_event_type은 같은 이름으로 교체돼 순증가는 없다).
+		assertThat(countConstraints(constraints, "c")).isEqualTo(142);
 		// V20(#113)이 operator_action_audit의 조회 인덱스 2개를 추가해 62에서 64가 됐다.
 		// V21(#168)이 uq_user_account_nickname_ci 1개를 추가해 64에서 65가 됐다.
 		// CREATE UNIQUE INDEX로 만든 부분 인덱스라 pg_constraint에는 잡히지 않는다 —
@@ -688,6 +692,78 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 
 			assertThat(result.migrationsExecuted).isEqualTo(LATEST_MIGRATION_VERSION - 34);
 			assertThat(changeRequired).isTrue();
+		} finally {
+			jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+		}
+	}
+
+	@Test
+	@DisplayName("TEST-PLAN-GH-377-OPERATOR-OTP-INT-001: V39는 operator_credential에 nullable OTP 컬럼 두 개와 음수 step CHECK를 더한다")
+	void v38AddsOperatorOtpColumns() {
+		List<String> columns = jdbcTemplate.query("""
+				SELECT column_name, data_type, is_nullable, column_default
+				FROM information_schema.columns
+				WHERE table_schema = 'public' AND table_name = 'operator_credential'
+				  AND column_name IN ('otp_secret_ciphertext', 'otp_last_used_step')
+				ORDER BY ordinal_position
+				""", (resultSet, rowNumber) -> resultSet.getString(1) + " " + resultSet.getString(2) + " "
+				+ resultSet.getString(3) + " " + resultSet.getString(4));
+		String stepCheck = jdbcTemplate.queryForObject("""
+				SELECT pg_get_constraintdef(oid)
+				FROM pg_constraint
+				WHERE conname = 'ck_operator_credential_otp_last_used_step'
+				""", String.class);
+
+		assertThat(columns).containsExactly("otp_secret_ciphertext bytea YES null",
+				"otp_last_used_step bigint YES null");
+		assertThat(stepCheck).contains("otp_last_used_step IS NULL", "otp_last_used_step >= 0");
+	}
+
+	@Test
+	@DisplayName("TEST-PLAN-GH-377-OPERATOR-OTP-INT-001: V39의 이벤트 CHECK는 OTP 판정을 받고 미정의 값과 운영자 없는 OTP_FAILED를 거절한다")
+	void v38AcceptsOtpAccessEvents() {
+		assertThat(jdbcTemplate.update(accessLogInsert(), "OTP_SUCCEEDED", 1L, 200)).isEqualTo(1);
+		assertThat(jdbcTemplate.update(accessLogInsert(), "OTP_FAILED", 1L, 400)).isEqualTo(1);
+
+		assertThatThrownBy(() -> jdbcTemplate.update(accessLogInsert(), "OTP_SKIPPED", 1L, 200))
+				.isInstanceOf(DataIntegrityViolationException.class);
+		assertThatThrownBy(() -> jdbcTemplate.update(accessLogInsert(), "OTP_FAILED", null, 400))
+				.isInstanceOf(DataIntegrityViolationException.class);
+		jdbcTemplate.update("DELETE FROM operator_access_log");
+	}
+
+	@Test
+	@DisplayName("TEST-PLAN-GH-377-OPERATOR-OTP-INT-001: V39는 V38까지 있던 자격증명의 OTP 컬럼을 NULL로 두고 음수 step을 거절한다")
+	void v38LeavesExistingCredentialsUnenrolled() {
+		String schema = "operator_otp_v38";
+		try {
+			migrationFlyway(schema, "38").migrate();
+			jdbcTemplate.update("""
+					INSERT INTO %s.region_code (code, parent_code, display_name, level)
+					VALUES ('V38-REGION', 'KR', 'Migration Region', 'REGION')
+					""".formatted(schema));
+			Long operatorId = jdbcTemplate.queryForObject("""
+					INSERT INTO %s.user_account (role, status, coarse_region_code, locale, timezone, nickname)
+					VALUES ('OPERATOR', 'ACTIVE', 'V38-REGION', 'ko-KR', 'Asia/Seoul', 'v38-operator')
+					RETURNING id
+					""".formatted(schema), Long.class);
+			jdbcTemplate.update("""
+					INSERT INTO %s.operator_credential (user_id, login_id, password_hash)
+					VALUES (?, 'v38-operator', '$2a$10$not-a-real-hash')
+					""".formatted(schema), operatorId);
+
+			MigrateResult result = migrationFlyway(schema).migrate();
+			var otp = jdbcTemplate.queryForMap(
+					"SELECT otp_secret_ciphertext, otp_last_used_step FROM %s.operator_credential WHERE user_id = ?"
+							.formatted(schema),
+					operatorId);
+
+			assertThat(result.migrationsExecuted).isEqualTo(LATEST_MIGRATION_VERSION - 38);
+			assertThat(otp).containsEntry("otp_secret_ciphertext", null).containsEntry("otp_last_used_step", null);
+			assertThatThrownBy(() -> jdbcTemplate.update(
+					"UPDATE %s.operator_credential SET otp_last_used_step = -1 WHERE user_id = ?".formatted(schema),
+					operatorId))
+					.isInstanceOf(DataIntegrityViolationException.class);
 		} finally {
 			jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
 		}

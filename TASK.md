@@ -1,95 +1,76 @@
-# GitHub Issue #395 Task Contract
+# GitHub Issue #377 Task Contract
 
-> Generated at: `2026-12-04T03:03:10+09:00`
+> Generated at: `2026-12-04T02:54:20+09:00`
 >
 > 이 파일은 현재 작업 브랜치의 계약이다. 저장소 전역 정책은 `AGENTS.md`를
 > 따른다.
 
 ## Work gate
 
-- Title: `정확 좌표 시간 기준 파기 sweep`
-- GitHub Issue: `#395`
-- Branch: `feat/gh-395-coordinate-purge-sweep`
+- Title: `운영자 로그인 OTP 2차 인증`
+- GitHub Issue: `#377`
+- Branch: `feat/gh-377-operator-otp`
 - Base branch: `main`
 
 ## Objective
 
-- 위치기반서비스 운영 배포 전 점검표의 작업 C6. 신고서 관리지침 4.4의 파기 정책을 구현한다.
-  - 위치 갱신 좌표(`active_user_presence`)는 만료(`expires_at`, 관측 시각 + 24h) 후 주기 작업으로 행을 삭제한다.
-  - 글 발송 원점(`post_audience.origin_position_ciphertext`)은 질문글 만료(`direction_post.expires_at`, 제출 + 12h) 후 주기 작업으로 NULL로 바꾼다.
-- 확인된 사실(2026-12-04, `origin/main` `6cf8297b`):
-  - presence TTL `PT24H`은 조회 제외 조건일 뿐이다. 삭제 경로는 동의 철회와 탈퇴 요청의 `DELETE ... WHERE user_id`뿐이다.
-  - 원점 암호문은 어디서도 지우지 않는다. V37이 `ck_post_audience_origin`을 제거했고 `PostAudience.restore`는 원점 NULL을 허용한다.
-  - 매칭은 `canMatchAt`(만료 전)을 원점 조회보다 먼저 확인한다. 멱등 재생은 audience 메타데이터만, 답변·수신함 거리는 `post_recipient.distance_m`만 쓴다. 따라서 만료 후 원점 파기가 이 경로에 영향을 주지 않는다.
-  - `qello.worker.scheduling.enabled` 기본값은 `false`다. 기존 `active_user_presence_expiry_idx`는 `receive_allowed = TRUE` 부분 인덱스다.
-  - 최신 migration은 `V37__encrypt_exact_coordinates.sql`이다.
-- 결정(2026-12-04, 사용자 승인): Issue #395 초안과 추천 결정을 승인했다.
-  - sweep fixed-delay `PT1M`, batch 500, 실행당 최대 20 batch, `FOR UPDATE SKIP LOCKED`.
-  - local·test가 아닌 프로필에서 위치 수집 게이트가 켜져 있으면 전역 scheduling과 coordinate-purge-sweep이 모두 켜져 있어야 기동한다.
-  - dev에서도 파기 sweep을 켠다.
-  - 만료 presence 행 삭제로 발송·미리보기 오류가 `DIR-APP-003` 대신 `DIR-APP-004`(둘 다 409)가 되는 것을 받아들인다.
+- 위치기반서비스 운영 배포 전 점검표 첨부 2 1항의 작업 C5. 운영자 로그인을 비밀번호 → TOTP 두 단계로 나눠, OTP를 통과한 세션만 `ROLE_OPERATOR`(또는 #376의 `ROLE_OPERATOR_PASSWORD_CHANGE`)를 받게 한다.
+- 확인된 사실(2026-12-04, `origin/main` 6cf8297b):
+  - `OperatorLoginService.login`은 비밀번호 성공 시 `recordSuccess`로 실패 횟수와 잠금을 지운다.
+  - #375(PR #378) 접근 기록 `operator_access_log`의 이벤트는 V34 CHECK로 네 가지만 허용한다.
+  - #376(PR #392) `ROLE_OPERATOR_PASSWORD_CHANGE`는 `POST /admin/password`, `POST /admin/logout`만 통과한다.
+  - 최신 migration은 `V37__encrypt_exact_coordinates.sql`이다. C6(좌표 파기) 병행 세션도 migration을 더할 수 있어 PR 전에 번호를 다시 확인한다.
+  - 2026-12-04 #395(PR #398)가 `V38__add_coordinate_purge_indexes.sql`로 먼저 병합돼, main 병합 시 OTP migration을 `V39__add_operator_otp.sql`로 올렸다(SQL 내용은 그대로).
+  - 좌표(`direction/security`)와 push 토큰(`notification/push/security`)에 AES-GCM key ring 구현이 있다.
+  - 로컬 `feat/gh-377-operator-otp`는 고유 커밋 없이 예전 main을 가리키고 있어 `origin/main`으로 fast-forward했다.
+- 결정(2026-12-04, 사용자 질의 응답):
+  - D1 최초 OTP 등록은 시드 설정(`qello.auth.operator-seed.totp-secret`)으로 한다. 등록 API는 두지 않는다.
+  - D2 secret 암호화 key는 좌표와 같은 방식의 별도 key ring(`qello.auth.operator-otp.*`)이다. local·test는 fixture, dev는 환경변수 이름만 두고 key가 없으면 기동 실패. test-server SSM 주입은 별도 infra Issue.
+  - D3 단계 순서는 비밀번호 → OTP → (필요하면) 비밀번호 변경이다.
+- ADR: `docs/adr/0010-require-totp-second-factor-for-operator-login.md`, `accepted`. D4~D9 승인자 @tkv00, 2026-12-04(Claude Code 세션 질의 응답).
+- Test plan: `docs/test-plans/gh-377-TEST-PLAN-GH-377-OPERATOR-OTP.md`, `APPROVED`. 단위 14·통합 13. 승인자 @tkv00, 2026-12-04(Claude Code 세션 질의 응답).
 
 ## Scope
 
-- 파기 전용 repository·SQL과 `CoordinatePurgeSweepWorker`.
-- `CoordinatePurgeSweepScheduledAdapter`, `CoordinatePurgeSweepProperties`, `WorkerMetrics` 항목.
-- 위치 수집 환경의 파기 sweep 필수 기동 가드.
-- `V38__add_coordinate_purge_indexes.sql`: presence `expires_at` 전체 인덱스, `post_audience(post_id) WHERE origin_position_ciphertext IS NOT NULL` 부분 인덱스.
-- `application.yml`, `application-dev.yml` 설정.
-- `docs/location-collection-gate.md`, ERD·dbml·schema-manifest 반영.
-- 승인된 테스트 계획에 따른 단위·통합 테스트와 최대 잔존 시간 측정·보고.
+- ADR-0010 작성과 승인 기록.
+- TOTP 계산·검증, Base32 secret, 전용 AES-256-GCM key ring과 설정.
+- V39 migration(OTP 컬럼 2개, 접근 기록 이벤트 CHECK 교체).
+- `POST /admin/otp`, OTP 대기 세션 권한, 로그인 응답 변경, 시드 등록.
+- 오류 코드(`AuthErrorCode`, `docs/error-codes.md`), `docs/api/openapi.json` 재생성, ERD·DBML·schema manifest, `AUTH_DESIGN.md`.
+- 승인된 테스트 계획에 따른 단위·통합 테스트와 보고서.
 
 ## Explicit exclusions
 
-- `post_recipient` 거리·방위 파생값 보호(ADR-0009 D9).
-- 운영자 접근 기록 파기, 백업 파기.
-- 글 삭제 시 즉시 원점 파기.
-- 운영 환경 설정 반영(Terraform, SSM).
+- OTP 분실 복구·재등록 API, WebAuthn·패스키, 이메일·SMS OTP.
+- 운영 SSM 파라미터 등 Terraform 변경.
+- 운영자 경로 허용 IP·VPN 제한(B3).
 - 테스트 계획 승인 전 production 코드와 migration 변경.
-- HTTPS, 운영자 OTP(#377), 서버 백신 영역(다른 세션 담당).
 - 인프라 apply, 배포, 프로덕션 변경은 별도 승인 없이는 실행하지 않는다.
 - Secret, 계정 식별자, 토큰, `.env` 값은 기록하지 않는다.
+- `~/Downloads`의 신고서 파일은 건드리지 않는다.
 
 ## Ownership
 
 | Area | Owner | Required review |
 | --- | --- | --- |
-| `TASK.md`, 범위 | 사용자 | 사람의 범위 승인 |
-| 테스트 계획 | 계획 에이전트 | 사람의 계획 승인 |
-| sweep·migration·설정·테스트 | 실행 에이전트 | PR에서 작성자가 아닌 백엔드 한 명 승인 |
+| `TASK.md`, 범위 | @tkv00 | 사람의 범위 승인 |
+| ADR, 테스트 계획 | 계획 에이전트(Claude Code) | 사람의 ADR·계획 승인 |
+| migration, 인증·암호화 코드, 테스트 | 실행 에이전트(Claude Code) | PR에서 작성자가 아닌 백엔드 한 명 승인 |
 
 ## Implementation file ownership
 
-Java 경로 접두사는 `src/main/java/com/dnd/qello/`다. 테스트 파일은 승인된 테스트 계획의 소유 범위를 따른다.
-
-| 구분 | 파일 | 용도 |
-| --- | --- | --- |
-| 신규 | `direction/repository/CoordinatePurgeRepository.java`, `direction/repository/jdbc/JdbcCoordinatePurgeRepository.java`, `direction/repository/jdbc/sql/CoordinatePurgeSql.java` | 만료 좌표 batch 삭제·NULL 처리 |
-| 신규 | `direction/sweep/CoordinatePurgeSweepWorker.java` | batch 반복과 결과 집계 |
-| 신규 | `direction/gate/CoordinatePurgeRequirement.java` | 위치 수집 환경 기동 가드 |
-| 신규 | `scheduling/adapter/CoordinatePurgeSweepScheduledAdapter.java` | 주기 실행 |
-| 신규 | `scheduling/config/CoordinatePurgeSweepProperties.java` | sweep 설정 |
-| 수정 | `scheduling/observability/WorkerMetrics.java` | 지표 항목 |
-| 신규 | `src/main/resources/db/migration/V38__add_coordinate_purge_indexes.sql` | 파기 조회 인덱스 |
-| 수정 | `src/main/resources/application.yml`, `application-dev.yml` | sweep 설정 |
-| 수정 | `docs/location-collection-gate.md`, `docs/product/data-model/DIRECTION_COMMUNICATION_ERD.md`, `direction_communication.dbml`, `schema-manifest.md` | 파기 기준·인덱스 문서 |
-| 신규 | `docs/test-plans/gh-395-*.md`, `docs/reports/tests/gh-395-*.md` | 테스트 계획·보고 |
-
-구현 중 변경(2026-12-04): sweep 설정은 `WorkerSchedulingProperties`에 필드를 더하지 않고 같은 prefix 아래 별도 record로 분리했다. 기존 record를 직접 생성하는 테스트 3개를 바꾸지 않기 위해서다. `WorkerSchedulingProperties.java`는 수정하지 않는다.
-
-V38 추가로 최신 버전 기대가 바뀌는 기존 테스트(`FlywayMigrationContractTest`, `NotificationPreferenceMigrationIntegrationTest`, `CoordinateMigrationIntegrationTest`)는 테스트 계획에서 허용 범위를 정한다.
+테스트 계획 9절의 A·B 소유 파일 목록을 따른다(승인 @tkv00, 2026-12-04).
 
 허용하지 않는다. 필요하면 멈추고 보고한다.
 
-- `direction/matching/**`, `direction/service/**`, `direction/web/**`, `direction/consent/**`의 동작 변경.
-- `ActiveUserPresenceRepository`, `PostAudienceRepository`의 시그니처 변경.
-- `config/java-conventions/baseline.json`, `.github/workflows/**`, 다른 도메인 코드.
+- `direction/**`, `notification/**`(구조 참고만 하고 공통화하지 않는다).
+- `config/java-conventions/baseline.json`, `.github/workflows/**`, `infra/**`, 다른 도메인 코드.
+- 테스트 계획 8절에 없는 기존 테스트의 기대값 변경, 테스트 삭제·skip·suppression.
 
 ## Existing user-owned changes
 
-- 작업 시작 시 `git status --short` 출력은 비어 있었고, task-init 후 `TASK.md` 하나다.
-- `gh`와 `harness`는 `SSL_CERT_FILE`, `SSL_CERT_DIR`을 해제해 시스템 CA를 사용한다.
-- 같은 시점에 다른 세션이 migration을 추가하면 V38 번호가 겹칠 수 있다. 나중에 병합되는 쪽이 rebase할 때 번호를 올린다.
+- 작업 시작 시 `git status --short` 출력은 비어 있었다(task-init 전).
+- `gh`와 `harness`는 `env -u SSL_CERT_FILE -u SSL_CERT_DIR`로 시스템 CA를 사용한다.
 
 ## Validation
 
@@ -104,9 +85,6 @@ git diff --check
 
 ## Completion criteria
 
-- 만료된 presence 행과 만료된 글의 원점 암호문이 sweep으로 물리 삭제된다(통합 테스트).
-- 만료 전 행은 남고, 수신을 끈 사용자의 만료 행도 지워진다(통합 테스트).
-- 원점을 지운 뒤에도 같은 멱등키 재요청이 기존 결과를 재생하고 거리 표시가 바뀌지 않는다(통합 테스트).
-- 기동 가드가 파기 sweep이 꺼진 위치 수집 환경을 거부한다(테스트).
-- 최종 보고에 sweep 주기를 포함한 최대 잔존 시간을 기록한다.
-- `./harness check`, `./harness pr-ready --project-tests`, `npm run hooks:validate`, `git diff --check`가 통과한다.
+- #377 완료 조건 6개(테스트 계획 3절 대응표)를 만족한다.
+- ADR-0010 D4~D9와 테스트 계획에 사람 승인 기록이 있다.
+- PR 본문에 test-server OTP key 주입 선행 필요와 프론트 로그인 응답 변경을 적는다.

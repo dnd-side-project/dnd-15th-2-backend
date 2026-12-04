@@ -5,6 +5,7 @@
  * Source scenario: TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-INT-001 (V33 migration count, added 2026-10-09T18:47:28+09:00)
  * Source scenario: TEST-PLAN-GH-375-OPERATOR-ACCESS-LOG-INT-001 (V34 migration count, added 2026-11-22T22:24:10+09:00)
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001 (V35 migration count, added 2026-11-24T23:50:07+09:00)
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-001 (V39 migration count, added 2026-12-04T03:10:25+09:00)
  * Source scenario: TEST-PLAN-GH-395-COORDINATE-PURGE-INT-009 (V25~V38 migration count, added 2026-12-03T18:14:02Z)
  */
 package com.dnd.qello;
@@ -69,8 +70,8 @@ class NotificationPreferenceMigrationIntegrationTest extends PostgisContainerInt
 
 		MigrateResult result = migrateToLatest();
 
-		// V25~V38 14개가 적용된다. 새 migration을 추가하면 이 수를 함께 올린다.
-		assertThat(result.migrationsExecuted).isEqualTo(14);
+		// V25~V39 15개가 적용된다. 새 migration을 추가하면 이 수를 함께 올린다.
+		assertThat(result.migrationsExecuted).isEqualTo(15);
 		for (Map.Entry<String, Boolean> entry : ENABLED_BY_TYPE.entrySet()) {
 			assertThat(enabled(userId, entry.getKey())).isEqualTo(entry.getValue());
 		}

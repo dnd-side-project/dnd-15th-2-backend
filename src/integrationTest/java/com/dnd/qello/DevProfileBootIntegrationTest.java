@@ -7,6 +7,8 @@
  * Source scenario: TEST-PLAN-GH-366-DEV-WORKER-FCM-INT-001 through INT-003
  * Extended at: 2026-11-23T16:43:12+09:00
  * Source scenario: TEST-PLAN-GH-379-LOCATION-GATE-INT-004
+ * Extended at: 2026-12-04T03:10:25+09:00
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-012
  * Source scenario: TEST-PLAN-GH-395-COORDINATE-PURGE-INT-011 (coordinate purge adapter, added 2026-12-03T18:14:02Z)
  */
 package com.dnd.qello;
@@ -117,6 +119,9 @@ class DevProfileBootIntegrationTest extends PostgisContainerIntegrationTestSuppo
 		registry.add("qello.auth.access-token.secret", () -> "dev-profile-boot-test-signing-key-32-bytes-min");
 		registry.add("qello.direction.coordinate-protection.current-key-id", () -> "coordinate-dev-boot-fixture");
 		registry.add("qello.direction.coordinate-protection.current-key-base64", () -> fakeKey((byte) 0x44));
+		// dev 설정은 OTP key 기본값이 없다(#377). 합성 key만 주입하고 production 설정에는 값을 넣지 않는다.
+		registry.add("qello.auth.operator-otp.current-key-id", () -> "operator-otp-dev-boot-fixture");
+		registry.add("qello.auth.operator-otp.current-key-base64", () -> fakeKey((byte) 0x55));
 		registry.add("qello.notification.push.token-protection.current-key-id", () -> "test-only-gh365-current");
 		registry.add("qello.notification.push.token-protection.current-encryption-key-base64",
 				() -> fakeKey((byte) 0x11));

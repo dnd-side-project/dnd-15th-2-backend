@@ -1,6 +1,7 @@
 /*
  * Created at: 2026-11-24T23:50:07+09:00
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-UNIT-017
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-UNIT-012 (added 2026-12-04T03:10:25+09:00)
  */
 package com.dnd.qello.auth.web;
 
@@ -44,6 +45,26 @@ class OperatorAccessContextTest {
 
 		assertThat(OperatorAccessContext.currentOperatorId()).isEqualTo(42L);
 		assertThat(OperatorAccessContext.isPasswordChangeSession()).isTrue();
+	}
+
+	@Test
+	@DisplayName("UNIT-012: OTP 대기 세션도 운영자 id를 꺼내고, 비밀번호 변경 세션이 아니다")
+	void extractsOperatorIdFromOtpPendingSession() {
+		authenticate("42", "ROLE_OPERATOR_OTP_PENDING");
+
+		assertThat(OperatorAccessContext.currentOperatorId()).isEqualTo(42L);
+		assertThat(OperatorAccessContext.isOtpPendingSession()).isTrue();
+		assertThat(OperatorAccessContext.isPasswordChangeSession()).isFalse();
+	}
+
+	@Test
+	@DisplayName("UNIT-012: 비밀번호 변경 세션과 정상 운영자 세션은 OTP 대기 세션이 아니다")
+	void otherOperatorSessionsAreNotOtpPending() {
+		authenticate("42", "ROLE_OPERATOR_PASSWORD_CHANGE");
+		assertThat(OperatorAccessContext.isOtpPendingSession()).isFalse();
+
+		authenticate("42", "ROLE_OPERATOR");
+		assertThat(OperatorAccessContext.isOtpPendingSession()).isFalse();
 	}
 
 	@Test

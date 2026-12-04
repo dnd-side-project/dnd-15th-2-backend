@@ -2,11 +2,13 @@
  * Created at: 2026-11-22T22:14:54+09:00
  * Source scenario: TEST-PLAN-GH-375-OPERATOR-ACCESS-LOG-INT-002 through INT-006, INT-008 through INT-015, INT-018
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-010 (seed helper, added 2026-11-24T23:50:07+09:00)
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-011 (OTP step, added 2026-12-04T03:10:25+09:00)
  */
 package com.dnd.qello;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -40,6 +42,7 @@ import com.dnd.qello.auth.domain.OperatorAccessLogEntry;
 import com.dnd.qello.auth.domain.OperatorAccessRequest;
 import com.dnd.qello.auth.security.RawPassword;
 import com.dnd.qello.auth.service.OperatorAccessLogRecorder;
+import com.dnd.qello.auth.service.OperatorOtpEnrollmentService;
 import com.dnd.qello.auth.service.OperatorSeedService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -75,6 +78,12 @@ class OperatorAccessLogIntegrationTest extends PostgisContainerIntegrationTestSu
 	private OperatorSeedService operatorSeedService;
 
 	@Autowired
+	private OperatorOtpEnrollmentService otpEnrollmentService;
+
+	@Autowired
+	private Clock clock;
+
+	@Autowired
 	private OperatorAccessLogRecorder accessLogRecorder;
 
 	@Autowired
@@ -96,6 +105,7 @@ class OperatorAccessLogIntegrationTest extends PostgisContainerIntegrationTestSu
 		operatorSeedService.seedIfAbsent(
 				LoginId.of(LOGIN_ID), new RawPassword(PASSWORD), "access-admin", REGION_CODE, "ko-KR", "Asia/Seoul");
 		OperatorTestAccounts.completePasswordChange(jdbcTemplate, LOGIN_ID);
+		OperatorTestAccounts.enrollOtp(otpEnrollmentService, LOGIN_ID);
 		operatorUserId = jdbcTemplate.queryForObject(
 				"SELECT user_id FROM operator_credential WHERE login_id = ?", Long.class, LOGIN_ID);
 		csrf = issueCsrf();
@@ -196,7 +206,7 @@ class OperatorAccessLogIntegrationTest extends PostgisContainerIntegrationTestSu
 		mockMvc.perform(get(REPORT_CASES).cookie(session).with(from("192.0.2.26")))
 				.andExpect(status().isUnauthorized());
 
-		assertThat(eventTypes()).containsExactly("LOGIN_SUCCEEDED", "LOGOUT");
+		assertThat(eventTypes()).containsExactly("LOGIN_SUCCEEDED", "OTP_SUCCEEDED", "LOGOUT");
 		assertThat(rows().getLast()).containsEntry("operator_user_id", operatorUserId)
 				.containsEntry("request_path", "/admin/logout")
 				.containsEntry("http_status", 200);
@@ -264,7 +274,7 @@ class OperatorAccessLogIntegrationTest extends PostgisContainerIntegrationTestSu
 		mockMvc.perform(withCsrf(post("/admin/logout")).cookie(session).with(from("192.0.2.30")))
 				.andExpect(status().isOk());
 
-		assertThat(eventTypes()).containsExactly("LOGIN_SUCCEEDED", "LOGOUT");
+		assertThat(eventTypes()).containsExactly("LOGIN_SUCCEEDED", "OTP_SUCCEEDED", "LOGOUT");
 	}
 
 	@Test
@@ -301,7 +311,8 @@ class OperatorAccessLogIntegrationTest extends PostgisContainerIntegrationTestSu
 		List<String> serializedRows = jdbcTemplate.queryForList(
 				"SELECT row_to_json(l)::text FROM operator_access_log l ORDER BY id", String.class);
 
-		assertThat(serializedRows).hasSize(3).allSatisfy(row -> assertThat(row).doesNotContain(
+		// #377: 로그인·OTP 성공 2행과 API 호출 2행이다.
+		assertThat(serializedRows).hasSize(4).allSatisfy(row -> assertThat(row).doesNotContain(
 				PASSWORD, session.getValue(), decodedSessionId, csrf.token(), rawCsrfCookie, "BODY-MARKER-375",
 				"agingThresholdSeconds", "?"));
 	}
@@ -341,8 +352,15 @@ class OperatorAccessLogIntegrationTest extends PostgisContainerIntegrationTestSu
 		assertThat(rows("API_CALL")).hasSize(10);
 	}
 
+	// #377: 비밀번호 뒤 OTP까지 통과한 운영자 세션을 돌려준다.
 	private Cookie loginSession(String remoteAddress) throws Exception {
-		Cookie session = mockMvc.perform(login(LOGIN_ID, PASSWORD).with(from(remoteAddress)))
+		Cookie pending = mockMvc.perform(login(LOGIN_ID, PASSWORD).with(from(remoteAddress)))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getCookie("SESSION");
+		assertThat(pending).isNotNull();
+		Cookie session = mockMvc.perform(withCsrf(post("/admin/otp")).cookie(pending).with(from(remoteAddress))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(OperatorTestAccounts.otpBody(OperatorTestAccounts.otpCode(jdbcTemplate, LOGIN_ID, clock))))
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getCookie("SESSION");
 		assertThat(session).isNotNull();

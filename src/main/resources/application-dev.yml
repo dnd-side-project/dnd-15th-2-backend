@@ -94,6 +94,13 @@ qello:
   auth:
     access-token:
       secret: ${QELLO_AUTH_ACCESS_TOKEN_SECRET}
+    operator-otp:
+      # 기본값 없이 환경변수만 받는다. 값이 없으면 기동에 실패한다(#377, ADR-0010 D2). test-server는 SSM 주입
+      # 작업(별도 infra Issue) 전까지 배포 전에 key를 직접 주입해야 한다.
+      current-key-id: ${QELLO_OPERATOR_OTP_CURRENT_KEY_ID}
+      current-key-base64: ${QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64}
+      previous-key-id: ${QELLO_OPERATOR_OTP_PREVIOUS_KEY_ID:}
+      previous-key-base64: ${QELLO_OPERATOR_OTP_PREVIOUS_KEY_BASE64:}
   location:
     consent:
       current-terms-version: dev-v1

@@ -1,11 +1,13 @@
 /*
  * Created at: 2026-11-24T23:50:07+09:00
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-002 through INT-007, INT-009
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-011 (OTP step, added 2026-12-04T03:10:25+09:00)
  */
 package com.dnd.qello;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
@@ -30,6 +32,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import com.dnd.qello.auth.domain.LoginId;
 import com.dnd.qello.auth.security.RawPassword;
+import com.dnd.qello.auth.service.OperatorOtpEnrollmentService;
 import com.dnd.qello.auth.service.OperatorSeedService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -63,6 +66,12 @@ class OperatorPasswordChangeIntegrationTest extends PostgisContainerIntegrationT
 	private OperatorSeedService operatorSeedService;
 
 	@Autowired
+	private OperatorOtpEnrollmentService otpEnrollmentService;
+
+	@Autowired
+	private Clock clock;
+
+	@Autowired
 	private ObjectMapper objectMapper;
 
 	private long operatorUserId;
@@ -80,6 +89,7 @@ class OperatorPasswordChangeIntegrationTest extends PostgisContainerIntegrationT
 				""", REGION_CODE);
 		operatorSeedService.seedIfAbsent(LoginId.of(LOGIN_ID), new RawPassword(SEED_PASSWORD), "password-admin",
 				REGION_CODE, "ko-KR", "Asia/Seoul");
+		OperatorTestAccounts.enrollOtp(otpEnrollmentService, LOGIN_ID);
 		operatorUserId = jdbcTemplate.queryForObject(
 				"SELECT user_id FROM operator_credential WHERE login_id = ?", Long.class, LOGIN_ID);
 		csrf = issueCsrf();
@@ -91,9 +101,14 @@ class OperatorPasswordChangeIntegrationTest extends PostgisContainerIntegrationT
 		MvcResult loggedIn = mockMvc.perform(login(SEED_PASSWORD))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.userId").value(operatorUserId))
+				.andReturn();
+		// #377: 변경 필요 여부는 OTP 응답이 알려 준다.
+		MvcResult otpPassed = mockMvc.perform(otp(sessionCookie(loggedIn)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.userId").value(operatorUserId))
 				.andExpect(jsonPath("$.data.passwordChangeRequired").value(true))
 				.andReturn();
-		Cookie session = sessionCookie(loggedIn);
+		Cookie session = sessionCookie(otpPassed);
 
 		mockMvc.perform(get(REPORT_CASES).cookie(session))
 				.andExpect(status().isForbidden())
@@ -117,7 +132,7 @@ class OperatorPasswordChangeIntegrationTest extends PostgisContainerIntegrationT
 	@Test
 	@DisplayName("INT-003: 변경하면 세션 ID가 바뀌고 이전 쿠키는 401, 새 쿠키는 운영자 API 200이며 이전 비밀번호로는 로그인할 수 없다")
 	void changingPasswordRotatesSessionAndUnlocksOperatorApi() throws Exception {
-		Cookie restricted = sessionCookie(mockMvc.perform(login(SEED_PASSWORD)).andExpect(status().isOk()).andReturn());
+		Cookie restricted = signIn(SEED_PASSWORD);
 		Credential before = credential();
 		long sessionCreatedBefore = sessionCreationTime(restricted);
 
@@ -140,7 +155,8 @@ class OperatorPasswordChangeIntegrationTest extends PostgisContainerIntegrationT
 		mockMvc.perform(login(SEED_PASSWORD))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.errorDetail.code").value("AUT-APP-001"));
-		mockMvc.perform(login(NEW_PASSWORD))
+		Cookie pending = sessionCookie(mockMvc.perform(login(NEW_PASSWORD)).andExpect(status().isOk()).andReturn());
+		mockMvc.perform(otp(pending))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.passwordChangeRequired").value(false));
 	}
@@ -150,7 +166,7 @@ class OperatorPasswordChangeIntegrationTest extends PostgisContainerIntegrationT
 	@ValueSource(strings = {"Short1!", "onlylowercaseletters", "QELLO-PASSWORD-ADMIN", "Abcdef1!한글",
 			"Aa1!Aa1!Aa1!Aa1!Aa1!Aa1!Aa1!Aa1!Aa1!Aa1!Aa1!Aa1!Aa1!Aa1!Aa1!Aa1!Aa1!Aa1!x"})
 	void rejectsPolicyViolations(String newPassword) throws Exception {
-		Cookie session = sessionCookie(mockMvc.perform(login(SEED_PASSWORD)).andExpect(status().isOk()).andReturn());
+		Cookie session = signIn(SEED_PASSWORD);
 		Credential before = credential();
 
 		mockMvc.perform(changePassword(session, SEED_PASSWORD, newPassword))
@@ -164,7 +180,7 @@ class OperatorPasswordChangeIntegrationTest extends PostgisContainerIntegrationT
 	@Test
 	@DisplayName("INT-004: 새 비밀번호가 현재 비밀번호와 같으면 400 AUT-APP-010이고 자격증명은 그대로다")
 	void rejectsUnchangedPassword() throws Exception {
-		Cookie session = sessionCookie(mockMvc.perform(login(SEED_PASSWORD)).andExpect(status().isOk()).andReturn());
+		Cookie session = signIn(SEED_PASSWORD);
 		Credential before = credential();
 
 		mockMvc.perform(changePassword(session, SEED_PASSWORD, SEED_PASSWORD))
@@ -177,7 +193,7 @@ class OperatorPasswordChangeIntegrationTest extends PostgisContainerIntegrationT
 	@Test
 	@DisplayName("INT-005: 현재 비밀번호를 5회 틀리면 잠기고 여섯 번째 변경과 로그인은 423 AUT-APP-002다")
 	void locksAfterFiveWrongCurrentPasswords() throws Exception {
-		Cookie session = sessionCookie(mockMvc.perform(login(SEED_PASSWORD)).andExpect(status().isOk()).andReturn());
+		Cookie session = signIn(SEED_PASSWORD);
 
 		for (int attempt = 0; attempt < 5; attempt++) {
 			mockMvc.perform(changePassword(session, "wrong-current-password", NEW_PASSWORD))
@@ -198,7 +214,7 @@ class OperatorPasswordChangeIntegrationTest extends PostgisContainerIntegrationT
 	@Test
 	@DisplayName("INT-006: CSRF 토큰 없는 변경은 공통 403이고, 세션 없는 변경은 401이며 둘 다 자격증명을 바꾸지 않는다")
 	void csrfAndSessionFailuresDoNotUseChangeRequiredCode() throws Exception {
-		Cookie session = sessionCookie(mockMvc.perform(login(SEED_PASSWORD)).andExpect(status().isOk()).andReturn());
+		Cookie session = signIn(SEED_PASSWORD);
 		Credential before = credential();
 
 		mockMvc.perform(post("/admin/password").cookie(session)
@@ -217,7 +233,7 @@ class OperatorPasswordChangeIntegrationTest extends PostgisContainerIntegrationT
 	@Test
 	@DisplayName("INT-007: 변경 성공·현재 비밀번호 불일치·제한 세션의 거부가 운영자 id와 함께 API_CALL로 남고 비밀번호는 없다")
 	void recordsPasswordChangeCallsWithoutPasswords() throws Exception {
-		Cookie session = sessionCookie(mockMvc.perform(login(SEED_PASSWORD)).andExpect(status().isOk()).andReturn());
+		Cookie session = signIn(SEED_PASSWORD);
 
 		mockMvc.perform(get(REPORT_CASES).cookie(session)).andExpect(status().isForbidden());
 		mockMvc.perform(changePassword(session, "wrong-current-password", NEW_PASSWORD))
@@ -242,9 +258,12 @@ class OperatorPasswordChangeIntegrationTest extends PostgisContainerIntegrationT
 		OperatorTestAccounts.completePasswordChange(jdbcTemplate, LOGIN_ID);
 		MvcResult loggedIn = mockMvc.perform(login(SEED_PASSWORD))
 				.andExpect(status().isOk())
+				.andReturn();
+		MvcResult otpPassed = mockMvc.perform(otp(sessionCookie(loggedIn)))
+				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.passwordChangeRequired").value(false))
 				.andReturn();
-		Cookie session = sessionCookie(loggedIn);
+		Cookie session = sessionCookie(otpPassed);
 		mockMvc.perform(get(REPORT_CASES).cookie(session)).andExpect(status().isOk());
 
 		Cookie rotated = sessionCookie(mockMvc.perform(changePassword(session, SEED_PASSWORD, NEW_PASSWORD))
@@ -260,6 +279,19 @@ class OperatorPasswordChangeIntegrationTest extends PostgisContainerIntegrationT
 		return withCsrf(post("/admin/login"))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"loginId\":\"%s\",\"password\":\"%s\"}".formatted(LOGIN_ID, password));
+	}
+
+	// #377: 비밀번호 뒤 OTP까지 통과한 세션 쿠키를 돌려준다.
+	private Cookie signIn(String password) throws Exception {
+		Cookie pending = sessionCookie(mockMvc.perform(login(password)).andExpect(status().isOk()).andReturn());
+		return sessionCookie(mockMvc.perform(otp(pending)).andExpect(status().isOk()).andReturn());
+	}
+
+	private MockHttpServletRequestBuilder otp(Cookie pendingSession) {
+		return withCsrf(post("/admin/otp"))
+				.cookie(pendingSession)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(OperatorTestAccounts.otpBody(OperatorTestAccounts.otpCode(jdbcTemplate, LOGIN_ID, clock)));
 	}
 
 	private MockHttpServletRequestBuilder changePassword(Cookie session, String currentPassword, String newPassword)

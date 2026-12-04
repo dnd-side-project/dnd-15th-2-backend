@@ -2,6 +2,7 @@
  * Created at: 2026-10-06T14:26:52+09:00
  * Source scenario: TEST-PLAN-GH-315-AUTH-NICKNAME-RATE-LIMIT-INT-001 through INT-005
  * Source scenario: TEST-PLAN-GH-375-OPERATOR-ACCESS-LOG-INT-007 (added 2026-11-22T22:14:54+09:00)
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-011 (OTP enrollment, added 2026-12-04T03:10:25+09:00)
  */
 package com.dnd.qello;
 
@@ -39,6 +40,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.dnd.qello.auth.domain.LoginId;
 import com.dnd.qello.auth.security.RawPassword;
+import com.dnd.qello.auth.service.OperatorOtpEnrollmentService;
 import com.dnd.qello.auth.service.OperatorSeedService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -78,6 +80,9 @@ class AuthRateLimitIntegrationTest extends PostgisContainerIntegrationTestSuppor
 
 	@Autowired
 	private OperatorSeedService operatorSeedService;
+
+	@Autowired
+	private OperatorOtpEnrollmentService otpEnrollmentService;
 
 	@Autowired
 	private MutableClock clock;
@@ -148,6 +153,7 @@ class AuthRateLimitIntegrationTest extends PostgisContainerIntegrationTestSuppor
 	void rejectsOperatorLoginOverLimitWithoutTouchingCredential() throws Exception {
 		operatorSeedService.seedIfAbsent(
 				LoginId.of(LOGIN_ID), new RawPassword(PASSWORD), "rate-admin", COUNTRY_CODE, "ko-KR", "Asia/Seoul");
+		OperatorTestAccounts.enrollOtp(otpEnrollmentService, LOGIN_ID);
 		Csrf csrf = issueCsrf();
 		mockMvc.perform(login(csrf, "wrong-password").with(from("192.0.2.6"))).andExpect(status().isUnauthorized());
 		mockMvc.perform(login(csrf, "wrong-password").with(from("192.0.2.6"))).andExpect(status().isUnauthorized());
@@ -181,6 +187,7 @@ class AuthRateLimitIntegrationTest extends PostgisContainerIntegrationTestSuppor
 	void recordsRateLimitedOperatorLoginInAccessLog() throws Exception {
 		operatorSeedService.seedIfAbsent(
 				LoginId.of(LOGIN_ID), new RawPassword(PASSWORD), "rate-admin", COUNTRY_CODE, "ko-KR", "Asia/Seoul");
+		OperatorTestAccounts.enrollOtp(otpEnrollmentService, LOGIN_ID);
 		Csrf csrf = issueCsrf();
 		mockMvc.perform(login(csrf, "wrong-password").with(from("192.0.2.8"))).andExpect(status().isUnauthorized());
 		mockMvc.perform(login(csrf, PASSWORD).with(from("192.0.2.8"))).andExpect(status().isOk());

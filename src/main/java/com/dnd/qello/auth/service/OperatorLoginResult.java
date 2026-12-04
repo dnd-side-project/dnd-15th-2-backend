@@ -1,7 +1,7 @@
 package com.dnd.qello.auth.service;
 
 /**
- * 로그인 판정 결과.
+ * 2차 인증까지 끝난 로그인 판정 결과(#377). OperatorOtpVerificationService가 만든다.
  *
  * @param userId
  *            로그인한 운영자의 계정 id

@@ -1,6 +1,7 @@
 /*
  * Created at: 2026-11-22T22:02:56+09:00
  * Source scenario: TEST-PLAN-GH-375-OPERATOR-ACCESS-LOG-UNIT-016
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-UNIT-013 (added 2026-12-04T03:10:25+09:00)
  */
 package com.dnd.qello.auth.domain;
 
@@ -64,6 +65,34 @@ class OperatorAccessLogEntryTest {
 		assertThat(succeeded.resultCode()).isNull();
 		assertThat(logout.resultCode()).isNull();
 		assertThat(apiCall.resultCode()).isNull();
+	}
+
+	@Test
+	@DisplayName("UNIT-013: OTP 성공 항목은 200·결과 코드 없음, OTP 실패 항목은 오류 코드의 상태와 코드를 담는다")
+	void otpEntriesCarryStatusAndCode() {
+		OperatorAccessLogEntry succeeded = OperatorAccessLogEntry.otpSucceeded(7L, REQUEST, NOW);
+		OperatorAccessLogEntry mismatch = OperatorAccessLogEntry.otpFailed(7L, AuthErrorCode.OTP_MISMATCH, REQUEST,
+				NOW);
+		OperatorAccessLogEntry locked = OperatorAccessLogEntry.otpFailed(7L, AuthErrorCode.CREDENTIAL_LOCKED, REQUEST,
+				NOW);
+
+		assertThat(succeeded.eventType()).isEqualTo(OperatorAccessEvent.OTP_SUCCEEDED);
+		assertThat(succeeded.operatorUserId()).isEqualTo(7L);
+		assertThat(succeeded.httpStatus()).isEqualTo(200);
+		assertThat(succeeded.resultCode()).isNull();
+		assertThat(mismatch.eventType()).isEqualTo(OperatorAccessEvent.OTP_FAILED);
+		assertThat(mismatch.httpStatus()).isEqualTo(400);
+		assertThat(mismatch.resultCode()).isEqualTo("AUT-APP-011");
+		assertThat(locked.httpStatus()).isEqualTo(423);
+		assertThat(locked.resultCode()).isEqualTo("AUT-APP-002");
+	}
+
+	@ParameterizedTest
+	@DisplayName("UNIT-013: OTP 이벤트는 운영자 id가 없으면 거절한다")
+	@EnumSource(value = OperatorAccessEvent.class, names = {"OTP_SUCCEEDED", "OTP_FAILED"})
+	void rejectsMissingOperatorForOtpEvents(OperatorAccessEvent eventType) {
+		assertThatThrownBy(() -> new OperatorAccessLogEntry(eventType, null, REQUEST, 400, "AUT-APP-011", NOW))
+				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@ParameterizedTest

@@ -33,6 +33,10 @@ qello:
   auth:
     access-token:
       secret: ${QELLO_AUTH_ACCESS_TOKEN_SECRET}
+    operator-otp:
+      # 로컬 개발 전용 fixture이며 dev·운영 key로 사용하지 않는다. 좌표 fixture와 다른 값이다.
+      current-key-id: operator-otp-fixture-current
+      current-key-base64: b29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb28=
   location:
     consent:
       current-terms-version: dev-v1

@@ -2,10 +2,12 @@
  * Created at: 2026-11-22T22:14:54+09:00
  * Source scenario: TEST-PLAN-GH-375-OPERATOR-ACCESS-LOG-INT-016 through INT-017
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-010 (seed helper, added 2026-11-24T23:50:07+09:00)
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-011 (OTP step, added 2026-12-04T03:10:25+09:00)
  */
 package com.dnd.qello;
 
 import java.sql.Timestamp;
+import java.time.Clock;
 
 import jakarta.servlet.http.Cookie;
 
@@ -30,6 +32,7 @@ import com.dnd.qello.auth.domain.LoginId;
 import com.dnd.qello.auth.domain.OperatorAccessEvent;
 import com.dnd.qello.auth.repository.OperatorAccessLogRepository;
 import com.dnd.qello.auth.security.RawPassword;
+import com.dnd.qello.auth.service.OperatorOtpEnrollmentService;
 import com.dnd.qello.auth.service.OperatorSeedService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -66,6 +69,12 @@ class OperatorAccessLogFailureIntegrationTest extends PostgisContainerIntegratio
 	private OperatorSeedService operatorSeedService;
 
 	@Autowired
+	private OperatorOtpEnrollmentService otpEnrollmentService;
+
+	@Autowired
+	private Clock clock;
+
+	@Autowired
 	private ObjectMapper objectMapper;
 
 	@MockitoSpyBean
@@ -86,6 +95,7 @@ class OperatorAccessLogFailureIntegrationTest extends PostgisContainerIntegratio
 		operatorSeedService.seedIfAbsent(
 				LoginId.of(LOGIN_ID), new RawPassword(PASSWORD), "failure-admin", REGION_CODE, "ko-KR", "Asia/Seoul");
 		OperatorTestAccounts.completePasswordChange(jdbcTemplate, LOGIN_ID);
+		OperatorTestAccounts.enrollOtp(otpEnrollmentService, LOGIN_ID);
 		csrf = issueCsrf();
 	}
 
@@ -126,9 +136,11 @@ class OperatorAccessLogFailureIntegrationTest extends PostgisContainerIntegratio
 	@Test
 	@DisplayName("INT-017: API 호출 기록이 실패해도 응답은 200 그대로이고, 로그아웃 기록이 실패해도 세션은 무효화된다")
 	void independentRecordingFailureKeepsResponses() throws Exception {
-		Cookie session = mockMvc.perform(login(PASSWORD).with(from("192.0.2.43")))
+		Cookie pending = mockMvc.perform(login(PASSWORD).with(from("192.0.2.43")))
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getCookie("SESSION");
+		Cookie session = OperatorTestAccounts.passOtp(mockMvc, pending, csrf.headerName(), csrf.token(), csrf.cookies(),
+				jdbcTemplate, LOGIN_ID, clock);
 		failAppendFor(OperatorAccessEvent.API_CALL);
 		failAppendFor(OperatorAccessEvent.LOGOUT);
 
@@ -140,9 +152,9 @@ class OperatorAccessLogFailureIntegrationTest extends PostgisContainerIntegratio
 		mockMvc.perform(get(REPORT_CASES).cookie(session).with(from("192.0.2.43")))
 				.andExpect(status().isUnauthorized());
 
-		// 성공한 로그인 행만 남는다. 실패한 기록은 error 로그로만 남는다.
+		// 성공한 로그인과 OTP 행만 남는다(#377). 실패한 기록은 error 로그로만 남는다.
 		assertThat(jdbcTemplate.queryForList("SELECT event_type FROM operator_access_log", String.class))
-				.containsExactly("LOGIN_SUCCEEDED");
+				.containsExactlyInAnyOrder("LOGIN_SUCCEEDED", "OTP_SUCCEEDED");
 	}
 
 	private void failAppendFor(OperatorAccessEvent eventType) {

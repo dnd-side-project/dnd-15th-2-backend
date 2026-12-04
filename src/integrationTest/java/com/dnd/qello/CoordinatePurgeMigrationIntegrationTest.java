@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CoordinatePurgeMigrationIntegrationTest extends PostgisContainerIntegrationTestSupport {
 
 	private static final String CHECKSUMS = """
-			SELECT version, checksum FROM flyway_schema_history WHERE success AND version <> '38' ORDER BY installed_rank
+			SELECT version, checksum FROM flyway_schema_history WHERE success AND CAST(version AS integer) <= 37 ORDER BY installed_rank
 			""";
 
 	@Test
@@ -32,7 +32,7 @@ class CoordinatePurgeMigrationIntegrationTest extends PostgisContainerIntegratio
 		}
 		try (var database = CoordinateEncryptionTestFixture.database()) {
 			var flyway = database.flyway(null);
-			assertThat(flyway.migrate().migrationsExecuted).isEqualTo(38);
+			assertThat(flyway.migrate().migrationsExecuted).isEqualTo(39);
 			flyway.validate();
 			assertThat(flyway.migrate().migrationsExecuted).isZero();
 			assertThat(database.jdbc().queryForObject(

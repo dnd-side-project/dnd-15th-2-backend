@@ -1,5 +1,6 @@
 package com.dnd.qello.auth.repository.jpa;
 
+import java.time.Instant;
 import java.util.Optional;
 
 import org.springframework.stereotype.Repository;
@@ -10,6 +11,7 @@ import com.dnd.qello.auth.domain.OperatorCredential;
 import com.dnd.qello.auth.error.AuthErrorCode;
 import com.dnd.qello.auth.error.AuthException;
 import com.dnd.qello.auth.repository.OperatorCredentialRepository;
+import com.dnd.qello.auth.repository.OperatorOtpCredentialRepository;
 
 // 수정 경로는 관리 엔티티를 조회해 Dirty Checking에 맡긴다. JpaAccountRepository와 같은 방식이다.
 //
@@ -18,7 +20,7 @@ import com.dnd.qello.auth.repository.OperatorCredentialRepository;
 // 409 응답으로 바뀐다. 근거는 V5 migration 주석에 있다.
 @Repository
 @Transactional(readOnly = true)
-public class JpaOperatorCredentialRepository implements OperatorCredentialRepository {
+public class JpaOperatorCredentialRepository implements OperatorCredentialRepository, OperatorOtpCredentialRepository {
 
 	private final SpringDataOperatorCredentialRepository repository;
 
@@ -53,6 +55,23 @@ public class JpaOperatorCredentialRepository implements OperatorCredentialReposi
 		OperatorCredentialJpaEntity entity = findManaged(credential.getUserId());
 		OperatorCredentialJpaMapper.updatePassword(entity, credential);
 		return OperatorCredentialJpaMapper.toDomain(entity);
+	}
+
+	@Override
+	@Transactional
+	public boolean enrollOtpSecretIfAbsent(long userId, byte[] secretCiphertext, Instant enrolledAt) {
+		return repository.enrollOtpSecretIfAbsent(userId, secretCiphertext, enrolledAt) == 1;
+	}
+
+	@Override
+	@Transactional
+	public boolean recordOtpSuccess(OperatorCredential credential) {
+		Long step = credential.getOtpLastUsedStep();
+		if (step == null || credential.getLastLoginAt() == null) {
+			throw new AuthException(AuthErrorCode.INVALID_CREDENTIAL_STATE, "otpLastUsedStep",
+					"OTP 성공 기록에는 step과 로그인 시각이 필요합니다");
+		}
+		return repository.recordOtpSuccess(credential.getUserId(), step, credential.getLastLoginAt()) == 1;
 	}
 
 	@Override

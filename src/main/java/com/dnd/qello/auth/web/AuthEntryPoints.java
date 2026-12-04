@@ -36,16 +36,25 @@ public class AuthEntryPoints {
 		return (request, response, exception) -> write(response, CommonErrorCode.UNAUTHORIZED);
 	}
 
-	// 비밀번호를 바꿔야 하는 운영자 세션의 권한 거부는 AUT-APP-008로 알린다(#376). 프론트가 이 코드로 변경 화면을
-	// 띄운다. CSRF 거부(CsrfException)는 같은 핸들러로 오지만 원인이 다르므로 공통 403을 유지한다.
+	// 제한된 운영자 세션의 권한 거부는 다음 단계를 알리는 코드로 응답한다. OTP 대기 세션은 AUT-APP-012(#377), 비밀번호를
+	// 바꿔야 하는 세션은 AUT-APP-008(#376)이다. 프론트가 이 코드로 OTP·변경 화면을 띄운다. CSRF
+	// 거부(CsrfException)는
+	// 같은 핸들러로 오지만 원인이 다르므로 공통 403을 유지한다.
 	public AccessDeniedHandler forbidden() {
-		return (request, response, exception) -> {
-			if (!(exception instanceof CsrfException) && OperatorAccessContext.isPasswordChangeSession()) {
-				write(response, AuthErrorCode.PASSWORD_CHANGE_REQUIRED);
-				return;
-			}
-			write(response, CommonErrorCode.FORBIDDEN);
-		};
+		return (request, response, exception) -> write(response, forbiddenCode(exception));
+	}
+
+	private static ErrorCode forbiddenCode(Exception exception) {
+		if (exception instanceof CsrfException) {
+			return CommonErrorCode.FORBIDDEN;
+		}
+		if (OperatorAccessContext.isOtpPendingSession()) {
+			return AuthErrorCode.OTP_VERIFICATION_REQUIRED;
+		}
+		if (OperatorAccessContext.isPasswordChangeSession()) {
+			return AuthErrorCode.PASSWORD_CHANGE_REQUIRED;
+		}
+		return CommonErrorCode.FORBIDDEN;
 	}
 
 	// 예외의 메시지를 응답에 담지 않는다. 인증 실패 원인이 그대로 새어 나간다.

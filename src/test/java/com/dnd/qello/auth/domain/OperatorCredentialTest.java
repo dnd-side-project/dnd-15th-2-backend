@@ -2,6 +2,7 @@
  * Created at: 2026-08-07T15:40:00+09:00
  * Source scenario: TEST-PLAN-GH-72-OPERATOR-CREDENTIAL-UNIT-001 through UNIT-005
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-UNIT-006 through UNIT-007 (added 2026-11-24T23:50:07+09:00)
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-UNIT-007 (added 2026-12-04T03:10:25+09:00)
  */
 package com.dnd.qello.auth.domain;
 
@@ -22,6 +23,8 @@ class OperatorCredentialTest {
 
 	private static final Instant NOW = Instant.parse("2026-08-07T09:00:00Z");
 	private static final PasswordHash HASH = new PasswordHash("$2a$10$hashed-value");
+	private static final byte[] CIPHERTEXT = {1, 2, 3, 4};
+	private static final long STEP = 59_000_000L;
 
 	@Test
 	@DisplayName("발급 직후에는 실패 기록과 잠금이 없다")
@@ -65,17 +68,74 @@ class OperatorCredentialTest {
 	}
 
 	@Test
-	@DisplayName("로그인에 성공하면 실패 기록과 잠금이 사라지고 마지막 로그인 시각이 남는다")
-	void clearsFailureStateOnSuccess() {
+	@DisplayName("UNIT-007: OTP까지 통과하면 실패 기록과 잠금이 사라지고 마지막 로그인 시각과 통과한 step이 남는다")
+	void clearsFailureStateOnOtpSuccess() {
 		Instant loggedInAt = NOW.plus(Duration.ofMinutes(20));
 		OperatorCredential credential = issued()
+				.enrollOtp(CIPHERTEXT)
 				.recordFailure(NOW)
 				.recordFailure(NOW)
-				.recordSuccess(loggedInAt);
+				.recordOtpSuccess(STEP, loggedInAt);
 
 		assertThat(credential.getFailedAttemptCount()).isZero();
 		assertThat(credential.getLockedUntil()).isNull();
 		assertThat(credential.getLastLoginAt()).isEqualTo(loggedInAt);
+		assertThat(credential.getOtpLastUsedStep()).isEqualTo(STEP);
+	}
+
+	@Test
+	@DisplayName("UNIT-007: secret이 없는 자격증명에는 OTP를 등록하고, 이미 있으면 덮어쓰지 않고 거절한다")
+	void enrollsOtpOnlyOnce() {
+		OperatorCredential enrolled = issued().enrollOtp(CIPHERTEXT);
+
+		assertThat(issued().hasOtpSecret()).isFalse();
+		assertThat(enrolled.hasOtpSecret()).isTrue();
+		assertThat(enrolled.getOtpSecretCiphertext()).isEqualTo(CIPHERTEXT);
+		assertThatThrownBy(() -> enrolled.enrollOtp(new byte[]{9, 9, 9}))
+				.isInstanceOf(AuthException.class)
+				.hasFieldOrPropertyWithValue("errorCode", AuthErrorCode.INVALID_CREDENTIAL_STATE);
+	}
+
+	@Test
+	@DisplayName("UNIT-007: 마지막으로 통과한 step 이하의 step은 사용한 것으로 판정한다")
+	void judgesUsedStepsUpToLastUsed() {
+		OperatorCredential credential = issued().enrollOtp(CIPHERTEXT).recordOtpSuccess(STEP, NOW);
+
+		assertThat(issued().isOtpStepUsed(STEP)).isFalse();
+		assertThat(credential.isOtpStepUsed(STEP - 1)).isTrue();
+		assertThat(credential.isOtpStepUsed(STEP)).isTrue();
+		assertThat(credential.isOtpStepUsed(STEP + 1)).isFalse();
+		assertThatThrownBy(() -> credential.recordOtpSuccess(STEP, NOW))
+				.isInstanceOf(AuthException.class)
+				.hasFieldOrPropertyWithValue("errorCode", AuthErrorCode.INVALID_CREDENTIAL_STATE);
+	}
+
+	@Test
+	@DisplayName("UNIT-007: 복원은 넘긴 OTP 암호문과 마지막 step을 보존하고, 실패·비밀번호 변경도 그 값을 유지한다")
+	void restoreKeepsOtpState() {
+		OperatorCredential restored = OperatorCredential.restore(
+				1L, loginId(), HASH, 2, null, NOW, false, NOW, CIPHERTEXT, STEP);
+
+		assertThat(restored.getOtpSecretCiphertext()).isEqualTo(CIPHERTEXT);
+		assertThat(restored.getOtpLastUsedStep()).isEqualTo(STEP);
+		assertThat(restored.recordFailure(NOW).getOtpSecretCiphertext()).isEqualTo(CIPHERTEXT);
+		assertThat(restored.recordFailure(NOW).getOtpLastUsedStep()).isEqualTo(STEP);
+		OperatorCredential changed = restored.changePassword(new PasswordHash("$2a$10$new-value"), NOW);
+		assertThat(changed.getOtpSecretCiphertext()).isEqualTo(CIPHERTEXT);
+		assertThat(changed.getOtpLastUsedStep()).isEqualTo(STEP);
+	}
+
+	@Test
+	@DisplayName("UNIT-007: 빈 OTP 암호문과 음수 step은 복원 단계에서 거절한다")
+	void rejectsInvalidOtpState() {
+		assertThatThrownBy(() -> OperatorCredential.restore(
+				1L, loginId(), HASH, 0, null, NOW, false, null, new byte[0], null))
+				.isInstanceOf(AuthException.class)
+				.hasFieldOrPropertyWithValue("errorCode", AuthErrorCode.INVALID_CREDENTIAL_STATE);
+		assertThatThrownBy(() -> OperatorCredential.restore(
+				1L, loginId(), HASH, 0, null, NOW, false, null, CIPHERTEXT, -1L))
+				.isInstanceOf(AuthException.class)
+				.hasFieldOrPropertyWithValue("errorCode", AuthErrorCode.INVALID_CREDENTIAL_STATE);
 	}
 
 	@Test
@@ -127,9 +187,9 @@ class OperatorCredentialTest {
 		OperatorCredential changed = initial.changePassword(new PasswordHash("$2a$10$new-value"), NOW);
 
 		assertThat(initial.recordFailure(NOW).isPasswordChangeRequired()).isTrue();
-		assertThat(initial.recordSuccess(NOW).isPasswordChangeRequired()).isTrue();
+		assertThat(initial.enrollOtp(CIPHERTEXT).recordOtpSuccess(STEP, NOW).isPasswordChangeRequired()).isTrue();
 		assertThat(changed.recordFailure(NOW).isPasswordChangeRequired()).isFalse();
-		assertThat(changed.recordSuccess(NOW).isPasswordChangeRequired()).isFalse();
+		assertThat(changed.enrollOtp(CIPHERTEXT).recordOtpSuccess(STEP, NOW).isPasswordChangeRequired()).isFalse();
 	}
 
 	@Test

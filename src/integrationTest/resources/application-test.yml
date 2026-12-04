@@ -26,6 +26,12 @@ qello:
     s3:
       region: us-east-1
   auth:
+    operator-otp:
+      # 합성 데이터 전용 key이며 좌표·push 토큰 fixture와 분리한다(#377).
+      current-key-id: operator-otp-fixture-current
+      current-key-base64: b29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb28=
+      previous-key-id: operator-otp-fixture-previous
+      previous-key-base64: cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=
     access-token:
       # HS256 서명에 필요한 32바이트 이상 키. 운영 환경에서는 환경변수로만 주입하고
       # 이 값은 테스트 컨텍스트 기동 전용이다.

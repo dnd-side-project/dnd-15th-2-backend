@@ -14,8 +14,9 @@ import com.dnd.qello.common.web.ClientAddress;
 // 접근 기록에 필요한 요청 정보와 현재 운영자 id를 HTTP 요청·SecurityContext에서 꺼낸다(#375).
 // 로그인 컨트롤러와 기록 필터가 같은 규칙을 쓰도록 한곳에 둔다.
 //
-// 운영자 세션의 권한은 둘이다(#376). 정상 운영자는 ROLE_OPERATOR, 비밀번호를 바꿔야 하는 운영자는
-// ROLE_OPERATOR_PASSWORD_CHANGE다. 둘 다 운영자 세션이라 접근 기록 대상이다.
+// 운영자 세션의 권한은 셋이다. 정상 운영자는 ROLE_OPERATOR, 비밀번호를 바꿔야 하는 운영자는
+// ROLE_OPERATOR_PASSWORD_CHANGE(#376), 비밀번호만 통과하고 OTP를 기다리는 운영자는 ROLE_OPERATOR_OTP_PENDING(#377)이다.
+// 셋 다 운영자 세션이라 접근 기록 대상이다. OTP 대기 세션이 운영자 API를 두드린 기록도 남아야 한다.
 //
 // 권한 이름은 여기 한곳에만 둔다. 로그인이 주는 권한과 SecurityConfiguration이 통과시키는 권한이 어긋나면 제한 세션이
 // 비밀번호 변경·로그아웃까지 막혀 빠져나올 수 없다.
@@ -23,12 +24,14 @@ public final class OperatorAccessContext {
 
 	public static final String OPERATOR_ROLE = "OPERATOR";
 	public static final String PASSWORD_CHANGE_ROLE = "OPERATOR_PASSWORD_CHANGE";
+	public static final String OTP_PENDING_ROLE = "OPERATOR_OTP_PENDING";
 
 	static final String OPERATOR_AUTHORITY = "ROLE_" + OPERATOR_ROLE;
 	static final String PASSWORD_CHANGE_AUTHORITY = "ROLE_" + PASSWORD_CHANGE_ROLE;
+	static final String OTP_PENDING_AUTHORITY = "ROLE_" + OTP_PENDING_ROLE;
 
 	private static final Set<String> OPERATOR_SESSION_AUTHORITIES = Set.of(
-			OPERATOR_AUTHORITY, PASSWORD_CHANGE_AUTHORITY);
+			OPERATOR_AUTHORITY, PASSWORD_CHANGE_AUTHORITY, OTP_PENDING_AUTHORITY);
 
 	private OperatorAccessContext() {
 	}
@@ -57,6 +60,12 @@ public final class OperatorAccessContext {
 	static boolean isPasswordChangeSession() {
 		Authentication authentication = authenticated();
 		return authentication != null && hasAnyAuthority(authentication, Set.of(PASSWORD_CHANGE_AUTHORITY));
+	}
+
+	// 비밀번호만 통과하고 OTP를 기다리는 세션인지(#377). 접근 거부 응답의 오류 코드를 고를 때 쓴다(AuthEntryPoints).
+	static boolean isOtpPendingSession() {
+		Authentication authentication = authenticated();
+		return authentication != null && hasAnyAuthority(authentication, Set.of(OTP_PENDING_AUTHORITY));
 	}
 
 	private static Authentication authenticated() {

@@ -84,6 +84,13 @@ qello:
       # 운영자 비밀번호 변경 주기(#376). 마지막 변경 후 이 기간이 지나면 다음 로그인부터 변경 전까지
       # 운영자 API를 막는다.
       max-age: P90D
+    operator-otp:
+      # 운영자 TOTP secret 암호화 key(#377, ADR-0010 D2). 좌표 key와 다른 32바이트 값을 Base64로 넣는다.
+      # 기본값이 없어 key 없이는 기동하지 않는다. 회전 중에는 이전 key를 previous로 함께 넣는다.
+      current-key-id: ${QELLO_OPERATOR_OTP_CURRENT_KEY_ID:}
+      current-key-base64: ${QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64:}
+      previous-key-id: ${QELLO_OPERATOR_OTP_PREVIOUS_KEY_ID:}
+      previous-key-base64: ${QELLO_OPERATOR_OTP_PREVIOUS_KEY_BASE64:}
   account:
     nickname-change:
       # 마지막 변경 후 다음 변경까지의 최소 간격(F01). 가입 때 정한 닉네임은 이 주기에 넣지 않는다.

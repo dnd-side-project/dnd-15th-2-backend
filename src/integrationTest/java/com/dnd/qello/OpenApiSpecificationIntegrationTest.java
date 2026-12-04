@@ -11,6 +11,8 @@
  * Extended at: 2026-11-21T08:52:10Z
  * Source scenario: TEST-PLAN-GH-365-PUSH-FID-PROVIDER-INT-007
  * Source scenario: TEST-PLAN-GH-381-LOCATION-CONSENT-INT-013
+ * Extended at: 2026-12-04T03:10:25+09:00
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-013
  */
 package com.dnd.qello;
 
@@ -382,6 +384,28 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 			assertThat(tooManyRequests.at("/content/application~1json/schema/$ref").asText())
 					.endsWith("/ApiErrorResponse");
 		}
+	}
+
+	@Test
+	@DisplayName("INT-013: 운영자 OTP 검증은 세션 인증·코드 요청·변경 필요 응답과 400·401·403·423을, 로그인 응답은 otpRequired를 문서화한다")
+	void documentsOperatorOtpContract() throws Exception {
+		JsonNode specification = objectMapper.readTree(fetchSpecification());
+		JsonNode otp = operation(specification, "/admin/otp", "post");
+		JsonNode login = operation(specification, "/admin/login", "post");
+
+		assertThat(otp.isMissingNode()).isFalse();
+		assertThat(otp.at("/security/0/operatorSession").isArray()).isTrue();
+		assertResponses(otp, "200", "400", "401", "403", "423");
+		assertThat(fieldNames(resolveSchema(specification,
+				otp.at("/requestBody/content/application~1json/schema")))).containsExactly("code");
+		JsonNode otpEnvelope = resolveSchema(specification, otp.at("/responses/200/content/application~1json/schema"));
+		assertThat(fieldNames(resolveSchema(specification, otpEnvelope.at("/properties/data"))))
+				.containsExactlyInAnyOrder("userId", "passwordChangeRequired");
+		JsonNode loginEnvelope = resolveSchema(specification,
+				login.at("/responses/200/content/application~1json/schema"));
+		assertThat(fieldNames(resolveSchema(specification, loginEnvelope.at("/properties/data"))))
+				.containsExactlyInAnyOrder("userId", "otpRequired");
+		assertThat(otp.toString()).doesNotContain("\"example\"");
 	}
 
 	private JsonNode operation(JsonNode specification, String path, String method) {

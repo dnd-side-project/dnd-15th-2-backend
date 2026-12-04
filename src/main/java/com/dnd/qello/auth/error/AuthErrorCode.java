@@ -27,6 +27,9 @@ public enum AuthErrorCode implements ErrorCode {
 	PASSWORD_POLICY_VIOLATION(
 			HttpStatus.BAD_REQUEST, "AUT-VAL-005", ErrorCategory.VAL, "비밀번호 작성 규칙에 맞지 않습니다."),
 
+	// 시드 설정의 TOTP secret이 Base32가 아니거나 160비트보다 짧음(#377). 기동 시 검증이며 API 응답으로 나가지 않는다
+	INVALID_TOTP_SECRET(HttpStatus.BAD_REQUEST, "AUT-VAL-006", ErrorCategory.VAL, "TOTP secret 형식이 올바르지 않습니다."),
+
 	// 잠금 상태와 잠금 해제 시각이 맞지 않는 등 자격증명 자체의 불변식 위반
 	INVALID_CREDENTIAL_STATE(HttpStatus.BAD_REQUEST, "AUT-DOM-001", ErrorCategory.DOM, "자격증명 상태가 올바르지 않습니다."),
 
@@ -63,7 +66,18 @@ public enum AuthErrorCode implements ErrorCode {
 
 	// 새 비밀번호가 현재 비밀번호와 같음(#376)
 	PASSWORD_NOT_CHANGED(
-			HttpStatus.BAD_REQUEST, "AUT-APP-010", ErrorCategory.APP, "현재 비밀번호와 다른 비밀번호를 입력해 주세요.");
+			HttpStatus.BAD_REQUEST, "AUT-APP-010", ErrorCategory.APP, "현재 비밀번호와 다른 비밀번호를 입력해 주세요."),
+
+	// OTP 코드 불일치(#377). 틀린 코드, 6자리 숫자가 아닌 값, 이미 통과한 time step의 코드를 구분하지 않는다. 모두
+	// 로그인과
+	// 같은 실패 카운터에 더한다. 비밀번호를 통과한 세션에서만 나오므로 401을 쓰면 세션 만료로 오해한다
+	OTP_MISMATCH(HttpStatus.BAD_REQUEST, "AUT-APP-011", ErrorCategory.APP, "인증 코드가 올바르지 않습니다."),
+
+	// 비밀번호만 통과한 운영자 세션. OTP 검증·로그아웃만 허용한다(#377)
+	OTP_VERIFICATION_REQUIRED(HttpStatus.FORBIDDEN, "AUT-APP-012", ErrorCategory.APP, "인증 코드를 확인해야 합니다."),
+
+	// OTP secret이 등록되지 않은 운영자. 비밀번호가 맞을 때만 나가므로 계정 열거에 쓰이지 않는다(#377)
+	OTP_NOT_ENROLLED(HttpStatus.FORBIDDEN, "AUT-APP-013", ErrorCategory.APP, "2차 인증이 등록되지 않은 계정입니다.");
 
 	private final HttpStatus httpStatus;
 	private final String code;
