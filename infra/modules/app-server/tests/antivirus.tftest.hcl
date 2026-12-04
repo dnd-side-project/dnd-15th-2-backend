@@ -36,6 +36,7 @@ variables {
   operator_seed_login_id_parameter_name            = "/example/server/operator-seed-login-id"
   operator_seed_password_parameter_name            = "/example/server/operator-seed-password"
   operator_seed_totp_secret_parameter_name         = "/example/server/operator-seed-totp-secret"
+  tls_domain_parameter_name                        = "/example/server/tls-domain"
   media_bucket_name                                = "example-media"
 }
 
