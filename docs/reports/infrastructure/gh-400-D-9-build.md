@@ -4,7 +4,7 @@
 > GitHub Issue: `#400`
 > DESIGN-ID: `D-9`
 > Branch: `infra/gh-400-dev-operator-otp-ssm`
-> Base: `origin/main` `4cd6fbc6`(#398)
+> Base: `origin/main` `e68fa0d4`(#397). 전체 통합 테스트는 직전 base `4cd6fbc6`(#398)에서 실행
 > Status: 구현·정적 검사 PASS. 로컬 통합 테스트 INT002 기준선 실패(#399), 사람 plan·운영 인수 미실행
 
 ## 0. 최종 상태 (AGENTS.md §11)
@@ -47,8 +47,8 @@ passed_checks:
   - Terraform fmt/init/validate, terraform test 3 passed
   - TFLint 6개 디렉터리 출력 없음
   - Checkov 520 passed / 0 failed / 9 기존 skip
-  - 표적 단위 15, binding 8 통과
-  - 단위 1,920 / 아키텍처 23 / 소스 관례 3, 실패·오류·skip 0
+  - 표적 단위 15, binding 9 통과(#397 rebase 후)
+  - 단위 1,920(#397 rebase 후 2,004) / 아키텍처 23 / 소스 관례 3, 실패·오류·skip 0
   - harness check, hooks validation, whitespace
   - 독립 검증 actionable FAIL 없음(LOW 문서 1건은 수정)
 failed_checks:
@@ -141,6 +141,17 @@ plan 원문은 PR에 올리지 않고 `plan_sha256`만 기록한다.
 
 ## 4. 사람의 적용·인수 순서
 
+### #397 선행 병합(2026-12-04)
+
+D-9는 #397을 이 PR의 apply·key 주입·fingerprint 대조 뒤에 병합하도록 정했지만, 이 PR을 만드는 동안 #397이 main에
+먼저 병합됐다. main push로 자동 실행된 test-server 배포는 health 단계에서 실패했다(`deployment remote FAILED`).
+OTP key 환경변수가 없어 앱이 기동하지 못한 것으로 추정하며 원격 로그 원문은 확인하지 않았다.
+test-server는 이 PR의 apply와 key 주입, 정상 배포가 끝날 때까지 #397 이미지를 띄울 수 없다.
+그 전에 서버가 필요하면 사람이 `image_sha`에 #397 이전 SHA를 넣어 롤백 dispatch를 한다.
+AI 세션은 dispatch·롤백을 실행하지 않았다.
+
+아래 5번의 #397 병합 단계는 이미 지나갔으므로, 대조는 #397 이미지 배포 직후 실행 중 컨테이너 기준으로 한다.
+
 D-9 §7을 따른다. 요약:
 1. PR 리뷰(작성자가 아닌 @Byuntil)와 Ruleset을 통과한다.
 2. @Byuntil이 OTP key·시드 비밀을 발급해 `infrastructure-apply` Environment secret에만 등록하고, @tkv00이 복구본을 보관한다.
@@ -160,5 +171,5 @@ D-9 §7을 따른다. 요약:
 
 - #399: 같은 테스트 파일을 고친다. 나중에 병합되는 쪽이 rebase한다.
 - H-9 후속 Issue: 시드 2단계 활성화, 3단계 비활성화·비밀 제거, OTP secret DB 재등록 절차, apply workflow action SHA 고정·step env 축소.
-- #397 병합 후 `OperatorSeedEnvironmentBindingTest`에 `totpSecret` binding을 더한다.
+- #397이 먼저 병합되어 `OperatorSeedEnvironmentBindingTest`에 `totpSecret` binding을 더했다.
 - 테스트 상세는 `docs/reports/tests/gh-400-TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY.md`에 있다.

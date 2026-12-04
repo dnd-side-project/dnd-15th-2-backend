@@ -4,7 +4,7 @@
 > GitHub Issue: `#400`
 > DESIGN-ID: `D-9`
 > Branch: `infra/gh-400-dev-operator-otp-ssm`
-> Base: `origin/main` `4cd6fbc6`(#398) 위로 rebase한 브랜치
+> Base: `origin/main` `e68fa0d4`(#397) 위로 rebase한 브랜치. 전체 통합 테스트는 직전 base `4cd6fbc6`(#398)에서 실행했다
 > Test plan: `docs/test-plans/gh-400-TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY.md`(`APPROVED`, @tkv00, 2026-12-04)
 
 ## 1. Executive summary
@@ -36,10 +36,11 @@
 
 | Command / suite | Result | Tests | Duration | Evidence |
 | --- | --- | --- | --- | --- |
-| `./gradlew test --tests ...PushSecretEncodingTest --tests ...OperatorSeedEnvironmentBindingTest --rerun` | PASS | 15 + 8, 실패·오류·skip 0 | suite 7.07초 / 0.517초 | 표적 실행 직후 JUnit XML |
+| `./gradlew test --tests ...PushSecretEncodingTest --tests ...OperatorSeedEnvironmentBindingTest --rerun` (#397 rebase 후) | PASS | 15 + 9, 실패·오류·skip 0 | - | 표적 실행 직후 JUnit XML |
 | `./gradlew integrationTest --tests ...PushSecretDeploymentIntegrationTest --rerun` (2회) | FAIL | 17, 실패 1, 오류·skip 0 | 1차: INT012 실패, INT002 167.2초 통과. 2차: INT002 180.666초 초과 | JUnit XML |
-| `./harness pr-ready --project-tests` (rebase 후) | FAIL, exit 1 | 단위 1,920 실패 0 / 통합 1,048 실패 1(INT002 180.298초) | Gradle 18분 33초 | 로그·XML. 통합 실패로 뒤 task는 실행되지 않음 |
-| `./gradlew check -x integrationTest --rerun-tasks` | PASS, exit 0 | 단위 1,920 / 아키텍처 23 / 소스 관례 3, 실패·오류·skip 0 | 3분 28초 | 실행 후 XML |
+| `./harness pr-ready --project-tests` (base `4cd6fbc6`) | FAIL, exit 1 | 단위 1,920 실패 0 / 통합 1,048 실패 1(INT002 180.298초) | Gradle 18분 33초 | 로그·XML. 통합 실패로 뒤 task는 실행되지 않음 |
+| `./gradlew check -x integrationTest --rerun-tasks` (base `4cd6fbc6`) | PASS, exit 0 | 단위 1,920 / 아키텍처 23 / 소스 관례 3, 실패·오류·skip 0 | 3분 28초 | 실행 후 XML |
+| `./gradlew check -x integrationTest --rerun-tasks` (#397 rebase 후) | PASS, exit 0 | 단위 2,004 / 아키텍처 23 / 소스 관례 3, 실패·오류·skip 0 | - | 실행 후 XML |
 | `./harness check` | PASS | 정책 검사 | - | Harness checks passed |
 | `npm run hooks:validate` | PASS | hook 계약 | - | Husky validation passed |
 | `git diff --check origin/main...HEAD` | PASS | 공백 검사 | - | exit 0 |
@@ -65,7 +66,7 @@
 | UNIT-005 | PASS | `D9 UNIT005` | `OperatorPasswordPolicy`와 같은 문자·길이·종류 경계 |
 | UNIT-006 | PASS | `D9 UNIT006` | 20바이트 이상 Base32, 끝 padding·대소문자 무시 |
 | UNIT-007 | PASS | `D9 UNIT007` | 중복 할당만 교체, CRLF·무관한 multiline 보존, 멱등 |
-| UNIT-008 | PASS | `OperatorSeedEnvironmentBindingTest` 8개 | 환경변수 7개가 `OperatorSeedProperties` 각 필드에 binding, 이름별 대조군 |
+| UNIT-008 | PASS | `OperatorSeedEnvironmentBindingTest` 9개 | 환경변수 8개(#397의 `totpSecret` 포함)가 `OperatorSeedProperties` 각 필드에 binding, 이름별 대조군 |
 | INT-001 | PASS | INT001 | 새 5값과 상수 5개(`ENABLED=false`) effective 일치, `.env` 1회 할당, override 키 집합, SSM 조회 14개 |
 | INT-002 | PASS | INT014·INT015·INT016 | 필드별 ParameterNotFound·빈 값·NUL·형식 오류 17종에서 게시 세트·백업 보존, `up` 없음, 정상 세트로 회복 |
 | INT-003 | PASS | INT005·INT008 | 부팅·workflow 경로 effective 값 동일(새 5 + 상수 5), gzip 16 KiB 이하 |
@@ -99,7 +100,8 @@ TOTP 제거, OTP·좌표 key 동일 허용)를 돌려 모두 실패로 잡혔다
 
 ## 6. Potential issues
 
-- Application: 앱의 OTP 암복호화와 시드 `totp-secret` 필드는 #397 범위다. UNIT-008은 #397 병합 후 `totpSecret`을 더해야 한다.
+- Application: 앱의 OTP 암복호화는 #397 범위다. #397이 먼저 병합되어 UNIT-008에 `totpSecret` binding을 더했다.
+  #397 병합 후 base에서 전체 통합 테스트는 다시 돌리지 않았다. 배포 fixture 파일은 #397이 바꾸지 않았고, 나머지는 CI로 확인한다.
 - Infrastructure: IAM·KMS 실효 권한, inline 정책 크기, `user_data` 변경에 따른 인스턴스 교체 여부는 사람의 plan에서 확인한다.
 - Database: fixture는 DB에 접속하지 않는다. DB 서비스 정의 보존과 app만 재생성하는지만 확인했다.
 - Concurrency/idempotency: 기존 lock 충돌·재실행 시나리오를 새 값과 함께 회귀 실행했다.
