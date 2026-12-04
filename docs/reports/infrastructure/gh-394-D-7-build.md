@@ -5,6 +5,7 @@
 > DESIGN-ID: `D-7`
 > Branch: `infra/gh-394-test-server-https`
 > Baseline commit: `7e66c4f9`
+> Rebased onto: `e874557b` (#397 운영자 TOTP, #401 운영자 OTP key·시드 비밀 SSM 주입 병합 뒤, 2026-12-04)
 > 범위: 설계 §9의 1단계(443·SSM·IAM·Caddy·앱 설정·문서). 2단계는 구현하지 않았다.
 > Status: 로컬 정적 검증 PASS. Caddyfile 실행 검증, 고정 Compose 버전 검증, 사람 plan·실환경 확인은 미실행.
 
@@ -68,6 +69,8 @@ deleted_resources: NOT_PLANNED (설계 목표 0)
 | rollback 시 `tls.env` 없음 | 설계에 명시 없음 | TLS를 적용한 적 없는 호스트의 rollback은 TLS 단계를 `runtime tls SKIPPED`로 건너뛰고 app만 복원한다 | rollback 실패를 막으려는 선택이다. 사람이 승인했다(H-9, 2026-12-04) |
 | edge 네트워크 동적 할당 풀 | 설계에 명시 없음(subnet만) | `ipam.config`에 `ip_range: 10.255.250.4/30`을 추가하고 subnet `/29`는 유지. `verify_tls`의 ipam 비교도 갱신 | 독립 검증 F-1(HIGH): app이 Caddy보다 먼저 새 edge 네트워크에 붙어 Docker가 동적 할당으로 첫 주소 `.2`를 주면 Caddy의 고정 주소와 충돌해 기동이 실패할 수 있다. 동적 풀을 `.4-.6`으로 제한해 게이트웨이 `.1`과 Caddy `.2`를 풀 밖에 둔다. Caddy 주소는 불변이라 `application-dev.yml` 정규식은 그대로다 |
 | `allowed_ingress_cidr` 설명 | 설계 §9에 "설명 갱신" | "443 인바운드에는 적용되지 않는다" 한 문장 추가 | 설계 목록에 포함된 갱신이다. `app_port` 설명은 1단계에서 여전히 사실이라 바꾸지 않았다 |
+| SSM 조회 목록 개수 | 9개 → 10개 | 14개 → 15개 | 설계 이후 #401(D-9)이 운영자 OTP key 2개·시드 비밀 3개를 같은 목록에 먼저 넣었다. `tls-domain` 1개를 더하는 변경과 IAM in-place 1건이라는 성격은 같다. rebase에서 양쪽 항목을 모두 유지했고 module 설명·README 개수를 15개로 맞췄다. 설계 본문의 "9개에서 10개"는 승인 당시 기준이라 고치지 않았다 |
+| runtime 조회 순서 | `tls-domain`을 app 키 묶음과 분리해 먼저 조회 | 같음. app 키 묶음은 #401의 `PARAMETER_KEYS`(push 5, 좌표 2, 운영자 5)와 시드 상수 5개로 바뀌었다 | `tls-domain`은 여전히 `PARAMETER_KEYS`·`RUNTIME_KEYS`·`.env`에 들어가지 않는다. UNIT-002 기대값을 병합 뒤 키 묶음으로 갱신했다 |
 
 ## 3. Caddy 이미지 고정 근거
 
@@ -96,6 +99,7 @@ deleted_resources: NOT_PLANNED (설계 목표 0)
 | `./gradlew test --tests '*PushSecretEncodingTest'` | PASS(변경 없는 기존 단위 테스트) |
 | `git diff --check` | PASS |
 | `unset SSL_CERT_FILE SSL_CERT_DIR; ./harness check` | PASS("Harness checks passed.") |
+| rebase(`e874557b`) 뒤 재실행 | `terraform fmt -check -recursive`, 두 디렉터리 `validate`, app-server `terraform test` 3/3, tflint 전체 디렉터리, Checkov 3.3.9(CI 옵션) Passed 527·Failed 0·Skipped 9 모두 PASS. 테스트 결과는 테스트 보고서 §3.1 |
 
 ## 5. 미실행 또는 실패한 검증
 

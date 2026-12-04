@@ -4,6 +4,7 @@
 > GitHub Issue: `#394`
 > Branch: `infra/gh-394-test-server-https`
 > Commit: `7e66c4f9`(작업 트리의 D-7 1단계 변경을 포함해 실행, 커밋 전)
+> Rebased onto: `e874557b`(#397, #401 병합 뒤). 재실행 결과는 §3.1에 있다.
 
 ## 1. Executive summary
 
@@ -41,6 +42,19 @@
 | `OperatorSessionDefaultsTest` | PASS | 3 | 0.04초 | 위와 같음 |
 | `PushSecretDeploymentIntegrationTest` | PASS | 25(길이 분할 후 재실행) | 475.6초 | 가장 긴 메서드 89.4초(한도 180초), 1분 load 약 6~19 |
 | `ForwardedClientAddressIntegrationTest` | PASS | 4(중첩 클래스 2개 × 2) | 1.7초 | 위와 같음 |
+
+### 3.1 rebase 뒤 재실행 (2026-12-04)
+
+`origin/main`에 #397(운영자 TOTP)과 #401(운영자 OTP key 2개·시드 비밀 3개 SSM 주입)이 병합되어 rebase했다.
+배포 runtime, Terraform, 두 배포 테스트 파일에서 충돌이 나서 양쪽 변경을 모두 유지했다.
+
+| Command / suite | Result | Tests | Notes |
+| --- | --- | --- | --- |
+| `PushSecretEncodingTest` | PASS | 19 | #401 UNIT 7개 포함. UNIT-002 기대값을 병합 뒤 키 묶음으로 갱신 |
+| `OperatorSessionDefaultsTest` | PASS | 3 | |
+| `PushSecretDeploymentIntegrationTest` | 27 PASS, 1 FAIL → 수정 후 PASS | 28 | 실패 1건은 아래 §5. 수정 후 그 메서드만 재실행해 통과. 클래스 합계 478.4초, 가장 긴 메서드 87.0초(한도 180초) |
+| `ForwardedClientAddressIntegrationTest` | PASS | 4 | |
+| `./harness pr-ready --project-tests` | PASS | 단위 2008 / 통합 1077, 0 실패 / 0 skip | 수정 커밋 포함 전체, BUILD SUCCESSFUL 16분 12초. `PushSecretDeploymentIntegrationTest` 28개 448.0초, 가장 긴 메서드 78.7초 |
 
 ## 4. Scenario results
 
@@ -83,6 +97,12 @@
   같은 커밋 검사에서 `PushSecretEncodingTest` 헤더가 31행으로 밀린 것(이번 import 증가)과 새 `ForwardedClientAddressIntegrationTest`의 spotless 서식도 고쳤다.
 - 분할 후 첫 통합 재실행에서 INT002 두 메서드가 다시 180초를 넘었다(15분 load average 약 40, 8코어, 다른 VM·세션 부하). 재시도 없이 부하가 내려간 뒤 한 번 실행해
   INT002 57.4초·89.4초, INT009 41.9초·11.4초로 통과했다(1분 load 약 6~19).
+- rebase(#397, #401) 뒤 조정.
+  - INT009: main(#401)이 같은 이유로 INT009를 이미 `validationAndComposeRoundTrip`과 `missingPushValuesRejected`(INT009B)로 나눠 두었다.
+    이 브랜치의 INT009 분할은 버리고 main 구조를 그대로 썼다. 위의 INT009 분할 설명은 rebase 전 기록이다.
+  - INT002: main은 케이스 목록만 helper로 뺐고 한 메서드였다. 병합 결과는 main helper에 좌표 조회 오류 24개를 뺀 15개+잠금, 좌표 조회 오류 24개는 이 브랜치의 별도 메서드다. 케이스가 겹치거나 빠지지 않았음을 확인했다.
+  - UNIT-002: runtime 키 묶음이 push 5·좌표 2에서 `PARAMETER_KEYS`(push 5·좌표 2·운영자 5)와 시드 상수 5개로 바뀌어 기대값을 갱신했다. 기대 키 이름은 runtime 목록이 아니라 테스트에 따로 적은 값이며 `tls-domain`이 `.env`·override에 없다는 단정은 그대로다.
+  - GH394-INT008이 실패했다(`AssertionError`). 부팅 parameters 비교 기준이 `RUNTIME_KEYS`였는데 병합 뒤 여기에 SSM 조회 대상이 아닌 시드 상수가 들어갔다. 기준을 `PARAMETER_KEYS`로 바꿨고(별도 커밋) 그 메서드만 다시 실행해 통과했다.
 - 기존 INT011의 가상 시계 경합(간헐 실패)을 고쳤다. timeout이 있는 `subprocess.run`이 자식 종료를 `time.sleep`으로 기다릴 때, 그 대기를 workflow 백오프로 세지 않게 했다.
 
 ## 6. Potential issues
@@ -120,7 +140,7 @@
 
 ## 7. Regression and residual risk
 
-- 분할한 INT002 두 메서드는 정상 부하에서 57~89초다. 15분 load average가 40 수준인 과부하에서는 두 메서드 모두 180초 한도를 넘었다. CI나 로컬이 크게 붐비면 timeout이 날 수 있다. 근본 대책(배포 fixture 속도 개선 또는 케이스 재배분)은 후속 과제로 남긴다.
+- 분할한 INT002 두 메서드는 정상 부하에서 57~89초다(rebase 뒤 72.1초·87.0초, 1분 load 약 5~8). 15분 load average가 40 수준인 과부하에서는 두 메서드 모두 180초 한도를 넘었다. CI나 로컬이 크게 붐비면 timeout이 날 수 있다. 근본 대책(배포 fixture 속도 개선 또는 케이스 재배분)은 후속 과제로 남긴다.
 - 실제 환경 확인(TLS 1.2 이상만 협상, 인증서 발급자·키·유효기간, 평문 포트 차단)은 D-7 §10 절차로 apply 후 사람이 수행한다.
 
 ## 8. Artifacts
