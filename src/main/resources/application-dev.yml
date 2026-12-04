@@ -19,6 +19,14 @@ server:
     session:
       cookie:
         secure: false
+  # application.yml은 앞단 프록시가 없다는 전제로 이 설정을 두지 않는다. dev는 같은 호스트의 Caddy가
+  # TLS를 종단하므로(D-7) 켜되, X-Forwarded-For를 신뢰할 연결을 Caddy 고정 주소 하나로 좁힌다.
+  # 이 속성은 CIDR이 아니라 정규식이고 미설정이면 사설 대역 전체를 신뢰하므로 반드시 명시한다.
+  # 주소는 user_data.sh.tftpl의 EDGE_CADDY와 같아야 한다. 직접 연결(8080)은 출발지가 달라 헤더가 무시된다.
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: '^10\.255\.250\.2$'
 
 # 프론트 개발자가 API를 직접 탐색할 수 있게 켠다. local 프로필과 동일한
 # 판단이다. 운영 기본값(false)은 바뀌지 않는다.

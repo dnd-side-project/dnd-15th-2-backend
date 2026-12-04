@@ -9,3 +9,8 @@ media_bucket_kms_key_arn = "<infra/environments/dev/storage의 post_image_kms_ke
 #   TF_VAR_db_password="<값>" TF_VAR_auth_token_secret="<값>" terraform apply
 # db_password        = "(여기에 값을 넣지 않는다)"
 # auth_token_secret  = "(여기에 값을 넣지 않는다)"
+
+# D-7 HTTPS 호스트명(tls_domain)도 이 파일에 적지 않는다. 실제 도메인은 저장소에 남기지 않고
+# 보호된 `infrastructure-apply` Environment secret `TF_VAR_TLS_DOMAIN`으로만 제공한다.
+# 형식은 소문자 LDH 호스트명(예: <dev-api-domain>)이며 와일드카드와 IP 주소는 거부된다.
+# tls_domain = "(여기에 값을 넣지 않는다)"
