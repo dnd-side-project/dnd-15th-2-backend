@@ -15,7 +15,7 @@ Push secret 주입은 승인된 `docs/reports/infrastructure/gh-364-D-5.md`(D-5,
 | Elastic IP | 프론트엔드가 접근하는 고정 공인 IP |
 | 데이터 EBS 볼륨(gp3, 10 GiB) | PostGIS 데이터 전용. 인스턴스와 분리, `prevent_destroy` |
 | ECR 리포지토리 | 백엔드 이미지. 최근 `ecr_max_image_count`개만 보존 |
-| SSM SecureString 파라미터 9개 | 기존 DB·access token 2개, D-5 push 설정 5개, D-6 좌표 current 설정 2개. `value_wo`로 값을 전달한다 |
+| SSM SecureString 파라미터 14개 | 기존 DB·access token 2개, D-5 push 설정 5개, D-6 좌표 current 설정 2개, D-9 운영자 OTP key 2개·시드 비밀 3개. `value_wo`로 값을 전달한다 |
 | EventBridge Scheduler | 매일 새벽 3시 EC2 자동 정지(H-1). 자동 시작은 없다 |
 | SSM 문서 + State Manager association | D-8 서버 백신. ClamAV 1.4를 설치·구성하고 매일 06:00 KST(State Manager cron을 UTC로 해석한다는 가정, apply 후 첫 정기 실행 시각으로 확인)에 다시 적용·판정한다. 모듈의 `enable_antivirus`(기본 true) |
 
@@ -109,14 +109,14 @@ key ID·AES·HMAC을 배포마다 재생성하지 않는다. 암호화·fingerpr
    명령으로 `.env`와 `compose.push.yaml`을 staging·검증·게시한다. 인스턴스를 교체하거나
    user_data 전체를 재실행하지 않는다.
 4. 새 다섯 설정의 존재·형식·JSON 파싱, app health, 기존 DB·access token과 데이터 볼륨 보존,
-   SSM Agent Run Command 배포 경로, 허용 9개 밖 read/decrypt 거부 및 기존 S3 key 접근을
+   SSM Agent Run Command 배포 경로, 허용 목록(현재 14개) 밖 read/decrypt 거부 및 기존 S3 key 접근을
    승인된 환경에서 검증한다. 값·실제 식별자·전체 Compose config를 로그에 출력하지 않는다.
 5. #364의 apply와 기존 인스턴스 다섯 설정 주입 검증이 끝난 뒤에만 #365를 main에 병합한다.
    provider와 worker 활성화는 #366의 별도 범위다.
 
 `AmazonSSMManagedInstanceCore`는 유지한다. 그 정책의 광역 파라미터 read를 좁은 Allow만으로
-제한할 수 없어 runtime role에 허용 9개 밖 `GetParameter`·`GetParameters`의 명시적 Deny를
-둔다. 복호화 Deny는 SSM 기본 key와 그 9개 encryption context에만 적용하며 S3 key는
+제한할 수 없어 runtime role에 허용 14개 밖 `GetParameter`·`GetParameters`의 명시적 Deny를
+둔다. 복호화 Deny는 SSM 기본 key와 그 14개 encryption context에만 적용하며 S3 key는
 건드리지 않는다. 실제 IAM·Run Command 동작은 정적 validate만으로 증명되지 않는다.
 
 부팅 정의는 EC2 user data의 16 KiB 제한 때문에 `base64gzip`으로 압축해

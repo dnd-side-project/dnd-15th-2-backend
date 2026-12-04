@@ -54,7 +54,7 @@ variable "ecr_repository_arn" {
 }
 
 variable "ssm_parameter_arns" {
-  description = "인스턴스 Role이 값을 읽을 SSM 파라미터의 정확한 ARN 9개 목록(DB 비밀번호, 인증 토큰 시크릿, push 설정 5개, 좌표 설정 2개)."
+  description = "인스턴스 Role이 값을 읽을 SSM 파라미터의 정확한 ARN 14개 목록(DB 비밀번호, 인증 토큰 시크릿, push 설정 5개, 좌표 설정 2개, 운영자 OTP key 2개, 운영자 시드 비밀 3개)."
   type        = list(string)
 }
 
