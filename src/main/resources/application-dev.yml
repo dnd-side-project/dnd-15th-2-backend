@@ -36,7 +36,8 @@ qello:
   worker:
     scheduling:
       # 실기기 확인 지연을 줄이기 위한 dev 전용 fixture다. 운영 권장값이 아니다.
-      # moderation과 sweep은 별도 활성화 범위이므로 제외한다.
+      # moderation과 sweep은 별도 활성화 범위이므로 제외한다. 좌표 파기 sweep은 dev도 테스트 기기 좌표를
+      # 받으므로 기본 설정(application.yml)대로 켠다.
       enabled: true
       pool-size: 5
       direction-matching:

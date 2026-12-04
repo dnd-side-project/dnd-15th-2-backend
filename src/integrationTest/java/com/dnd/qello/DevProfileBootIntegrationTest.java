@@ -7,6 +7,7 @@
  * Source scenario: TEST-PLAN-GH-366-DEV-WORKER-FCM-INT-001 through INT-003
  * Extended at: 2026-11-23T16:43:12+09:00
  * Source scenario: TEST-PLAN-GH-379-LOCATION-GATE-INT-004
+ * Source scenario: TEST-PLAN-GH-395-COORDINATE-PURGE-INT-011 (coordinate purge adapter, added 2026-12-03T18:14:02Z)
  */
 package com.dnd.qello;
 
@@ -73,6 +74,7 @@ import com.dnd.qello.scheduling.adapter.AccountWithdrawalSweepScheduledAdapter;
 import com.dnd.qello.scheduling.adapter.AnswerModerationDeadlineScheduledAdapter;
 import com.dnd.qello.scheduling.adapter.AnswerModerationExecutionScheduledAdapter;
 import com.dnd.qello.scheduling.adapter.AnswerModerationVerdictScheduledAdapter;
+import com.dnd.qello.scheduling.adapter.CoordinatePurgeSweepScheduledAdapter;
 import com.dnd.qello.scheduling.adapter.DirectionMatchingScheduledAdapter;
 import com.dnd.qello.scheduling.adapter.NotificationFanOutScheduledAdapter;
 import com.dnd.qello.scheduling.adapter.PushDeliveryDispatchScheduledAdapter;
@@ -139,7 +141,7 @@ class DevProfileBootIntegrationTest extends PostgisContainerIntegrationTestSuppo
 	private JdbcTemplate jdbc;
 
 	@Test
-	@DisplayName("INT-001: dev 설정은 다섯 worker와 실제 FCM 및 AES를 등록하고 제외 worker를 켜지 않는다")
+	@DisplayName("INT-001: dev 설정은 좌표 파기를 포함한 여섯 worker와 실제 FCM 및 AES를 등록하고 제외 worker를 켜지 않는다")
 	void devProfileContextLoads() {
 		assertThat(context.getBeansOfType(PushTokenProtector.class).values()).containsExactly(protector);
 		assertThat(protector).isInstanceOf(AesGcmPushTokenProtector.class);
@@ -167,7 +169,7 @@ class DevProfileBootIntegrationTest extends PostgisContainerIntegrationTestSuppo
 				NotificationFanOutWorker.class, ReportResolutionFanOutWorker.class, PushDeliveryDispatchWorker.class,
 				DirectionMatchingScheduledAdapter.class, RecipientNotificationFanOutScheduledAdapter.class,
 				NotificationFanOutScheduledAdapter.class, ReportResolutionFanOutScheduledAdapter.class,
-				PushDeliveryDispatchScheduledAdapter.class)) {
+				PushDeliveryDispatchScheduledAdapter.class, CoordinatePurgeSweepScheduledAdapter.class)) {
 			assertThat(context.getBeansOfType(type)).as(type.getSimpleName()).hasSize(1);
 		}
 		for (Class<?> type : List.of(RecipientExpirationSweepScheduledAdapter.class,
@@ -179,15 +181,19 @@ class DevProfileBootIntegrationTest extends PostgisContainerIntegrationTestSuppo
 	}
 
 	private void assertScheduledTasks() {
-		assertThat(BOUNDARIES.tasks).hasSize(5);
+		Object purgeAdapter = context.getBean(CoordinatePurgeSweepScheduledAdapter.class);
+		assertThat(BOUNDARIES.tasks).hasSize(6);
 		assertThat(BOUNDARIES.tasks).extracting(task -> task.runnable().getTarget())
 				.containsExactlyInAnyOrder(context.getBean(DirectionMatchingScheduledAdapter.class),
 						context.getBean(RecipientNotificationFanOutScheduledAdapter.class),
 						context.getBean(NotificationFanOutScheduledAdapter.class),
 						context.getBean(ReportResolutionFanOutScheduledAdapter.class),
-						context.getBean(PushDeliveryDispatchScheduledAdapter.class));
+						context.getBean(PushDeliveryDispatchScheduledAdapter.class), purgeAdapter);
 		assertThat(BOUNDARIES.tasks).allSatisfy(task -> {
-			assertThat(task.delay()).isEqualTo(Duration.ofSeconds(5));
+			Duration expected = task.runnable().getTarget() == purgeAdapter
+					? Duration.ofMinutes(1)
+					: Duration.ofSeconds(5);
+			assertThat(task.delay()).isEqualTo(expected);
 			assertThat(task.runnable().getMethod().getName()).isEqualTo("runOnce");
 		});
 	}

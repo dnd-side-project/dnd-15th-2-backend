@@ -54,7 +54,9 @@ public class WorkerMetrics {
 																"answer_moderation_execution"), ANSWER_MODERATION_DEADLINE(
 																		"answer_moderation_deadline"), ANSWER_MODERATION_VERDICT(
 																				"answer_moderation_verdict"), ACCOUNT_WITHDRAWAL_SWEEP(
-																						"account_withdrawal_sweep");
+																						"account_withdrawal_sweep"), COORDINATE_PURGE_PRESENCE(
+																								"coordinate_purge_presence"), COORDINATE_PURGE_ORIGIN(
+																										"coordinate_purge_origin");
 
 		private final String tag;
 
@@ -64,6 +66,6 @@ public class WorkerMetrics {
 	}
 
 	public enum Outcome {
-		PROCESSED, RETRYABLE, RETRY_SCHEDULED, DEAD, STALE_LEASE, STALE_CLAIM, FAILURE_RECORDING_FAILED, RELEASED, INELIGIBLE, FAILED, SENT, CANCELLED, BATCH_FAILED
+		PROCESSED, RETRYABLE, RETRY_SCHEDULED, DEAD, STALE_LEASE, STALE_CLAIM, FAILURE_RECORDING_FAILED, RELEASED, INELIGIBLE, FAILED, SENT, CANCELLED, BATCH_FAILED, PURGED, CAPPED
 	}
 }
