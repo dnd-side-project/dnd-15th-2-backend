@@ -23,6 +23,9 @@
 - INT002(`prepublicationAndRenameFailures`)에서 성공 기준 배포를 한 번 실행하고, 그 결과 파일을
   각 실패 케이스의 새 sandbox로 권한째 복제한다.
 - 클래스 헤더에 이 계획의 source scenario를 추가한다. 기존 `Created at`과 #364·#390 source scenario는 유지한다.
+- 추가 승인(@tkv00, 2026-12-04): 파일을 staged 하면 메서드 길이 검사(QELLO-JAVA-SIZE-001, 50줄)를 받는다.
+  INT002(기존 약 52줄)·INT009(기존 70줄)의 Python 시나리오 앞부분을 `failureCases()`·`rejectedPushInputs()`
+  private 문자열 메서드로 옮긴다. 실행되는 시나리오 문자열은 분리 전과 바이트 단위로 같아야 한다.
 - 저장소 밖 scratch 사본에서 부하 반복 실행과 변이 확인을 수행하고 결과를 보고서에 기록한다.
 
 ### Excluded
