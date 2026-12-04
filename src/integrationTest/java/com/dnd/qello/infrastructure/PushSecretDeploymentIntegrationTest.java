@@ -42,6 +42,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * Source scenario: TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY-INT-005
  * Source scenario: TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY-INT-006
  * Source scenario: TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY-INT-007
+ * Source scenario: TEST-PLAN-GH-399-PUSH-DEPLOY-TEST-FLAKE-INT-001
+ * Source scenario: TEST-PLAN-GH-399-PUSH-DEPLOY-TEST-FLAKE-INT-002
  * </pre>
  */
 class PushSecretDeploymentIntegrationTest {
@@ -143,8 +145,10 @@ class PushSecretDeploymentIntegrationTest {
 			exec(compile(ast.Module(body=[call], type_ignores=[]), "<actual-host-entrypoint>", "exec"), scope)
 			'''
 
+			# 가상 시계는 workflow 코드에만 준다. subprocess의 timeout 대기 폴링은 실제 time.sleep을 써야
+			# 자식 프로세스 회수가 늦어도 가상 시각이 밀리지 않는다(#399).
 			workflow_runner = '''
-			import json, os, subprocess, sys, time
+			import json, os, subprocess, sys, time, types
 			from pathlib import Path
 			root = Path(os.environ["QELLO_SANDBOX"])
 			control = json.loads((root / "fixture.json").read_text())
@@ -158,8 +162,11 @@ class PushSecretDeploymentIntegrationTest {
 			    assert seconds > 0
 			    trace(["sleep", seconds])
 			    now += seconds
-			time.monotonic = lambda: now
-			time.sleep = sleep
+			clock = types.ModuleType("time")
+			clock.__dict__.update(vars(time))
+			clock.monotonic = lambda: now
+			clock.sleep = sleep
+			sys.modules["time"] = clock
 			actual_run = subprocess.run
 			def run(args, **kwargs):
 			    global queries
@@ -515,9 +522,19 @@ class PushSecretDeploymentIntegrationTest {
 	@DisplayName("INT002: 조회·파싱·Compose·각 rename 실패와 동시 잠금이 기존 일치 세트를 보존한다")
 	void prepublicationAndRenameFailures() throws Exception {
 		run(prepublicationFailureCases() + """
+				# 모든 케이스의 시작 상태는 같은 성공 배포 결과다. 배포를 한 번만 실행하고 결과 파일을
+				# 권한째 새 sandbox로 복제해 케이스 수만큼 늘던 실행 시간을 줄인다(#399).
+				baseline = Sandbox("failure-baseline")
+				success(baseline.deploy())
+				def established(name):
+				    host = Sandbox(name)
+				    for relative in (".env", "compose.push.yaml"):
+				        shutil.copy2(baseline.root / relative, host.root / relative)
+				    shutil.copytree(baseline.root / ".runtime", host.root / ".runtime")
+				    assert host.pair() == baseline.pair() and host.backup() == baseline.backup()
+				    return host
 				for index, (controls, stage) in enumerate(cases):
-				    host = Sandbox("failure-" + str(index))
-				    success(host.deploy())
+				    host = established("failure-" + str(index))
 				    before, backup = host.pair(), host.backup()
 				    starts = len([event for event in host.events() if "up" in event])
 				    host.secrets("changed")
