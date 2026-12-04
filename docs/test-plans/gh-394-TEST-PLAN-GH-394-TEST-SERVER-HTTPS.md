@@ -216,3 +216,6 @@ git diff --check
 - 기존 INT002 분할 결정(@tkv00, 2026-12-04): TLS 단계로 배포가 느려져 전체 통합 실행 중 INT002가 child 180초 한도를
   넘었다(assertion 실패 아님). 한도와 단정은 그대로 두고 케이스 39개와 동시 잠금 시나리오를 두 메서드로 나눈다
   (`prepublicationAndRenameFailures` 15개+잠금, `coordinateKeyParameterLookupFailures` 24개).
+- 메서드 길이 분할 결정(@tkv00, 2026-12-04): 커밋 훅의 checkstyle `QELLO-JAVA-SIZE-001`(메서드 50줄)이
+  새 `PushSecretEncodingTest.tlsDomainParameterSeparation`(83줄)과 main에 이미 70줄로 있던 기존 INT009
+  `validationAndComposeRoundTrip`을 막았다. suppression 없이 단정은 그대로 두고 두 메서드를 각각 나눈다.
