@@ -1033,6 +1033,31 @@ data "aws_iam_policy_document" "infra_plan_permissions" {
     resources = ["arn:aws:scheduler:*:*:schedule/default/${var.project_prefix}-*"]
   }
 
+  # 백신 SSM 문서·association(D-8, #393)을 plan이 refresh하는 읽기 권한. 쓰기 action은 주지 않는다.
+  statement {
+    sid    = "ReadTestServerAntivirusDocument"
+    effect = "Allow"
+    actions = [
+      "ssm:DescribeDocument",
+      "ssm:GetDocument",
+      "ssm:DescribeDocumentPermission",
+      "ssm:ListTagsForResource",
+    ]
+    resources = [local.test_server_antivirus_document_arn]
+  }
+
+  # aws_ssm_association은 tags를 지원해 refresh가 태그를 읽을 수 있다. 읽기 action이라 태그 조건 우회 경로가
+  # 되지 않는다. 필요 여부는 첫 plan에서 확인하고 불필요하면 ListTagsForResource를 제거한다(D-8 §5.3).
+  statement {
+    sid    = "ReadTestServerAntivirusAssociation"
+    effect = "Allow"
+    actions = [
+      "ssm:DescribeAssociation",
+      "ssm:ListTagsForResource",
+    ]
+    resources = [local.test_server_antivirus_association_arn]
+  }
+
   statement {
     sid       = "AllowCallerIdentity"
     effect    = "Allow"
@@ -1280,6 +1305,124 @@ resource "aws_iam_role_policy_attachment" "infra_apply_test_server_tags" {
 resource "aws_iam_role_policy_attachment" "infra_apply_test_server_compute" {
   role       = aws_iam_role.infra_apply.name
   policy_arn = aws_iam_policy.test_server_compute.arn
+}
+
+# --- test-server 백신 SSM 문서·association 권한(D-8, #393) ----------------------
+# 위 세 policy와 같은 이유로 인라인이 아니라 customer-managed policy로 둔다(#243).
+# State Manager는 association targets로 고른 인스턴스를 IAM 요청 리소스로 평가하지 않아
+# 대상 인스턴스에는 조건을 걸 수 없다(D-8 §5.2 SEC-R-01). 실질 통제는 문서 이름 접두사와
+# Command 유형 조건, targets를 모듈이 인스턴스 ID 하나로 고정하는 것, PR 승인과 보호
+# workflow다. 남는 위험은 SEC-X-01로 소유자 tkv00, 만료 2027-05-15에 기록되어 있다.
+locals {
+  test_server_antivirus_document_arn    = "arn:aws:ssm:*:*:document/${var.project_prefix}-*"
+  test_server_antivirus_association_arn = "arn:aws:ssm:*:*:association/*"
+  # test-server 스택의 var.tags 키와 같아야 한다. 그 스택이 태그 키를 늘리면 여기도 함께 늘린다.
+  test_server_antivirus_tag_keys = ["Project", "ManagedBy", "Environment"]
+}
+
+data "aws_iam_policy_document" "test_server_antivirus" {
+  # 문서 유형을 Command로 제한해 Automation 같은 다른 유형 문서를 만들지 못하게 한다.
+  statement {
+    sid       = "CreateUpdateAntivirusDocument"
+    effect    = "Allow"
+    actions   = ["ssm:CreateDocument", "ssm:UpdateDocument"]
+    resources = [local.test_server_antivirus_document_arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ssm:DocumentType"
+      values   = ["Command"]
+    }
+  }
+
+  statement {
+    sid    = "ManageAntivirusDocument"
+    effect = "Allow"
+    actions = [
+      "ssm:DeleteDocument",
+      "ssm:DescribeDocument",
+      "ssm:GetDocument",
+      "ssm:UpdateDocumentDefaultVersion",
+      "ssm:DescribeDocumentPermission",
+    ]
+    resources = [local.test_server_antivirus_document_arn]
+  }
+
+  # 문서 태그는 test-server 스택의 공통 태그 키만 허용한다. ListDocumentVersions는 주지 않는다(SEC-R-03).
+  statement {
+    sid       = "TagAntivirusDocument"
+    effect    = "Allow"
+    actions   = ["ssm:AddTagsToResource", "ssm:RemoveTagsFromResource"]
+    resources = [local.test_server_antivirus_document_arn]
+
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "aws:TagKeys"
+      values   = local.test_server_antivirus_tag_keys
+    }
+  }
+
+  statement {
+    sid       = "ListAntivirusDocumentTags"
+    effect    = "Allow"
+    actions   = ["ssm:ListTagsForResource"]
+    resources = [local.test_server_antivirus_document_arn]
+  }
+
+  # instance 리소스는 요청 형식을 맞추기 위한 것이며 인스턴스 태그 조건은 효과가 없어 걸지 않는다.
+  statement {
+    sid     = "CreateAntivirusAssociation"
+    effect  = "Allow"
+    actions = ["ssm:CreateAssociation"]
+    resources = [
+      local.test_server_antivirus_document_arn,
+      local.test_server_antivirus_association_arn,
+      local.test_server_instance_arn,
+    ]
+  }
+
+  # SECURITY-EXCEPTION
+  # 이유: association에는 태그를 붙이지 않는다. 생성 시 태깅은 ssm:AddTagsToResource를 추가로 평가하는데
+  #       생성 직후 association은 태그가 없어 aws:ResourceTag로 좁힐 수 없고, 허용하면 다른 association에
+  #       Project 태그를 붙여 조건을 우회할 수 있다. 그래서 태그 조건 없이 association/*에 허용한다.
+  # 범위: 이 계정과 Region의 모든 association에 대한 Update·Delete·Describe
+  # 보완 통제: UpdateAssociation의 문서는 접두사 문서로 제한, 작성자가 아닌 PR 승인, 보호 workflow, Environment 승인
+  # 소유자: tkv00
+  # 만료일: 2027-05-15
+  # 추적: #393 D-8 SEC-X-01, §5.2 대안 B
+  statement {
+    sid    = "ManageAntivirusAssociation"
+    effect = "Allow"
+    actions = [
+      "ssm:UpdateAssociation",
+      "ssm:DeleteAssociation",
+      "ssm:DescribeAssociation",
+    ]
+    resources = [
+      local.test_server_antivirus_association_arn,
+      local.test_server_antivirus_document_arn,
+    ]
+  }
+
+  # aws_ssm_association은 tags를 지원해 provider가 refresh에서 태그를 읽을 수 있다. 읽기 action이라
+  # 태그 쓰기 권한 없이도 조건 우회 경로가 되지 않는다. 불필요하면 첫 apply 뒤 제거한다.
+  statement {
+    sid       = "ListAntivirusAssociationTags"
+    effect    = "Allow"
+    actions   = ["ssm:ListTagsForResource"]
+    resources = [local.test_server_antivirus_association_arn]
+  }
+}
+
+resource "aws_iam_policy" "test_server_antivirus" {
+  name   = "${var.project_prefix}-test-server-antivirus"
+  policy = data.aws_iam_policy_document.test_server_antivirus.json
+  tags   = var.tags
+}
+
+resource "aws_iam_role_policy_attachment" "infra_apply_test_server_antivirus" {
+  role       = aws_iam_role.infra_apply.name
+  policy_arn = aws_iam_policy.test_server_antivirus.arn
 }
 
 # --- test-server-deploy role -------------------------------------------------

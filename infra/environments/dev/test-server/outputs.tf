@@ -58,6 +58,16 @@ output "coordinate_current_key_parameter_name" {
   value       = aws_ssm_parameter.coordinate_current_key.name
 }
 
+output "antivirus_document_name" {
+  description = "백신 구성 SSM 문서 이름. Systems Manager State Manager에서 이 이름의 association을 찾아 증빙을 캡처한다(D-8). 비활성이면 null이다."
+  value       = module.app_server.antivirus_document_name
+}
+
+output "antivirus_association_id" {
+  description = "백신 구성 State Manager association ID. 비활성이면 null이다."
+  value       = module.app_server.antivirus_association_id
+}
+
 output "ssm_parameter_path_prefix" {
   description = "배포 구성에 사용하는 SSM 파라미터 경로 접두사. 비밀값은 포함하지 않는다."
   value       = local.ssm_parameter_path_prefix

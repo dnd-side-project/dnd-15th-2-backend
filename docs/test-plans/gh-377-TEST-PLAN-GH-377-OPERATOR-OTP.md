@@ -18,7 +18,7 @@ OTP 대기 세션이 운영자 API에 닿거나, OTP 실패가 잠금에 묶이�
 
 - `auth/security/otp`: RFC 6238 TOTP 계산·검증(±1 step), Base32 secret 값 객체, 전용 AES-256-GCM key ring과 envelope.
 - `auth/config/OperatorOtpProperties`(`qello.auth.operator-otp.*`)와 local·test·dev 설정.
-- V38: `operator_credential.otp_secret_ciphertext`, `otp_last_used_step`, `operator_access_log` 이벤트 CHECK 교체.
+- V39(착수 시 V38, #395 병합 후 변경): `operator_credential.otp_secret_ciphertext`, `otp_last_used_step`, `operator_access_log` 이벤트 CHECK 교체.
 - `OperatorCredential`의 OTP 등록·성공 기록과, 비밀번호 성공이 실패 횟수를 지우지 않도록 바꾼 로그인.
 - `POST /admin/otp`, `ROLE_OPERATOR_OTP_PENDING` 권한, OTP 성공 시 세션 ID 재발급과 권한 교체.
 - 시드 설정 `qello.auth.operator-seed.totp-secret`으로 최초 등록(`OperatorOtpEnrollmentService`).
@@ -102,7 +102,7 @@ OTP 대기 세션이 운영자 API에 닿거나, OTP 실패가 잠금에 묶이�
 
 | Scenario ID | Components | Setup | Action | Expected result | Cleanup |
 | --- | --- | --- | --- | --- | --- |
-| TEST-PLAN-GH-377-OPERATOR-OTP-INT-001 | M | 빈 DB에 전체 migration | V38 카탈로그 조회, CHECK 위반 insert | 최신 버전 38. 두 컬럼 nullable, `otp_last_used_step < 0` 거절. 이벤트 CHECK가 `OTP_SUCCEEDED`·`OTP_FAILED`를 받고 미정의 값은 거절. 운영자 없는 `OTP_FAILED` 거절. V37까지 있던 자격증명 행의 secret은 NULL. CHECK·인덱스 총계 고정값을 갱신한다 | 기존 lifecycle |
+| TEST-PLAN-GH-377-OPERATOR-OTP-INT-001 | M | 빈 DB에 전체 migration | V39 카탈로그 조회, CHECK 위반 insert | 최신 버전 39. 두 컬럼 nullable, `otp_last_used_step < 0` 거절. 이벤트 CHECK가 `OTP_SUCCEEDED`·`OTP_FAILED`를 받고 미정의 값은 거절. 운영자 없는 `OTP_FAILED` 거절. V37까지 있던 자격증명 행의 secret은 NULL. CHECK·인덱스 총계 고정값을 갱신한다 | 기존 lifecycle |
 | TEST-PLAN-GH-377-OPERATOR-OTP-INT-002 | P | 시드 + OTP 등록 + 변경 완료 운영자 | 로그인 → `GET /api/v1/operator/report-cases` → `POST /admin/password` → `POST /admin/logout` | 로그인 200, `data.otpRequired` true. 운영자 API 403 `AUT-APP-012`. 비밀번호 변경 403 `AUT-APP-012`. 로그아웃 200, 이후 같은 쿠키 401 | TRUNCATE |
 | TEST-PLAN-GH-377-OPERATOR-OTP-INT-003 | C | 같은 운영자 | 로그인 → 고정 시각의 올바른 코드로 `POST /admin/otp` → 이전·새 쿠키로 운영자 API | 200, `data.passwordChangeRequired` false. `SESSION` 값이 바뀐다. 이전 쿠키 401, 새 쿠키 200. DB `otp_last_used_step` = 고정 시각 step, 실패 0, `last_login_at` = 고정 시각 | TRUNCATE |
 | TEST-PLAN-GH-377-OPERATOR-OTP-INT-004 | C | 같은 운영자 | 틀린 코드 5회 → 올바른 코드 → 비밀번호 로그인 / 별도 운영자: 틀린 비밀번호 2회 → 로그인 → 틀린 코드 3회 | 1~5회 400 `AUT-APP-011`, 5회째 `locked_until` 설정. 올바른 코드 423 `AUT-APP-002`. 로그인 423 / 합산 5회로 잠김. 중간의 비밀번호 성공 뒤에도 실패 2회가 남아 있다 | TRUNCATE |
@@ -170,7 +170,7 @@ Java 경로 접두사는 `src/main/java/com/dnd/qello/`, 테스트는 `src/test/
 A 소유 파일:
 
 - 신규 production: `auth/security/otp/TotpSecret.java`, `auth/security/otp/TotpCodeVerifier.java`, `auth/security/otp/OtpSecretKeyRing.java`, `auth/security/otp/OtpSecretProtector.java`, `auth/security/otp/AesGcmOtpSecretProtector.java`, `auth/security/otp/OtpSecretProtectionException.java`, `auth/config/OperatorOtpProperties.java`
-- 신규 production: `src/main/resources/db/migration/V38__add_operator_otp.sql`
+- 신규 production: `src/main/resources/db/migration/V39__add_operator_otp.sql`
 - 신규 production: `auth/repository/OperatorOtpCredentialRepository.java`(조건부 갱신 두 개. 기존 `OperatorCredentialRepository`에 더하면 범위 밖 테스트 fake가 깨져 나눴다)
 - 수정 production: `auth/domain/OperatorCredential.java`, `auth/repository/jpa/OperatorCredentialJpaEntity.java`, `auth/repository/jpa/OperatorCredentialJpaMapper.java`, `auth/repository/jpa/JpaOperatorCredentialRepository.java`, `auth/repository/jpa/SpringDataOperatorCredentialRepository.java`
 - 설정: `src/main/resources/application.yml`, `application-local.yml`, `application-dev.yml`(`qello.auth.operator-otp`, `qello.auth.operator-seed.totp-secret` 자리), `src/integrationTest/resources/application-test.yml`, `application-default.yml`

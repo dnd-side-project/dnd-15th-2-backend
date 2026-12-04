@@ -1,6 +1,6 @@
 package com.dnd.qello.auth.domain;
 
-// 운영자 접근 기록의 이벤트 유형(#375). 값은 ck_operator_access_log_event_type(V34, V38에서 교체)과 같아야 한다.
+// 운영자 접근 기록의 이벤트 유형(#375). 값은 ck_operator_access_log_event_type(V34, V39에서 교체)과 같아야 한다.
 //
 // LOGIN_SUCCEEDED는 1차(비밀번호) 인증 성공이다. 운영자 API를 쓸 수 있는 세션은 OTP_SUCCEEDED 뒤에 생긴다(#377).
 public enum OperatorAccessEvent {

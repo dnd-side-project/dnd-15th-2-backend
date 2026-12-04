@@ -20,6 +20,7 @@
   - #375(PR #378) 접근 기록 `operator_access_log`의 이벤트는 V34 CHECK로 네 가지만 허용한다.
   - #376(PR #392) `ROLE_OPERATOR_PASSWORD_CHANGE`는 `POST /admin/password`, `POST /admin/logout`만 통과한다.
   - 최신 migration은 `V37__encrypt_exact_coordinates.sql`이다. C6(좌표 파기) 병행 세션도 migration을 더할 수 있어 PR 전에 번호를 다시 확인한다.
+  - 2026-12-04 #395(PR #398)가 `V38__add_coordinate_purge_indexes.sql`로 먼저 병합돼, main 병합 시 OTP migration을 `V39__add_operator_otp.sql`로 올렸다(SQL 내용은 그대로).
   - 좌표(`direction/security`)와 push 토큰(`notification/push/security`)에 AES-GCM key ring 구현이 있다.
   - 로컬 `feat/gh-377-operator-otp`는 고유 커밋 없이 예전 main을 가리키고 있어 `origin/main`으로 fast-forward했다.
 - 결정(2026-12-04, 사용자 질의 응답):
@@ -33,7 +34,7 @@
 
 - ADR-0010 작성과 승인 기록.
 - TOTP 계산·검증, Base32 secret, 전용 AES-256-GCM key ring과 설정.
-- V38 migration(OTP 컬럼 2개, 접근 기록 이벤트 CHECK 교체).
+- V39 migration(OTP 컬럼 2개, 접근 기록 이벤트 CHECK 교체).
 - `POST /admin/otp`, OTP 대기 세션 권한, 로그인 응답 변경, 시드 등록.
 - 오류 코드(`AuthErrorCode`, `docs/error-codes.md`), `docs/api/openapi.json` 재생성, ERD·DBML·schema manifest, `AUTH_DESIGN.md`.
 - 승인된 테스트 계획에 따른 단위·통합 테스트와 보고서.

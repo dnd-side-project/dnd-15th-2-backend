@@ -297,9 +297,9 @@ V35가 위 인벤토리의 테이블에 더한 컬럼이다. 위 집계 수치�
 | --- | --- | --- | --- |
 | V35 (#376) | `operator_credential` | `password_change_required` | `BOOLEAN NOT NULL DEFAULT TRUE`. 기존 행은 TRUE로 채운다 |
 
-## V38 운영자 TOTP 2차 인증 (Issue #377)
+## V39 운영자 TOTP 2차 인증 (Issue #377)
 
-- migration: `V38__add_operator_otp.sql`, ADR-0010. 아래는 정적 변경 목록이며 위 스냅샷 집계에는 포함하지 않는다.
+- migration: `V39__add_operator_otp.sql`, ADR-0010. 아래는 정적 변경 목록이며 위 스냅샷 집계에는 포함하지 않는다.
 - `operator_credential`에 nullable `otp_secret_ciphertext BYTEA`(AES-256-GCM envelope)와 `otp_last_used_step BIGINT`를
   마지막 ordinal에 더한다. 기존 행은 둘 다 NULL이며 시드로 등록하기 전까지 로그인할 수 없다.
 - CHECK `ck_operator_credential_otp_last_used_step`(`otp_last_used_step IS NULL OR otp_last_used_step >= 0`)를 더한다.
@@ -326,6 +326,17 @@ V35가 위 인벤토리의 테이블에 더한 컬럼이다. 위 집계 수치�
 - 빈 DB·V36 업그레이드·실패 rollback·합성 백업 복원 검증과 현재 문서 해시는
   `docs/reports/tests/gh-388-TEST-PLAN-GH-388-COORDINATE-ENCRYPTION.md`에 기록한다.
 - #376이 V35, #381(PR #384)이 V36을 먼저 사용해 이 migration은 V37로 이동했다(2026-11-29).
+
+## V38 좌표 파기 인덱스 (Issue #395)
+
+- migration: `V38__add_coordinate_purge_indexes.sql`. 테이블·컬럼·제약은 바꾸지 않고 인덱스 2개만 더한다.
+- `active_user_presence_purge_idx`: `active_user_presence (expires_at)` 전체 인덱스. 기존
+  `active_user_presence_expiry_idx`는 `receive_allowed = TRUE` 부분 인덱스라 수신을 끈 만료 행을 찾지 못한다.
+- `post_audience_origin_purge_idx`: `post_audience (post_id) WHERE origin_position_ciphertext IS NOT NULL`.
+  원점이 남은 행만 담아 파기 후에는 인덱스가 다시 작아진다.
+- 이미 적용된 V1~V37 파일은 수정하지 않는다. 빈 DB 적용·재실행·V1~V37 checksum 불변 검증은
+  `docs/reports/tests/gh-395-TEST-PLAN-GH-395-COORDINATE-PURGE.md`에 기록한다.
+- 위 카탈로그 표는 이전 스냅샷 기준이며 V38 인덱스를 소급해 넣지 않는다.
 
 ## 2026-09-29 검증 근거와 한계
 

@@ -2,6 +2,7 @@
  * Created at: 2026-11-24T17:42:01Z
  * Source scenario: TEST-PLAN-GH-388-COORDINATE-ENCRYPTION-INT-001 through INT-004
  * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP (flyway target을 V37로 고정, 2026-12-04 @tkv00 승인)
+ * Source scenario: TEST-PLAN-GH-395-COORDINATE-PURGE-INT-009 (V37 target pinned after V38, added 2026-12-03T18:14:02Z)
  */
 package com.dnd.qello;
 
@@ -23,8 +24,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("test")
 class CoordinateMigrationIntegrationTest extends PostgisContainerIntegrationTestSupport {
 
-	// V37 자체를 검증한다. 뒤에 migration이 더해져도(#377 V38 등) 적용 수와 checksum 기대값이 바뀌지 않게
-	// target을 고정한다.
+	// V37 자체를 검증한다. 뒤에 migration이 더해져도(#395 V38, #377 V39 등) 적용 수와 checksum 기대값이
+	// 바뀌지 않게 target을 고정한다.
 	private static final String V37 = "37";
 
 	@Test

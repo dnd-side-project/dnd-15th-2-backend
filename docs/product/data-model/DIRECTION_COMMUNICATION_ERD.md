@@ -47,7 +47,7 @@ erDiagram
 
 V36(#381)의 `location_consent_history`는 사용자별 위치정보 이용 동의·철회 이력을 보관한다. V34(#375)의 `operator_access_log`, V35(#376)의 `operator_credential.password_change_required`와는 별도 migration이다.
 
-V38(#377, ADR-0010)은 운영자 TOTP 2차 인증을 위해 `operator_credential`에 nullable `otp_secret_ciphertext`(AES-256-GCM envelope, AAD에 운영자 `user_id`)와 `otp_last_used_step`(마지막 통과 time step, 0 이상 CHECK)을 더하고, `operator_access_log`의 이벤트 CHECK에 `OTP_SUCCEEDED`·`OTP_FAILED`를 더한다. secret이 NULL인 운영자는 로그인할 수 없다. 비밀번호·OTP 실패는 같은 `failed_attempt_count`로 합산한다.
+V39(#377, ADR-0010)는 운영자 TOTP 2차 인증을 위해 `operator_credential`에 nullable `otp_secret_ciphertext`(AES-256-GCM envelope, AAD에 운영자 `user_id`)와 `otp_last_used_step`(마지막 통과 time step, 0 이상 CHECK)을 더하고, `operator_access_log`의 이벤트 CHECK에 `OTP_SUCCEEDED`·`OTP_FAILED`를 더한다. secret이 NULL인 운영자는 로그인할 수 없다. 비밀번호·OTP 실패는 같은 `failed_attempt_count`로 합산한다.
 
 ## 방향 발송·수신·답변
 
@@ -147,7 +147,7 @@ erDiagram
 | 알림·푸시·Outbox | `push_device` (8), `notification_user_setting` (6), `notification_preference` (4), `outbox_event` (15), `notification` (11), `notification_seen_state` (2), `notification_event` (11), `notification_delivery` (9), `push_dispatch_group` (15), `push_dispatch_group_member` (3), `push_daily_budget` (5) | 11 / 89 |
 | 프레임워크 (DBML 밖) | `spring_session` (7), `spring_session_attributes` (3) | 2 / 10 |
 
-V28 스냅샷 이후 V34(#375)가 운영 감사 그룹에 `operator_access_log` (9)를 추가했고, V35(#376)가 `operator_credential`에 초기 비밀번호 판별 컬럼 `password_change_required`를 추가해 11컬럼이 됐다. V38(#377)이 OTP 컬럼 두 개를 더해 `operator_credential`은 13컬럼이다. 위 표와 총합은 V1~V28 스냅샷 기준이라 이 변경들을 포함하지 않는다.
+V28 스냅샷 이후 V34(#375)가 운영 감사 그룹에 `operator_access_log` (9)를 추가했고, V35(#376)가 `operator_credential`에 초기 비밀번호 판별 컬럼 `password_change_required`를 추가해 11컬럼이 됐다. V39(#377)가 OTP 컬럼 두 개를 더해 `operator_credential`은 13컬럼이다. 위 표와 총합은 V1~V28 스냅샷 기준이라 이 변경들을 포함하지 않는다.
 
 ## DBML 표현 경계와 검증
 
@@ -336,6 +336,7 @@ Issue #115는 방향글 제출과 수신자 매칭 사이의 경계를 transacti
 - 앱만 좌표를 복호화한다. DB는 계정·만료·수신 허용·차단 조건과 정렬 자료를 한 snapshot으로 읽고, 앱은 GeographicLib WGS84로 거리·방위·역방위를 계산한다. 공간 GiST는 제거하며 후보를 미리 LIMIT하지 않는다.
 - 정확 좌표는 API 응답, 로그, 분석 이벤트, Outbox payload에 넣지 않는다. 외부에는 `distance_band`와 `coarse_region_code`만 나간다(불변식 13).
 - `expires_at`이 지난 좌표는 후보 탐색에서 제외한다. 실제 보존·삭제 기간은 P07에서 확정한다.
+- V38(#395)과 좌표 파기 sweep은 만료(`expires_at`)가 지난 presence 행을 삭제하고, 질문글 `expires_at`이 지난 `post_audience.origin_position_ciphertext`를 NULL로 바꾼다. `active_user_presence_purge_idx(expires_at)`는 수신을 끈 행까지 담는 전체 인덱스이고, `post_audience_origin_purge_idx(post_id) WHERE origin_position_ciphertext IS NOT NULL`는 아직 원점이 남은 행만 담는다. 파기 기준과 최대 잔존 시간은 `docs/location-collection-gate.md` §6에 둔다.
 - 2안(coarse cell만 저장)과 3안(위치 참조 토큰)은 채택하지 않았다. `coarse_cell_id`와 `origin_cell_id`는 폐기하지 않고 선택적 보조 컬럼으로 남긴다.
 
 이 결정으로 매칭 파이프라인이 정확 좌표를 전제해도 되는 것이 확정됐다. 다만 실제 사용자 좌표를 수집하기 전에 데이터 흐름·접근 권한·로그 제외·암호화·삭제 작업에 대한 Security/Privacy 승인은 여전히 필요하다.

@@ -137,7 +137,7 @@ related: ["#377", "#375", "#376", "#388", "ADR-0006", "ADR-0009"]
 
 ### D9. 저장 스키마 (승인)
 
-새 migration(착수 시 `main` 기준 V38) 하나로 다음을 더한다.
+새 migration(착수 시 `main` 기준 V38, #395가 V38을 먼저 병합해 V39로 변경) 하나로 다음을 더한다.
 
 - `operator_credential.otp_secret_ciphertext BYTEA NULL` — 비어 있으면 미등록이다.
 - `operator_credential.otp_last_used_step BIGINT NULL`, `CHECK (otp_last_used_step IS NULL OR otp_last_used_step >= 0)`.
@@ -187,4 +187,4 @@ related: ["#377", "#375", "#376", "#388", "ADR-0006", "ADR-0009"]
 | D6 | 조건부 UPDATE로 step 재사용 거부, 재사용도 `AUT-APP-011` | 승인(2026-12-04, @tkv00) |
 | D7 | `POST /admin/otp`, 로그인 응답 변경, 오류 코드 4개 | 승인(2026-12-04, @tkv00) |
 | D8 | `OTP_SUCCEEDED`·`OTP_FAILED` 이벤트 추가 | 승인(2026-12-04, @tkv00) |
-| D9 | `operator_credential` 컬럼 2개 + CHECK 교체, V38 | 승인(2026-12-04, @tkv00) |
+| D9 | `operator_credential` 컬럼 2개 + CHECK 교체, V39(착수 시 V38) | 승인(2026-12-04, @tkv00) |

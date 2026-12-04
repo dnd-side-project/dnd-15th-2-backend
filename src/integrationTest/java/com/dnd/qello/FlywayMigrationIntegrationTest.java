@@ -32,7 +32,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * TEST-PLAN-GH-375-OPERATOR-ACCESS-LOG-INT-001 (V34 latest version and catalog, added 2026-11-22T22:02:56+09:00),
  * TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001 (V35 latest version, column and backfill, added 2026-11-24T23:50:07+09:00)
  * Source scenario: TEST-PLAN-GH-388-COORDINATE-ENCRYPTION-INT-001 (V37 catalog, added 2026-11-24T17:42:01.738Z)
- * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-001 (V38 latest version and catalog, added 2026-12-04T03:10:25+09:00)
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-001 (V39 latest version and catalog, added 2026-12-04T03:10:25+09:00)
+ * Source scenario: TEST-PLAN-GH-395-COORDINATE-PURGE-INT-009 (V38 latest version and purge indexes, added 2026-12-03T18:14:02Z)
  */
 @SpringBootTest
 @ActiveProfiles({"test", "flyway-migration"})
@@ -83,6 +84,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"uq_media_attachment_answer_order",
 			"region_code_parent_idx",
 			"active_user_presence_expiry_idx",
+			"active_user_presence_purge_idx",
 			"approved_question_active_idx",
 			"uq_direction_scheme_active",
 			"user_account_region_idx",
@@ -94,6 +96,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"direction_post_question_idx",
 			"direction_post_region_idx",
 			"post_audience_segment_idx",
+			"post_audience_origin_purge_idx",
 			"post_recipient_region_idx",
 			"answer_region_idx",
 			"report_target_user_idx",
@@ -176,7 +179,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"ct_media_status_preserves_content",
 			"ct_answer_reaction_reactor_can_view");
 
-	private static final int LATEST_MIGRATION_VERSION = 38;
+	private static final int LATEST_MIGRATION_VERSION = 39;
 
 	@Autowired
 	private Flyway flyway;
@@ -269,7 +272,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 		// client_address, http_method, request_path, http_status, result_code)를 추가해
 		// 142가 됐다.
 		// V37(#388)이 ck_post_audience_origin 1개를 제거해 141이 됐다.
-		// V38(#377)이 ck_operator_credential_otp_last_used_step 1개를 추가해 142가 됐다
+		// V39(#377)이 ck_operator_credential_otp_last_used_step 1개를 추가해 142가 됐다
 		// (ck_operator_access_log_event_type은 같은 이름으로 교체돼 순증가는 없다).
 		assertThat(countConstraints(constraints, "c")).isEqualTo(142);
 		// V20(#113)이 operator_action_audit의 조회 인덱스 2개를 추가해 62에서 64가 됐다.
@@ -282,7 +285,10 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 		// 됐다.
 		// V34(#375)가 접근 기록 기간 조회·파기용 operator_access_log_occurred_at_idx 1개를 추가해 72가
 		// 됐다.
-		assertThat(EXPECTED_INDEXES).hasSize(71);
+		// V38(#395)이 좌표 파기 조회용 active_user_presence_purge_idx,
+		// post_audience_origin_purge_idx 2개를 추가해
+		// 73이 됐다.
+		assertThat(EXPECTED_INDEXES).hasSize(73);
 		assertThat(EXPECTED_FUNCTIONS).hasSize(11);
 		assertThat(EXPECTED_TRIGGERS).hasSize(10);
 
@@ -692,7 +698,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 	}
 
 	@Test
-	@DisplayName("TEST-PLAN-GH-377-OPERATOR-OTP-INT-001: V38은 operator_credential에 nullable OTP 컬럼 두 개와 음수 step CHECK를 더한다")
+	@DisplayName("TEST-PLAN-GH-377-OPERATOR-OTP-INT-001: V39는 operator_credential에 nullable OTP 컬럼 두 개와 음수 step CHECK를 더한다")
 	void v38AddsOperatorOtpColumns() {
 		List<String> columns = jdbcTemplate.query("""
 				SELECT column_name, data_type, is_nullable, column_default
@@ -714,7 +720,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 	}
 
 	@Test
-	@DisplayName("TEST-PLAN-GH-377-OPERATOR-OTP-INT-001: V38의 이벤트 CHECK는 OTP 판정을 받고 미정의 값과 운영자 없는 OTP_FAILED를 거절한다")
+	@DisplayName("TEST-PLAN-GH-377-OPERATOR-OTP-INT-001: V39의 이벤트 CHECK는 OTP 판정을 받고 미정의 값과 운영자 없는 OTP_FAILED를 거절한다")
 	void v38AcceptsOtpAccessEvents() {
 		assertThat(jdbcTemplate.update(accessLogInsert(), "OTP_SUCCEEDED", 1L, 200)).isEqualTo(1);
 		assertThat(jdbcTemplate.update(accessLogInsert(), "OTP_FAILED", 1L, 400)).isEqualTo(1);
@@ -727,11 +733,11 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 	}
 
 	@Test
-	@DisplayName("TEST-PLAN-GH-377-OPERATOR-OTP-INT-001: V38은 V37까지 있던 자격증명의 OTP 컬럼을 NULL로 두고 음수 step을 거절한다")
+	@DisplayName("TEST-PLAN-GH-377-OPERATOR-OTP-INT-001: V39는 V38까지 있던 자격증명의 OTP 컬럼을 NULL로 두고 음수 step을 거절한다")
 	void v38LeavesExistingCredentialsUnenrolled() {
 		String schema = "operator_otp_v38";
 		try {
-			migrationFlyway(schema, "37").migrate();
+			migrationFlyway(schema, "38").migrate();
 			jdbcTemplate.update("""
 					INSERT INTO %s.region_code (code, parent_code, display_name, level)
 					VALUES ('V38-REGION', 'KR', 'Migration Region', 'REGION')
@@ -752,7 +758,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 							.formatted(schema),
 					operatorId);
 
-			assertThat(result.migrationsExecuted).isEqualTo(LATEST_MIGRATION_VERSION - 37);
+			assertThat(result.migrationsExecuted).isEqualTo(LATEST_MIGRATION_VERSION - 38);
 			assertThat(otp).containsEntry("otp_secret_ciphertext", null).containsEntry("otp_last_used_step", null);
 			assertThatThrownBy(() -> jdbcTemplate.update(
 					"UPDATE %s.operator_credential SET otp_last_used_step = -1 WHERE user_id = ?".formatted(schema),

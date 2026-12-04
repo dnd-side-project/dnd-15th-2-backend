@@ -361,15 +361,15 @@ Table operator_credential [headercolor: #4E79A7] {
   role user_role [not null, default: 'OPERATOR', note: 'user_account.role과 복합 외래키를 이루기 위한 사본. 항상 OPERATOR다.; SQL type VARCHAR(20)']
   login_id varchar(50) [not null, note: '백오피스 로그인 식별자. 소문자만 허용한다.']
   password_hash varchar(255) [not null, note: '검증된 비밀번호 해시. 평문은 저장하지 않는다.']
-  failed_attempt_count smallint [not null, default: 0, note: '연속 로그인 실패 횟수. 비밀번호·OTP 실패를 합산하고 OTP까지 성공하면 0으로 되돌린다(V38, #377).']
+  failed_attempt_count smallint [not null, default: 0, note: '연속 로그인 실패 횟수. 비밀번호·OTP 실패를 합산하고 OTP까지 성공하면 0으로 되돌린다(V39, #377).']
   locked_until timestamptz [note: '잠금이 풀리는 시각. 잠겨 있지 않으면 NULL이다.']
   password_updated_at timestamptz [not null, default: `clock_timestamp()`, note: '비밀번호 마지막 변경 시각. qello.auth.operator-password.max-age가 지나면 다음 로그인부터 변경을 요구한다(V35, #376).']
   password_change_required boolean [not null, default: true, note: '초기 비밀번호 여부(V35, #376). 시드 발급은 TRUE, 운영자가 직접 바꾸면 FALSE. TRUE면 변경 전까지 운영자 API를 막는다.']
   last_login_at timestamptz [note: '마지막 로그인 성공 시각. #377부터 OTP까지 통과한 시각이다.']
   created_at timestamptz [not null, default: `clock_timestamp()`, note: '행이 생성된 시각']
   updated_at timestamptz [not null, default: `clock_timestamp()`, note: '마지막으로 변경된 시각']
-  otp_secret_ciphertext bytea [note: 'TOTP secret의 AES-256-GCM envelope(V38, #377, ADR-0010). AAD에 운영자 user_id를 넣는다. NULL이면 OTP 미등록이며 로그인할 수 없다.']
-  otp_last_used_step bigint [note: '마지막으로 통과한 TOTP time step(Unix 초 / 30). 이 값 이하 step의 코드는 다시 받지 않는다(V38, #377).']
+  otp_secret_ciphertext bytea [note: 'TOTP secret의 AES-256-GCM envelope(V39, #377, ADR-0010). AAD에 운영자 user_id를 넣는다. NULL이면 OTP 미등록이며 로그인할 수 없다.']
+  otp_last_used_step bigint [note: '마지막으로 통과한 TOTP time step(Unix 초 / 30). 이 값 이하 step의 코드는 다시 받지 않는다(V39, #377).']
 
   indexes {
     login_id [unique, name: 'uq_operator_credential_login_id', note: '로그인 식별자는 계정 간 유일하다. CHECK가 소문자만 허용하므로 대소문자 차이로 같은 식별자가 둘 생기지 않는다']
@@ -377,7 +377,7 @@ Table operator_credential [headercolor: #4E79A7] {
 
 
   Note: '''
-테이블 설명: 백오피스 운영자의 로그인 자격증명과 잠금 상태를 관리하는 테이블이다. 필요 이유: 계정 생명주기와 자격증명 생명주기의 변경 주기가 다르고, 일반 사용자가 운영자 때문에 존재하는 NULL 컬럼을 들고 다니지 않게 한다. (user_id, role) 복합 외래키로 USER 계정에 자격증명이 붙는 것을 DB가 거절한다. V5 migration에서 추가되었다. V35(#376)가 초기 비밀번호 판별 컬럼 password_change_required를 추가했다. V38(#377)이 TOTP 2차 인증의 암호화 secret과 마지막 통과 step 컬럼을 추가했다.
+테이블 설명: 백오피스 운영자의 로그인 자격증명과 잠금 상태를 관리하는 테이블이다. 필요 이유: 계정 생명주기와 자격증명 생명주기의 변경 주기가 다르고, 일반 사용자가 운영자 때문에 존재하는 NULL 컬럼을 들고 다니지 않게 한다. (user_id, role) 복합 외래키로 USER 계정에 자격증명이 붙는 것을 DB가 거절한다. V5 migration에서 추가되었다. V35(#376)가 초기 비밀번호 판별 컬럼 password_change_required를 추가했다. V39(#377)가 TOTP 2차 인증의 암호화 secret과 마지막 통과 step 컬럼을 추가했다.
 
 Flyway CHECK constraints (SQL):
 ck_operator_credential_failed_attempt: CHECK (failed_attempt_count >= 0)
@@ -444,12 +444,13 @@ Table active_user_presence [headercolor: #4E79A7] {
 
   indexes {
     expires_at [name: 'active_user_presence_expiry_idx', note: 'SQL DDL은 receive_allowed=true인 partial index']
+    expires_at [name: 'active_user_presence_purge_idx', note: 'V38(#395): 만료 행 파기 sweep용. receive_allowed와 관계없는 전체 인덱스']
     coarse_region_code [name: 'active_user_presence_region_idx', note: 'region_code 삭제 시 RESTRICT 검사와 지역 단위 후보 조회용 FK 인덱스']
   }
 
 
   Note: '''
-수신자 매칭에 사용할 최근 위치와 수신 상태를 TTL 형태로 보관한다. ADR-0009와 V37은 평문 position을 폐기하고 position_ciphertext로 전환한다. 정확 좌표가 있던 기존 presence는 삭제하며 셀만 있는 행은 보존한다. post_audience에도 암호화된 발송 원점이 있으므로 정확 좌표의 유일 저장소가 아니다. GiST는 제거하고 비공간 조건을 통과한 한 snapshot의 후보를 앱에서 복호화·계산한다. TTL 만료는 조회 제외이며 보존·물리 파기는 C6 범위다.
+수신자 매칭에 사용할 최근 위치와 수신 상태를 TTL 형태로 보관한다. ADR-0009와 V37은 평문 position을 폐기하고 position_ciphertext로 전환한다. 정확 좌표가 있던 기존 presence는 삭제하며 셀만 있는 행은 보존한다. post_audience에도 암호화된 발송 원점이 있으므로 정확 좌표의 유일 저장소가 아니다. GiST는 제거하고 비공간 조건을 통과한 한 snapshot의 후보를 앱에서 복호화·계산한다. TTL 만료는 조회 제외이고, V38(#395)의 좌표 파기 sweep이 만료 행을 물리 삭제한다.
 
 Flyway CHECK constraints (SQL):
 ck_active_user_presence_accuracy: CHECK (accuracy_m IS NULL OR accuracy_m >= 0::numeric)
@@ -753,10 +754,11 @@ Table post_audience [headercolor: #F28E2B] {
   max_distance_m bigint [not null, note: '수신 후보 최대 거리 미터']
   origin_cell_id varchar(100) [note: '정확 좌표를 대체하지 않고 보조로 두는 발송 원점 공간 셀. 선택 입력이다.']
   snapshotted_at timestamptz [not null, default: `clock_timestamp()`, note: '발송 조건을 확정한 시각']
-  origin_position_ciphertext bytea [note: 'ADR-0009: 발송 원점의 AES-256-GCM envelope. 용도와 post_id 결합 AAD로 인증한다. V37이 폐기한 기존 원점은 NULL이며 셀도 NULL일 수 있다. 신규 발송은 정확 원점을 요구한다.']
+  origin_position_ciphertext bytea [note: 'ADR-0009: 발송 원점의 AES-256-GCM envelope. 용도와 post_id 결합 AAD로 인증한다. V37이 폐기한 기존 원점은 NULL이며 셀도 NULL일 수 있다. 신규 발송은 정확 원점을 요구한다. 질문글 expires_at이 지나면 V38(#395) 파기 sweep이 NULL로 바꾼다.']
 
   indexes {
     (direction_scheme_id, selected_segment_key) [name: 'post_audience_segment_idx', note: 'direction_segment 복합 FK의 RESTRICT 검사와 방향 구간별 집계용']
+    post_id [name: 'post_audience_origin_purge_idx', note: 'V38(#395): SQL DDL은 origin_position_ciphertext IS NOT NULL인 partial index. 만료 글 원점 파기 sweep용']
   }
 
 
@@ -1452,7 +1454,7 @@ ck_operator_action_audit_target_type: CHECK (target_type::text = ANY (ARRAY['FIL
 
 Table operator_access_log [headercolor: #9C755F] {
   id bigint [pk, increment, not null]
-  event_type varchar(30) [not null, note: 'LOGIN_SUCCEEDED, LOGIN_FAILED, LOGOUT, API_CALL, OTP_SUCCEEDED, OTP_FAILED(V38, #377)']
+  event_type varchar(30) [not null, note: 'LOGIN_SUCCEEDED, LOGIN_FAILED, LOGOUT, API_CALL, OTP_SUCCEEDED, OTP_FAILED(V39, #377)']
   operator_user_id bigint [note: '운영자 계정 id. 계정을 특정하지 못한 로그인 실패만 NULL']
   client_address varchar(64) [not null, note: '연결 주소(remoteAddr). X-Forwarded-For는 쓰지 않는다']
   http_method varchar(16) [not null]
