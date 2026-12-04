@@ -34,9 +34,10 @@ class OperatorSeedEnvironmentBindingTest {
 	private static final String COARSE_REGION_CODE_VARIABLE = "QELLO_AUTH_OPERATOR_SEED_COARSE_REGION_CODE";
 	private static final String LOCALE_VARIABLE = "QELLO_AUTH_OPERATOR_SEED_LOCALE";
 	private static final String TIMEZONE_VARIABLE = "QELLO_AUTH_OPERATOR_SEED_TIMEZONE";
+	private static final String TOTP_SECRET_VARIABLE = "QELLO_AUTH_OPERATOR_SEED_TOTP_SECRET";
 
 	@Test
-	@DisplayName("D9 UNIT008: 운영자 시드 환경변수 7개가 OperatorSeedProperties 각 필드에 binding된다")
+	@DisplayName("D9 UNIT008: 운영자 시드 환경변수 8개가 OperatorSeedProperties 각 필드에 binding된다")
 	void bindsEveryOperatorSeedVariable() {
 		OperatorSeedProperties properties = bind(environment());
 
@@ -48,11 +49,12 @@ class OperatorSeedEnvironmentBindingTest {
 		assertThat(properties.coarseRegionCode()).isEqualTo("KR");
 		assertThat(properties.locale()).isEqualTo("ko-KR");
 		assertThat(properties.timezone()).isEqualTo("Asia/Seoul");
+		assertThat(properties.totpSecret()).isEqualTo("FIXTUREFIXTUREFIXTUREFIXTUREFIXT");
 	}
 
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = {ENABLED_VARIABLE, LOGIN_ID_VARIABLE, PASSWORD_VARIABLE, NICKNAME_VARIABLE,
-			COARSE_REGION_CODE_VARIABLE, LOCALE_VARIABLE, TIMEZONE_VARIABLE})
+			COARSE_REGION_CODE_VARIABLE, LOCALE_VARIABLE, TIMEZONE_VARIABLE, TOTP_SECRET_VARIABLE})
 	@DisplayName("D9 UNIT008: 환경변수 이름 하나를 틀리면 그 필드만 비고 나머지는 binding된다")
 	void misspelledVariableLeavesOnlyThatFieldUnbound(String variable) {
 		Map<String, Object> environment = environment();
@@ -76,6 +78,7 @@ class OperatorSeedEnvironmentBindingTest {
 		environment.put(COARSE_REGION_CODE_VARIABLE, "KR");
 		environment.put(LOCALE_VARIABLE, "ko-KR");
 		environment.put(TIMEZONE_VARIABLE, "Asia/Seoul");
+		environment.put(TOTP_SECRET_VARIABLE, "FIXTUREFIXTUREFIXTUREFIXTUREFIXT");
 		return environment;
 	}
 
@@ -101,6 +104,7 @@ class OperatorSeedEnvironmentBindingTest {
 		fields.put(COARSE_REGION_CODE_VARIABLE, properties.coarseRegionCode());
 		fields.put(LOCALE_VARIABLE, properties.locale());
 		fields.put(TIMEZONE_VARIABLE, properties.timezone());
+		fields.put(TOTP_SECRET_VARIABLE, properties.totpSecret());
 		return fields;
 	}
 }
