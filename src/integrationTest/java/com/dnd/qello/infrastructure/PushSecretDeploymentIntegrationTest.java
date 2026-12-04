@@ -35,6 +35,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * Source scenario: TEST-PLAN-GH-390-COORDINATE-KEY-DEPLOY-INT-007
  * Source scenario: TEST-PLAN-GH-390-COORDINATE-KEY-DEPLOY-INT-008
  * Source scenario: TEST-PLAN-GH-390-COORDINATE-KEY-DEPLOY-INT-009
+ * Source scenario: TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY-INT-001
+ * Source scenario: TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY-INT-002
+ * Source scenario: TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY-INT-003
+ * Source scenario: TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY-INT-004
+ * Source scenario: TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY-INT-005
+ * Source scenario: TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY-INT-006
+ * Source scenario: TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY-INT-007
  * </pre>
  */
 class PushSecretDeploymentIntegrationTest {
@@ -44,7 +51,7 @@ class PushSecretDeploymentIntegrationTest {
 
 	// 별도 helper 파일 없이 실제 호스트 프로세스와 workflow 전달을 같은 격리 경계에서 실행한다.
 	private static final String SANDBOX = """
-			import ast, base64, copy, fcntl, gzip, json, os, shutil, stat, subprocess, sys, textwrap
+			import ast, base64, copy, fcntl, gzip, hashlib, json, os, shutil, stat, subprocess, sys, textwrap
 			from pathlib import Path
 			import yaml
 
@@ -59,6 +66,18 @@ class PushSecretDeploymentIntegrationTest {
 			suffixes = namespace["SUFFIXES"]
 			coordinate_id = "QELLO_COORDINATE_CURRENT_KEY_ID"
 			coordinate_key = "QELLO_COORDINATE_CURRENT_KEY_BASE64"
+			# 운영자 이름은 앱 계약에서 독립적으로 정의한다. runtime 목록에서 하나가 빠져도 통과하지 않게 한다.
+			operator_keys = (
+			    "QELLO_OPERATOR_OTP_CURRENT_KEY_ID", "QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64",
+			    "QELLO_AUTH_OPERATOR_SEED_LOGIN_ID", "QELLO_AUTH_OPERATOR_SEED_PASSWORD",
+			    "QELLO_AUTH_OPERATOR_SEED_TOTP_SECRET")
+			operator_suffixes = (
+			    "operator-otp-current-key-id", "operator-otp-current-key", "operator-seed-login-id",
+			    "operator-seed-password", "operator-seed-totp-secret")
+			seed_constants = {
+			    "QELLO_AUTH_OPERATOR_SEED_ENABLED": "false", "QELLO_AUTH_OPERATOR_SEED_NICKNAME": "qello-operator",
+			    "QELLO_AUTH_OPERATOR_SEED_COARSE_REGION_CODE": "KR", "QELLO_AUTH_OPERATOR_SEED_LOCALE": "ko-KR",
+			    "QELLO_AUTH_OPERATOR_SEED_TIMEZONE": "Asia/Seoul"}
 			override = os.environ.get("QELLO_TEST_COMPOSE")
 			docker = shutil.which("docker")
 			if not override and docker is None:
@@ -179,13 +198,13 @@ class PushSecretDeploymentIntegrationTest {
 			        error = control.get("parameter_errors", {}).get(suffix)
 			        if error or suffix not in control["parameters"]:
 			            print((error or "ParameterNotFound") + ": " + control["sentinel"]
-			                  + " ".join(control["coordinate_sentinels"]), file=sys.stderr)
+			                  + " ".join(control["secret_sentinels"]), file=sys.stderr)
 			            sys.exit(17)
 			        if control.get("aws_failure"):
-			            print(control["sentinel"] + " ".join(control["coordinate_sentinels"]), file=sys.stderr)
+			            print(control["sentinel"] + " ".join(control["secret_sentinels"]), file=sys.stderr)
 			            sys.exit(17)
 			        if control.get("malformed") or suffix in control.get("malformed_parameters", []):
-			            print(control["sentinel"] + " ".join(control["coordinate_sentinels"]))
+			            print(control["sentinel"] + " ".join(control["secret_sentinels"]))
 			            sys.exit(0)
 			        if suffix in control.get("responses", {}):
 			            finish(control["responses"][suffix])
@@ -234,7 +253,7 @@ class PushSecretDeploymentIntegrationTest {
 			        if (control.get("compose_failure") and location.name == "next"
 			                or control.get("published_config_failure")
 			                and location == root and (root / ".runtime/pending.json").exists()):
-			            print(control["sentinel"] + " ".join(control["coordinate_sentinels"]), file=sys.stderr)
+			            print(control["sentinel"] + " ".join(control["secret_sentinels"]), file=sys.stderr)
 			            sys.exit(19)
 			        result = subprocess.run([*json.loads(os.environ["QELLO_FIXTURE_COMPOSE_COMMAND"]), *args[1:]],
 			                                capture_output=True, timeout=20)
@@ -245,7 +264,7 @@ class PushSecretDeploymentIntegrationTest {
 			    sys.exit(0)
 			if tool == "curl":
 			    if control.get("health_failure"):
-			        print(control["sentinel"] + " ".join(control["coordinate_sentinels"]), file=sys.stderr)
+			        print(control["sentinel"] + " ".join(control["secret_sentinels"]), file=sys.stderr)
 			        sys.exit(22)
 			    print('{"status":"UP"}')
 			    sys.exit(0)
@@ -259,7 +278,7 @@ class PushSecretDeploymentIntegrationTest {
 			        self.bin = self.root / "bin"
 			        self.bin.mkdir()
 			        self.control = {"sentinel": sentinel}
-			        self.coordinate_sentinels = []
+			        self.secret_sentinels = []
 			        self.secrets("initial")
 			        for tool in ("aws", "docker", "curl"):
 			            executable = self.bin / tool
@@ -282,6 +301,8 @@ class PushSecretDeploymentIntegrationTest {
 			            **{key: "polluted-parent" for key in keys},
 			            coordinate_id: "FIXTURE_COORDINATE_PARENT_ID",
 			            coordinate_key: base64.b64encode(bytes(range(192, 224))).decode(),
+			            **{key: "polluted-parent" for key in (*operator_keys, *seed_constants)},
+			            "QELLO_AUTH_OPERATOR_SEED_ENABLED": "true",
 			        }
 
 			    def secrets(self, label):
@@ -301,8 +322,16 @@ class PushSecretDeploymentIntegrationTest {
 			        self.values[coordinate_key] = base64.b64encode(bytes(range(offset, offset + 32))).decode()
 			        self.control["parameters"]["coordinate-current-key-id"] = self.values[coordinate_id]
 			        self.control["parameters"]["coordinate-current-key"] = self.values[coordinate_key]
-			        self.coordinate_sentinels.extend([self.values[coordinate_id], self.values[coordinate_key]])
-			        self.control["coordinate_sentinels"] = self.coordinate_sentinels
+			        self.secret_sentinels.extend([self.values[coordinate_id], self.values[coordinate_key]])
+			        # OTP key는 push AES·HMAC·좌표 key(모두 오름차순 연속 바이트)와 다른 고정 합성 32바이트다.
+			        self.values.update(zip(operator_keys, (
+			            "FIXTURE_OPERATOR_OTP_400_ID_" + label,
+			            base64.b64encode(hashlib.sha256(("otp-" + label).encode()).digest()).decode(),
+			            "fixture-operator-" + label.lower(), "FIXTURE_LEAK_400_PW_" + label + "_a9$'x",
+			            base64.b32encode(hashlib.sha256(("totp-" + label).encode()).digest()[:20]).decode())))
+			        self.control["parameters"].update(zip(operator_suffixes, (self.values[key] for key in operator_keys)))
+			        self.secret_sentinels.extend(self.values[operator_keys[index]] for index in (1, 3, 4))
+			        self.control["secret_sentinels"] = self.secret_sentinels
 			        self.control["parameters"].update({
 			            "db-password": "fixture-db", "auth-token": "fixture-auth",
 			        })
@@ -366,7 +395,7 @@ class PushSecretDeploymentIntegrationTest {
 
 			    def safe_output(self, result):
 			        assert all(value not in result.stdout + result.stderr
-			                   for value in [sentinel, *self.coordinate_sentinels]), "secret leaked in output"
+			                   for value in [sentinel, *self.secret_sentinels]), "secret leaked in output"
 
 			    def safe_files(self):
 			        allowed = {".env", "fixture.json", ".runtime/previous.json", ".runtime/pending.json"}
@@ -374,7 +403,7 @@ class PushSecretDeploymentIntegrationTest {
 			            if file.is_file() and file.relative_to(self.root).as_posix() not in allowed:
 			                content = file.read_bytes()
 			                assert all(value.encode() not in content
-			                           for value in [sentinel, *self.coordinate_sentinels]), str(file)
+			                           for value in [sentinel, *self.secret_sentinels]), str(file)
 
 			    def assert_push(self):
 			        actual = self.effective()["services"]["app"]["environment"]
@@ -386,6 +415,14 @@ class PushSecretDeploymentIntegrationTest {
 			            assert actual.get(key) == self.values[key], "coordinate effective value mismatch: " + key
 			            assert self.pair()[".env"].count(key + "=") == 1, "duplicate coordinate assignment"
 			            assert overlay["services"]["app"]["environment"][key] == "${" + key + ":?required}"
+			        expected = {**{key: self.values[key] for key in operator_keys}, **seed_constants}
+			        for key, value in expected.items():
+			            assert actual.get(key) == value, "operator effective value mismatch: " + key
+			            assert self.pair()[".env"].count(key + "=") == 1, "duplicate operator assignment: " + key
+			            assert overlay["services"]["app"]["environment"][key] == "${" + key + ":?required}"
+			        assert actual["QELLO_AUTH_OPERATOR_SEED_ENABLED"] == "false"
+			        assert set(overlay["services"]["app"]["environment"]) == {
+			            *keys, coordinate_id, coordinate_key, *expected}, "unexpected override keys"
 
 			def success(result):
 			    assert result.returncode == 0, result.stdout + result.stderr
@@ -410,6 +447,11 @@ class PushSecretDeploymentIntegrationTest {
 			            "push_token_fingerprint_key_parameter_name",
 			            "push_fcm_project_id_parameter_name", "push_fcm_credential_json_parameter_name"), suffixes):
 			        variables[name] = "/fixture/" + suffix
+			    for name, suffix in zip((
+			            "operator_otp_current_key_id_parameter_name", "operator_otp_current_key_parameter_name",
+			            "operator_seed_login_id_parameter_name", "operator_seed_password_parameter_name",
+			            "operator_seed_totp_secret_parameter_name"), operator_suffixes):
+			        variables[name] = "/fixture/" + suffix
 			    expression = ("base64gzip(templatefile(" + json.dumps(str(template_path)) +
 			                  ", jsondecode(" + json.dumps(json.dumps(variables)) + ")))")
 			    result = subprocess.run(["terraform", "console", "-no-color"], input=expression,
@@ -426,7 +468,7 @@ class PushSecretDeploymentIntegrationTest {
 			""";
 
 	@Test
-	@DisplayName("INT001: 기존 설정과 DB를 보존하고 push 다섯 값과 좌표 두 값 및 파일 권한을 게시한다")
+	@DisplayName("INT001: 기존 설정과 DB를 보존하고 push·좌표·운영자 값과 시드 상수 및 파일 권한을 게시한다")
 	void existingHostDeployment() throws Exception {
 		run("""
 				host = Sandbox("existing")
@@ -435,6 +477,10 @@ class PushSecretDeploymentIntegrationTest {
 				success(host.deploy())
 				host.assert_push()
 				actual = host.effective()
+				assert host.env["QELLO_AUTH_OPERATOR_SEED_ENABLED"] == "true"
+				for key in (*operator_keys, *seed_constants):
+				    assert host.env[key] != actual["services"]["app"]["environment"][key], "parent value used: " + key
+				    assert key not in before["services"]["app"]["environment"], key
 				assert actual["services"]["db"] == before["services"]["db"]
 				for key, value in before["services"]["app"]["environment"].items():
 				    assert actual["services"]["app"]["environment"][key] == value
@@ -455,7 +501,9 @@ class PushSecretDeploymentIntegrationTest {
 				    "/fixture/push-token-current-key-id", "/fixture/push-token-current-encryption-key",
 				    "/fixture/push-token-fingerprint-key", "/fixture/push-fcm-project-id",
 				    "/fixture/push-fcm-credential-json", "/fixture/coordinate-current-key-id",
-				    "/fixture/coordinate-current-key",
+				    "/fixture/coordinate-current-key", "/fixture/operator-otp-current-key-id",
+				    "/fixture/operator-otp-current-key", "/fixture/operator-seed-login-id",
+				    "/fixture/operator-seed-password", "/fixture/operator-seed-totp-secret",
 				])
 				assert not list((host.root / ".runtime").glob("stage-*"))
 				assert not (host.root / ".runtime/pending.json").exists()
@@ -466,7 +514,34 @@ class PushSecretDeploymentIntegrationTest {
 	@Test
 	@DisplayName("INT002: 조회·파싱·Compose·각 rename 실패와 동시 잠금이 기존 일치 세트를 보존한다")
 	void prepublicationAndRenameFailures() throws Exception {
-		run("""
+		run(prepublicationFailureCases() + """
+				for index, (controls, stage) in enumerate(cases):
+				    host = Sandbox("failure-" + str(index))
+				    success(host.deploy())
+				    before, backup = host.pair(), host.backup()
+				    starts = len([event for event in host.events() if "up" in event])
+				    host.secrets("changed")
+				    host.control.update(controls)
+				    failure(host.deploy(image_c), stage)
+				    assert host.pair() == before, "active pair changed in failure case " + str(index)
+				    assert host.backup() == backup, "backup changed in failure case " + str(index)
+				    if stage in ("secrets", "validate", "pull", "publish"):
+				        assert len([event for event in host.events() if "up" in event]) == starts
+				    host.safe_files()
+				host = Sandbox("locked")
+				success(host.deploy())
+				before = host.pair()
+				backup = host.backup()
+				with (host.root / ".runtime/lock").open("a") as lock:
+				    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+				    failure(host.deploy(image_c), "prepare")
+				    assert host.pair() == before
+				    assert host.backup() == backup
+				""");
+	}
+
+	private String prepublicationFailureCases() {
+		return """
 				cases = [
 				    ({"aws_failure": True}, "secrets"), ({"malformed": True}, "secrets"),
 				    ({"compose_failure": True}, "validate"),
@@ -493,29 +568,69 @@ class PushSecretDeploymentIntegrationTest {
 				        ("coordinate-current-key", base64.b64encode(bytes(range(31))).decode()),
 				        ("coordinate-current-key", base64.b64encode(bytes(range(64, 96))).decode()[:-2] + "B=")):
 				    cases.append(({"responses": {suffix: {"Parameter": {"Value": value}}}}, "secrets"))
-				for index, (controls, stage) in enumerate(cases):
-				    host = Sandbox("failure-" + str(index))
-				    success(host.deploy())
-				    before, backup = host.pair(), host.backup()
-				    starts = len([event for event in host.events() if "up" in event])
-				    host.secrets("changed")
-				    host.control.update(controls)
-				    failure(host.deploy(image_c), stage)
-				    assert host.pair() == before, "active pair changed in failure case " + str(index)
-				    assert host.backup() == backup, "backup changed in failure case " + str(index)
-				    if stage in ("secrets", "validate", "pull", "publish"):
-				        assert len([event for event in host.events() if "up" in event]) == starts
-				    host.safe_files()
-				host = Sandbox("locked")
+				""";
+	}
+
+	@Test
+	@DisplayName("INT014: 운영자 OTP key ID·key의 조회 누락·빈 값·NUL·형식·key 재사용 오류는 게시 전에 실패하고 기존 세트를 보존한다")
+	void operatorOtpFailuresPreservePublishedPair() throws Exception {
+		run("fields = (0, 1)\n" + operatorFailureScenario());
+	}
+
+	@Test
+	@DisplayName("INT015: 운영자 시드 login ID·비밀번호의 조회 누락·빈 값·NUL·규칙 위반은 게시 전에 실패하고 기존 세트를 보존한다")
+	void operatorSeedCredentialFailuresPreservePublishedPair() throws Exception {
+		run("fields = (2, 3)\n" + operatorFailureScenario());
+	}
+
+	@Test
+	@DisplayName("INT016: 운영자 TOTP secret의 조회 누락·빈 값·NUL·Base32 형식·길이 오류는 게시 전에 실패하고 기존 세트를 보존한다")
+	void operatorTotpFailuresPreservePublishedPair() throws Exception {
+		run("fields = (4,)\n" + operatorFailureScenario());
+	}
+
+	// 한 호스트에서 실패를 누적해 같은 게시 세트가 매 실패 뒤에도 보존되는지 본다. 필드별로 나눠 시간 제한 안에 둔다.
+	private String operatorFailureScenario() {
+		return """
+				host = Sandbox("operator-failure")
 				success(host.deploy())
-				before = host.pair()
-				backup = host.backup()
-				with (host.root / ".runtime/lock").open("a") as lock:
-				    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-				    failure(host.deploy(image_c), "prepare")
-				    assert host.pair() == before
-				    assert host.backup() == backup
-				""");
+				before, backup = host.pair(), host.backup()
+				starts = len([event for event in host.events() if "up" in event])
+				host.secrets("changed")
+				valid = copy.deepcopy(host.values)
+				totp = valid[operator_keys[4]]
+				cases = []
+				for field in fields:
+				    cases.append({"parameter_errors": {operator_suffixes[field]: "ParameterNotFound"}})
+				    for value in ("", "\\0"):
+				        cases.append({"responses": {operator_suffixes[field]: {"Parameter": {"Value": value}}}})
+				for field, value in (
+				        (0, "한" * 85 + "a"), (1, "invalid-base64"), (1, base64.b64encode(bytes(range(31))).decode()),
+				        (1, valid[keys[1]]), (1, valid[keys[2]]), (1, valid[coordinate_key]),
+				        (2, "Fixture-operator"), (2, " fixture-operator"), (2, "a" * 51),
+				        (3, "abcdefghijkl"), (3, "Abcde1!"), (3, "Pässwort-123"), (3, "Aa1!" * 18 + "A"),
+				        (3, valid[operator_keys[2]].upper()),
+				        (4, base64.b32encode(bytes(range(19))).decode()), (4, "0" + totp[1:]),
+				        (4, totp[:16] + "=" + totp[16:])):
+				    if field in fields:
+				        cases.append({"responses": {operator_suffixes[field]: {"Parameter": {"Value": value}}}})
+				for index, controls in enumerate(cases):
+				    for name in ("parameter_errors", "responses"):
+				        host.control.pop(name, None)
+				    host.control.update(controls)
+				    failure(host.deploy(image_c), "secrets")
+				    assert host.pair() == before, "active pair changed in operator case " + str(index)
+				    assert host.backup() == backup, "backup changed in operator case " + str(index)
+				    assert len([event for event in host.events() if "up" in event]) == starts
+				    assert not (host.root / ".runtime/pending.json").exists()
+				    host.safe_files()
+				for name in ("parameter_errors", "responses"):
+				    host.control.pop(name, None)
+				success(host.deploy(image_c))
+				host.assert_push()
+				assert host.backup() == before
+				assert host.effective()["services"]["app"]["image"] == image_c
+				""";
 	}
 
 	@Test
@@ -554,7 +669,9 @@ class PushSecretDeploymentIntegrationTest {
 				success(host.deploy(image_a))
 				host.assert_push()
 				pair_a = host.pair()
+				operator_a = {key: host.values[key] for key in operator_keys}
 				host.secrets("B")
+				assert all(host.values[key] != value for key, value in operator_a.items())
 				success(host.deploy(image_b))
 				host.assert_push()
 				pair_b = host.pair()
@@ -580,7 +697,7 @@ class PushSecretDeploymentIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("INT005: 실제 부팅과 workflow SSM 전달이 같은 push·좌표 환경 값을 생성하고 누출하지 않는다")
+	@DisplayName("INT005: 실제 부팅과 workflow SSM 전달이 같은 push·좌표·운영자 환경 값과 시드 상수를 생성하고 누출하지 않는다")
 	void bootAndWorkflowConverge() throws Exception {
 		run("""
 				boot = Sandbox("boot", existing=False)
@@ -592,8 +709,11 @@ class PushSecretDeploymentIntegrationTest {
 				existing.assert_push()
 				boot_environment = boot.effective()["services"]["app"]["environment"]
 				host_environment = existing.effective()["services"]["app"]["environment"]
-				assert {key: boot_environment[key] for key in (*keys, coordinate_id, coordinate_key)} == {
-				    key: host_environment[key] for key in (*keys, coordinate_id, coordinate_key)}
+				compared = (*keys, coordinate_id, coordinate_key, *operator_keys, *seed_constants)
+				assert {key: boot_environment[key] for key in compared} == {
+				    key: host_environment[key] for key in compared}
+				assert {key: boot_environment[key] for key in seed_constants} == seed_constants
+				assert len(compressed) <= 16384
 				assert boot.effective()["services"]["app"]["image"] == image_b
 				boot.safe_files()
 				existing.safe_files()
@@ -610,6 +730,10 @@ class PushSecretDeploymentIntegrationTest {
 				        {"parameter_errors": {"coordinate-current-key": "AccessDenied"}},
 				        {"malformed_parameters": ["coordinate-current-key-id"]},
 				        {"malformed_parameters": ["coordinate-current-key"]},
+				        {"parameter_errors": {"operator-otp-current-key": "AccessDenied"}},
+				        {"parameter_errors": {"operator-seed-password": "AccessDenied"}},
+				        {"malformed_parameters": ["operator-seed-totp-secret"]},
+				        {"responses": {"operator-seed-password": {"Parameter": {"Value": "Abcde1!"}}}},
 				        {"published_config_failure": True})):
 				    host = Sandbox("redaction-" + str(index))
 				    before = host.pair()
@@ -619,10 +743,12 @@ class PushSecretDeploymentIntegrationTest {
 				    assert host.pair() == before
 				    remote = (host.root / "remote-output").read_text()
 				    assert "FAILED" in remote and sentinel not in remote
+				    assert all(value not in remote for value in host.secret_sentinels)
 				    host.safe_files()
 				    payload = json.loads((host.root / "payload.json").read_text())
 				    assert len(payload["commands"]) == 1
 				    assert sentinel not in json.dumps(payload)
+				    assert all(value not in payload["commands"][0] for value in host.secret_sentinels)
 				""");
 	}
 
@@ -681,11 +807,14 @@ class PushSecretDeploymentIntegrationTest {
 				legacy = Sandbox("legacy-rollback")
 				original = legacy.pair()
 				success(legacy.deploy(image_b))
+				legacy.assert_push()
 				reads = len([event for event in legacy.events() if "get-parameter" in event])
 				legacy.control["aws_failure"] = True
 				success(legacy.workflow(image_a, inputs={"REQUESTED_IMAGE_SHA": "a" * 40}))
 				assert legacy.pair() == original
 				assert not (legacy.root / "compose.push.yaml").exists()
+				restored = legacy.effective()["services"]["app"]["environment"]
+				assert not any(key in restored for key in (*operator_keys, *seed_constants))
 				assert len([event for event in legacy.events() if "get-parameter" in event]) == reads
 				""";
 	}
@@ -693,7 +822,69 @@ class PushSecretDeploymentIntegrationTest {
 	@Test
 	@DisplayName("INT009: 순수 입력 검증과 실제 Compose round-trip이 잘못된 입력과 부모 환경 오염을 구별한다")
 	void validationAndComposeRoundTrip() throws Exception {
-		run("""
+		run(pushRejectionCandidates() + "rejected = rejected[len(keys) * 4:]\n" + pushRejectionDeployments() + """
+				host.control["parameters"][suffixes[1]] = "invalid-base64"
+				failure(host.deploy(), "secrets")
+				assert host.pair() == before
+				host.secrets("round-trip")
+				success(host.deploy())
+				host.assert_push()
+				actual = host.effective()["services"]["app"]
+				assert actual["image"] == image_b
+				assert json.loads(actual["environment"][keys[4]]) == credential | {"private_key_id": "round-trip"}
+				for identifier, offset in (("a" * 255, 96), ("한" * 85, 128)):
+				    before_update = host.pair()
+				    before_environment = host.effective()["services"]["app"]["environment"]
+				    host.values[coordinate_id] = identifier
+				    host.values[coordinate_key] = base64.b64encode(bytes(range(offset, offset + 32))).decode()
+				    host.control["parameters"]["coordinate-current-key-id"] = identifier
+				    host.control["parameters"]["coordinate-current-key"] = host.values[coordinate_key]
+				    host.secret_sentinels.extend([identifier, host.values[coordinate_key]])
+				    success(host.deploy())
+				    host.assert_push()
+				    assert host.backup() == before_update
+				    environment = host.effective()["services"]["app"]["environment"]
+				    assert all(environment[key] == value for key, value in before_environment.items()
+				               if key not in (coordinate_id, coordinate_key))
+				updated, backup = host.pair(), host.backup()
+				success(host.deploy())
+				host.assert_push()
+				assert host.pair() == updated and host.backup() == backup
+				""");
+	}
+
+	@Test
+	@DisplayName("INT009B: push 값 누락·빈 값·NUL 입력은 순수 검증과 실제 배포에서 모두 거부되고 게시하지 않는다")
+	void missingPushValuesRejected() throws Exception {
+		run(pushRejectionCandidates() + "rejected = rejected[:len(keys) * 4]\n" + pushRejectionDeployments());
+	}
+
+	// INT009 거부 후보를 두 테스트로 나눈다. 배포마다 조회하는 SSM 값이 늘어 한 테스트가 시간 제한을 넘지 않게 한다.
+	private String pushRejectionDeployments() {
+		return """
+				for candidate in rejected:
+				    try:
+				        namespace["validate_push"](candidate)
+				    except (ValueError, KeyError):
+				        pass
+				    else:
+				        raise AssertionError("invalid push input accepted")
+				    host.secrets("initial")
+				    for key, suffix in zip(keys, suffixes):
+				        if key in candidate:
+				            host.control["parameters"][suffix] = candidate[key]
+				        else:
+				            del host.control["parameters"][suffix]
+				    failure(host.deploy(), "secrets")
+				    assert host.pair() == before, "invalid push input published a pair"
+				    assert not (host.root / ".runtime/previous.json").exists()
+				    assert not any("up" in event for event in host.events())
+				    host.safe_files()
+				""";
+	}
+
+	private String pushRejectionCandidates() {
+		return """
 				host = Sandbox("round-trip")
 				before = host.pair()
 				valid = copy.deepcopy(host.values)
@@ -715,52 +906,7 @@ class PushSecretDeploymentIntegrationTest {
 				            json.dumps({**credential, "project_id": "different"}),
 				            json.dumps({**credential, "private_key": ""})):
 				    rejected.append({**valid, keys[4]: bad})
-				for candidate in rejected:
-				    try:
-				        namespace["validate_push"](candidate)
-				    except (ValueError, KeyError):
-				        pass
-				    else:
-				        raise AssertionError("invalid push input accepted")
-				    host.secrets("initial")
-				    for key, suffix in zip(keys, suffixes):
-				        if key in candidate:
-				            host.control["parameters"][suffix] = candidate[key]
-				        else:
-				            del host.control["parameters"][suffix]
-				    failure(host.deploy(), "secrets")
-				    assert host.pair() == before, "invalid push input published a pair"
-				    assert not (host.root / ".runtime/previous.json").exists()
-				    assert not any("up" in event for event in host.events())
-				    host.safe_files()
-				host.control["parameters"][suffixes[1]] = "invalid-base64"
-				failure(host.deploy(), "secrets")
-				assert host.pair() == before
-				host.secrets("round-trip")
-				success(host.deploy())
-				host.assert_push()
-				actual = host.effective()["services"]["app"]
-				assert actual["image"] == image_b
-				assert json.loads(actual["environment"][keys[4]]) == credential | {"private_key_id": "round-trip"}
-				for identifier, offset in (("a" * 255, 96), ("한" * 85, 128)):
-				    before_update = host.pair()
-				    before_environment = host.effective()["services"]["app"]["environment"]
-				    host.values[coordinate_id] = identifier
-				    host.values[coordinate_key] = base64.b64encode(bytes(range(offset, offset + 32))).decode()
-				    host.control["parameters"]["coordinate-current-key-id"] = identifier
-				    host.control["parameters"]["coordinate-current-key"] = host.values[coordinate_key]
-				    host.coordinate_sentinels.extend([identifier, host.values[coordinate_key]])
-				    success(host.deploy())
-				    host.assert_push()
-				    assert host.backup() == before_update
-				    environment = host.effective()["services"]["app"]["environment"]
-				    assert all(environment[key] == value for key, value in before_environment.items()
-				               if key not in (coordinate_id, coordinate_key))
-				updated, backup = host.pair(), host.backup()
-				success(host.deploy())
-				host.assert_push()
-				assert host.pair() == updated and host.backup() == backup
-				""");
+				""";
 	}
 
 	@Test
@@ -802,6 +948,7 @@ class PushSecretDeploymentIntegrationTest {
 				pair_b = host.pair()
 				environment_b = host.effective()["services"]["app"]["environment"]
 				host.secrets("workflow-C")
+				assert all(environment_b[key] != host.values[key] for key in operator_keys)
 				success(host.workflow(image_c))
 				host.assert_push()
 				pair_c = host.pair()
