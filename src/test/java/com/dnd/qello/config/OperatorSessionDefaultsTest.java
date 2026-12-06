@@ -1,6 +1,7 @@
 /*
  * Created at: 2026-10-09T20:42:16+09:00
  * Source scenario: TEST-PLAN-GH-342-OPERATOR-SESSION-LIFETIME-UNIT-005 through UNIT-006
+ * Source scenario: TEST-PLAN-GH-394-TEST-SERVER-HTTPS-UNIT-004 (added 2026-12-04T03:59:02+09:00)
  */
 package com.dnd.qello.config;
 
@@ -10,8 +11,6 @@ import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.bind.PropertySourcesPlaceholdersResolver;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
@@ -39,14 +38,26 @@ class OperatorSessionDefaultsTest {
 		assertThat(binder.bind("server.forward-headers-strategy", String.class).isBound()).isFalse();
 	}
 
-	@ParameterizedTest(name = "{0}")
-	@ValueSource(strings = {"application-dev.yml", "application-local.yml"})
-	@DisplayName("UNIT-006: HTTP로 직접 노출하는 dev·local 프로필은 Secure 쿠키를 끄고 프록시 헤더를 읽지 않는다")
-	void httpProfiles(String resource) throws IOException {
-		Binder binder = binderFor(resource);
+	@Test
+	@DisplayName("UNIT-006: HTTP로 직접 노출하는 local 프로필은 Secure 쿠키를 끄고 프록시 헤더를 읽지 않는다")
+	void localHttpProfile() throws IOException {
+		Binder binder = binderFor("application-local.yml");
 
 		assertThat(binder.bind("server.servlet.session.cookie.secure", Boolean.class).get()).isFalse();
 		assertThat(binder.bind("server.forward-headers-strategy", String.class).isBound()).isFalse();
+	}
+
+	// D-7 1단계는 8080 평문 경로를 남기므로 dev 쿠키 secure는 false로 두고(H-8, 2단계에서 결정),
+	// Caddy가 TLS를 종단하므로 프록시 헤더는 Caddy 고정 주소에서 온 연결만 읽는다.
+	@Test
+	@DisplayName("D7 UNIT004: Caddy 뒤 dev 프로필은 1단계 동안 Secure 쿠키를 끄고 신뢰 프록시를 한정해 프록시 헤더를 읽는다")
+	void devProfileBehindCaddy() throws IOException {
+		Binder binder = binderFor("application-dev.yml");
+
+		assertThat(binder.bind("server.servlet.session.cookie.secure", Boolean.class).get()).isFalse();
+		assertThat(binder.bind("server.forward-headers-strategy", String.class).get()).isEqualTo("native");
+		assertThat(binder.bind("server.tomcat.remoteip.internal-proxies", String.class).get())
+				.isNotBlank().startsWith("^").endsWith("$");
 	}
 
 	private static Binder binderFor(String resource) throws IOException {

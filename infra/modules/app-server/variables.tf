@@ -31,7 +31,7 @@ variable "app_port" {
 }
 
 variable "allowed_ingress_cidr" {
-  description = "app_port 인바운드를 허용할 CIDR. 프론트 개발자 IP가 유동적이라 기본값은 전체 허용이다(D-3 §5 S-2)."
+  description = "app_port 인바운드를 허용할 CIDR. 프론트 개발자 IP가 유동적이라 기본값은 전체 허용이다(D-3 §5 S-2). 443 인바운드에는 적용되지 않는다(D-7)."
   type        = string
   default     = "0.0.0.0/0"
 }
@@ -54,7 +54,7 @@ variable "ecr_repository_arn" {
 }
 
 variable "ssm_parameter_arns" {
-  description = "인스턴스 Role이 값을 읽을 SSM 파라미터의 정확한 ARN 14개 목록(DB 비밀번호, 인증 토큰 시크릿, push 설정 5개, 좌표 설정 2개, 운영자 OTP key 2개, 운영자 시드 비밀 3개)."
+  description = "인스턴스 Role이 값을 읽을 SSM 파라미터의 정확한 ARN 15개 목록(DB 비밀번호, 인증 토큰 시크릿, push 설정 5개, 좌표 설정 2개, 운영자 OTP key 2개, 운영자 시드 비밀 3개, TLS 도메인 1개)."
   type        = list(string)
 }
 
@@ -156,6 +156,11 @@ variable "operator_seed_password_parameter_name" {
 
 variable "operator_seed_totp_secret_parameter_name" {
   description = "시드 운영자 TOTP secret의 Base32 값을 담은 SSM 파라미터 이름."
+  type        = string
+}
+
+variable "tls_domain_parameter_name" {
+  description = "TLS 종단 Caddy가 쓰는 호스트명을 담은 SSM 파라미터 이름(ARN 아님). 배포 runtime이 조회하고 검증한다(D-7)."
   type        = string
 }
 

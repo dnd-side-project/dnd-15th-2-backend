@@ -177,6 +177,40 @@ PARAMETER_KEYS = PUSH_KEYS + COORDINATE_KEYS + OPERATOR_OTP_KEYS + OPERATOR_SEED
 PARAMETER_SUFFIXES = SUFFIXES + COORDINATE_SUFFIXES + OPERATOR_OTP_SUFFIXES + OPERATOR_SEED_SUFFIXES
 RUNTIME_KEYS = PARAMETER_KEYS + tuple(OPERATOR_SEED_CONSTANTS)
 BASE32_ALPHABET = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz234567")
+# TLS 종단 Caddy(D-7). app의 RUNTIME_KEYS와 섞지 않고 별도 파일 세트로 다룬다.
+# 태그와 linux/amd64를 포함한 매니페스트 리스트 digest를 함께 고정한다.
+CADDY_IMAGE = "public.ecr.aws/docker/library/caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b"
+CADDY_DATA = Path("/data/caddy")
+# VPC CIDR과 Docker 기본 주소 풀(172.17-31, 192.168/16)에 겹치지 않는 Caddy와 app 전용 대역이다.
+# application-dev.yml의 신뢰 프록시 정규식이 EDGE_CADDY 하나만 허용하므로 함께 바꿔야 한다.
+EDGE_SUBNET = "10.255.250.0/29"
+EDGE_CADDY = "10.255.250.2"
+# app이 Caddy보다 먼저 edge에 붙으므로 Docker의 동적 할당이 Caddy 고정 주소를 먼저 쓰면 Caddy 기동이
+# 주소 충돌로 실패한다. Caddy 고정 주소는 동적 풀 밖이어야 한다(게이트웨이 .1과 Caddy .2는 풀 밖).
+EDGE_POOL = "10.255.250.4/30"
+TLS_NAMES = ("tls.env", "Caddyfile", "compose.tls.yaml")
+DOMAIN_PATTERN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+CADDYFILE = "\n".join((
+    "{",
+    "\tadmin off",
+    "\tkey_type p256",
+    "\tauto_https disable_redirects",
+    "\tservers {",
+    "\t\tprotocols h1 h2",
+    "\t}",
+    "}",
+    "",
+    "{$QELLO_TLS_DOMAIN} {",
+    "\ttls {",
+    "\t\tprotocols tls1.2 tls1.3",
+    "\t\tissuer acme {",
+    "\t\t\tdir https://acme-v02.api.letsencrypt.org/directory",
+    "\t\t\tdisable_http_challenge",
+    "\t\t}",
+    "\t}",
+    "\treverse_proxy app:8080",
+    "}",
+)) + "\n"
 
 
 def run(args, data=None):
@@ -193,19 +227,31 @@ def secure_write(path, data):
         os.fsync(stream.fileno())
 
 
-def compose(directory):
+def compose(directory, tls=ROOT):
     args = ["docker", "compose", "--project-directory", str(ROOT),
             "--env-file", str(directory / ".env"), "-f", str(ROOT / "compose.yaml")]
     if (directory / "compose.push.yaml").exists():
         args += ["-f", str(directory / "compose.push.yaml")]
+    # TLS 파일은 rollback 세트와 분리되어 있어 호출자가 위치를 정한다. None이면 TLS override를 뺀다.
+    if tls is not None and (tls / "compose.tls.yaml").exists():
+        args += ["-f", str(tls / "compose.tls.yaml")]
     return args
 
 
-def effective(directory):
-    run(compose(directory) + ["config", "--quiet"])
+def effective(directory, tls=ROOT):
+    run(compose(directory, tls) + ["config", "--quiet"])
     # 고정 Compose v2.29.7의 config 직렬화는 JSON에도 dollar를 두 번 기록한다.
-    return json.loads(run(compose(directory) + ["config", "--format", "json"])
+    return json.loads(run(compose(directory, tls) + ["config", "--format", "json"])
                       .decode("utf-8").replace("$$", "$"))
+
+
+def ssm_value(region, name):
+    response = json.loads(run(["aws", "ssm", "get-parameter", "--region", region,
+                               "--name", name, "--with-decryption", "--output", "json"]))
+    value = response["Parameter"]["Value"]
+    if not isinstance(value, str) or not value.strip() or "\0" in value:
+        raise ValueError()
+    return value
 
 
 def dotenv(value):
@@ -309,6 +355,131 @@ def validate_operator_seed(values):
         raise ValueError()
 
 
+def validate_domain(value):
+    # Caddyfile 환경변수와 curl 인자로 쓰이므로 소문자 LDH 호스트명만 받는다.
+    # 와일드카드, IP 주소(숫자뿐인 마지막 label), 공백, 중괄호, 제어문자와 줄바꿈은 모두 거부한다.
+    if (not isinstance(value, str) or len(value) > 253 or DOMAIN_PATTERN.fullmatch(value) is None
+            or value.rsplit(".", 1)[1].isdigit()):
+        raise ValueError()
+    return value
+
+
+def stored_domain():
+    path = ROOT / "tls.env"
+    if not path.exists():
+        return None
+    os.chown(path, 0, 0)
+    path.chmod(0o600)
+    match = re.fullmatch(r"QELLO_TLS_DOMAIN=([^\r\n]*)\n", path.read_text(encoding="utf-8"))
+    if match is None:
+        raise ValueError()
+    return validate_domain(match[1])
+
+
+def tls_files(domain, env_path):
+    quote = json.dumps
+    return {
+        "tls.env": "QELLO_TLS_DOMAIN=" + domain + "\n",
+        "Caddyfile": CADDYFILE,
+        "compose.tls.yaml": "\n".join((
+            "services:",
+            "  app:",
+            "    networks:",
+            "      - default",
+            "      - edge",
+            "  caddy:",
+            "    image: " + quote(CADDY_IMAGE),
+            "    restart: unless-stopped",
+            "    env_file:",
+            "      - " + quote(str(env_path)),
+            "    ports:",
+            '      - "443:443/tcp"',
+            "    volumes:",
+            "      - " + quote(str(ROOT / "Caddyfile") + ":/etc/caddy/Caddyfile:ro"),
+            "      - " + quote(str(CADDY_DATA) + ":/data"),
+            "    networks:",
+            "      edge:",
+            "        ipv4_address: " + EDGE_CADDY,
+            "    logging:",
+            "      driver: json-file",
+            "      options:",
+            '        max-size: "10m"',
+            '        max-file: "3"',
+            "",
+            "networks:",
+            "  edge:",
+            "    driver: bridge",
+            "    ipam:",
+            "      config:",
+            "        - subnet: " + EDGE_SUBNET,
+            "          ip_range: " + EDGE_POOL,
+        )) + "\n",
+    }
+
+
+def stage_tls(directory, domain, env_path):
+    directory.mkdir(mode=0o700)
+    for name, data in tls_files(domain, env_path).items():
+        secure_write(directory / name, data)
+
+
+def publish_tls(directory):
+    for name in TLS_NAMES:
+        os.replace(directory / name, ROOT / name)
+
+
+def verify_tls(config, domain):
+    app = config["services"]["app"]
+    caddy = config["services"]["caddy"]
+    edge = config["networks"]["edge"]
+    ports = [(port.get("target"), str(port.get("published")), port.get("protocol"), port.get("host_ip"))
+             for port in caddy.get("ports", [])]
+    volumes = [(volume.get("type"), volume.get("source"), volume.get("target"), bool(volume.get("read_only")))
+               for volume in caddy.get("volumes", [])]
+    if (caddy.get("image") != CADDY_IMAGE
+            or ports != [(443, "443", "tcp", None)]
+            or volumes != [("bind", str(ROOT / "Caddyfile"), "/etc/caddy/Caddyfile", True),
+                           ("bind", str(CADDY_DATA), "/data", False)]
+            or set(caddy.get("networks") or {}) != {"edge"}
+            or (caddy["networks"]["edge"] or {}).get("ipv4_address") != EDGE_CADDY
+            or caddy.get("environment") != {"QELLO_TLS_DOMAIN": domain}
+            or set(app.get("networks") or {}) != {"default", "edge"}
+            or edge.get("driver") != "bridge" or edge.get("internal")
+            or (edge.get("ipam") or {}).get("config") != [{"subnet": EDGE_SUBNET, "ip_range": EDGE_POOL}]):
+        raise ValueError()
+
+
+def container_id(service):
+    return run(compose(ROOT) + ["ps", "-a", "-q", service]).decode("utf-8").strip()
+
+
+def tls_ready(domain):
+    # CA 검증을 켠 채 호스트의 443으로 보낸다. 도메인과 오류 원문은 출력하지 않는다.
+    probe = subprocess.run(["curl", "-fsS", "--max-time", "5", "--resolve", domain + ":443:127.0.0.1",
+                            "https://" + domain + "/actuator/health"],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=CLEAN_ENV)
+    return probe.returncode == 0
+
+
+def start_tls(domain):
+    CADDY_DATA.mkdir(mode=0o700, exist_ok=True)
+    os.chown(CADDY_DATA, 0, 0)
+    CADDY_DATA.chmod(0o700)
+    previous = container_id("caddy")
+    run(compose(ROOT) + ["up", "-d", "--no-deps", "caddy"])
+    created = container_id("caddy") != previous
+    for attempt in range(36):
+        if tls_ready(domain):
+            return
+        if attempt == 0 and not created:
+            # 설정이 같으면 컨테이너가 재생성되지 않아 발급 실패 뒤 backoff 중일 수 있다.
+            # 실패한 검증 한도를 아끼려고 첫 probe가 실패했을 때 한 번만 재기동한다.
+            run(compose(ROOT) + ["restart", "caddy"])
+        if attempt < 35:
+            time.sleep(5)
+    raise ValueError()
+
+
 def stage_pair(directory, pair):
     directory.mkdir(mode=0o700)
     for name in (".env", "compose.push.yaml"):
@@ -366,12 +537,25 @@ def deploy(settings):
             before = json.loads(pending.read_text(encoding="utf-8"))
             stage_pair(work / "interrupted", before)
             publish(work / "interrupted", before)
-        old_config = effective(ROOT) if before[".env"] is not None else None
+        # 기존 app 설정 검증은 TLS 구성과 무관해야 하므로 TLS override 없이 읽는다.
+        old_config = effective(ROOT, None) if before[".env"] is not None else None
         if old_config is not None and any(not old_config["services"]["app"]["environment"].get(key)
                                           for key in ("QELLO_DB_PASSWORD", "QELLO_AUTH_ACCESS_TOKEN_SECRET")):
             raise ValueError()
         image = settings["image"]
         stage = "secrets"
+        if rollback:
+            # 롤백은 SSM을 조회하지 않고 기존 tls.env의 도메인을 그대로 쓴다. TLS 적용 전 호스트에는 없다.
+            domain = stored_domain()
+        else:
+            # publish 전에 조회하고 검증해, 조회 실패가 기존 구성을 건드리지 않게 한다.
+            domain = validate_domain(ssm_value(
+                settings["region"],
+                settings.get("tls_domain_parameter") or settings["prefix"] + "/tls-domain"))
+        tls_stage = None
+        if domain is not None:
+            tls_stage = work / "tls"
+            stage_tls(tls_stage, domain, tls_stage / "tls.env")
         if rollback:
             candidates = [before]
             if not recovering and previous.exists():
@@ -382,7 +566,7 @@ def deploy(settings):
                     continue
                 location = work / ("candidate-" + str(index))
                 stage_pair(location, candidate)
-                candidate_config = effective(location)
+                candidate_config = effective(location, tls_stage)
                 if candidate_config["services"]["app"]["image"] == image:
                     chosen, expected = candidate, candidate_config
                     break
@@ -395,12 +579,7 @@ def deploy(settings):
                 names = dict(zip(PARAMETER_KEYS, [settings["prefix"] + "/" + suffix
                                                  for suffix in PARAMETER_SUFFIXES]))
             for key, name in names.items():
-                response = json.loads(run(["aws", "ssm", "get-parameter", "--region", settings["region"],
-                                           "--name", name, "--with-decryption", "--output", "json"]))
-                value = response["Parameter"]["Value"]
-                if not isinstance(value, str) or not value.strip() or "\0" in value:
-                    raise ValueError()
-                values[key] = value
+                values[key] = ssm_value(settings["region"], name)
             values.update(OPERATOR_SEED_CONSTANTS)
             validate_push(values)
             validate_coordinate(values)
@@ -414,10 +593,12 @@ def deploy(settings):
             expected = None
         stage = "validate"
         stage_pair(work / "next", chosen)
-        candidate_config = effective(work / "next")
+        candidate_config = effective(work / "next", tls_stage)
         app = candidate_config["services"]["app"]
         if app["image"] != image:
             raise ValueError()
+        if domain is not None:
+            verify_tls(candidate_config, domain)
         if rollback:
             if candidate_config != expected:
                 raise ValueError()
@@ -436,16 +617,20 @@ def deploy(settings):
         stage = "pull"
         password = run(["aws", "ecr", "get-login-password", "--region", settings["region"]])
         run(["docker", "login", "--username", "AWS", "--password-stdin", image.split("/", 1)[0]], password)
-        run(compose(work / "next") + ["pull", "app"])
+        run(compose(work / "next", tls_stage) + ["pull", "app"] + (["caddy"] if domain is not None else []))
         if settings.get("fresh", False):
-            run(compose(work / "next") + ["pull", "db"])
+            run(compose(work / "next", tls_stage) + ["pull", "db"])
         stage = "publish"
+        if domain is not None:
+            stage_tls(work / "live", domain, ROOT / "tls.env")
         stage_pair(work / "restore", before)
         secure_write(work / "pending.json", json.dumps(before, ensure_ascii=False))
         os.replace(work / "pending.json", pending)
         published = True
         publish(work / "next", chosen)
-        if effective(ROOT) != candidate_config:
+        if domain is not None:
+            publish_tls(work / "live")
+        if effective(ROOT, ROOT if domain is not None else None) != candidate_config:
             raise ValueError()
         stage = "start"
         if settings.get("fresh", False):
@@ -471,6 +656,13 @@ def deploy(settings):
             pending.unlink()
         except OSError:
             print("[qello] runtime cleanup REQUIRED", file=sys.stderr)
+        # app 커밋 뒤의 별도 단계다. 실패해도 커밋과 백업은 되돌리지 않고 pending도 남기지 않아
+        # 다음 일반 배포와 rollback이 막히지 않는다(D-7 SEC-R2-01).
+        if domain is not None:
+            stage = "tls"
+            start_tls(domain)
+        else:
+            print("[qello] runtime tls SKIPPED")
         print("[qello] runtime complete OK")
     except Exception:
         # AWS/JSON/Compose 예외에는 비밀값이 포함될 수 있어 원문을 로그에 남기지 않는다.
@@ -498,6 +690,7 @@ sys.exit(deploy({
     "fresh": True,
     "region": ${jsonencode(aws_region)},
     "image": ${jsonencode("${ecr_registry}/${ecr_repository_name}:${app_image_tag}")},
+    "tls_domain_parameter": ${jsonencode(tls_domain_parameter_name)},
     "defaults": {
         "QELLO_DB_NAME": "qello",
         "QELLO_DB_USERNAME": "qello",

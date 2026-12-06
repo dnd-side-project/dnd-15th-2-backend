@@ -397,6 +397,35 @@ variable "operator_seed_totp_secret_version" {
   }
 }
 
+# D-7: 값 자체는 비밀이 아니지만 repository variable은 로그에서 마스킹되지 않는다(#255).
+# 호스트명은 runtime이 Caddy 환경변수로 쓰므로 소문자 LDH 형식만 받는다. 오류 메시지에 값을 싣지 않는다.
+variable "tls_domain" {
+  description = "test-server의 HTTPS 호스트명(소문자 LDH, 점 1개 이상, 253자 이하, label 63자 이하). 와일드카드와 IP 주소는 허용하지 않는다. 보호된 Environment 입력으로만 제공한다."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+
+  validation {
+    condition = (
+      length(var.tls_domain) <= 253
+      && can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.tls_domain))
+      && !can(regex("\\.[0-9]+$", var.tls_domain))
+    )
+    error_message = "tls_domain은 소문자 LDH label 2개 이상의 호스트명이어야 하며 전체 253자, label 63자 이하이고 마지막 label이 숫자뿐이면 안 된다."
+  }
+}
+
+variable "tls_domain_version" {
+  description = "tls_domain 갱신 시 증가시키는 value_wo_version."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.tls_domain_version >= 1 && floor(var.tls_domain_version) == var.tls_domain_version
+    error_message = "tls_domain_version은 1 이상의 정수여야 한다."
+  }
+}
+
 variable "tags" {
   description = "이 스택이 생성하는 리소스에 공통으로 적용할 태그. infra-apply 역할의 IAM 권한 조건(aws:ResourceTag/Project)이 이 태그를 전제로 한다."
   type        = map(string)

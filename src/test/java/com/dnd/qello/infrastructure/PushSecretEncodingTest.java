@@ -2,13 +2,26 @@ package com.dnd.qello.infrastructure;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.bind.PropertySourcesPlaceholdersResolver;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.io.ClassPathResource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * <pre>
@@ -30,6 +43,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * Source scenario: TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY-UNIT-006
  * Source scenario: TEST-PLAN-GH-400-OPERATOR-OTP-DEPLOY-UNIT-007
  * D-9 scenarios added at: 2026-12-04T15:07:53+09:00
+ * Source scenario: TEST-PLAN-GH-394-TEST-SERVER-HTTPS-UNIT-001 (added 2026-12-04T03:59:02+09:00)
+ * Source scenario: TEST-PLAN-GH-394-TEST-SERVER-HTTPS-UNIT-002 (added 2026-12-04T03:59:02+09:00)
+ * Source scenario: TEST-PLAN-GH-394-TEST-SERVER-HTTPS-UNIT-003 (added 2026-12-04T03:59:02+09:00)
  * </pre>
  */
 class PushSecretEncodingTest {
@@ -398,7 +414,228 @@ class PushSecretEncodingTest {
 				""");
 	}
 
-	private void run(String scenario) throws Exception {
+	private static final String DOMAIN_MARKER = "qello-unit-d7";
+
+	@Test
+	@DisplayName("D7 UNIT001: TLS 도메인은 소문자 LDH 호스트명만 통과하고 오류와 출력에 입력 원문을 남기지 않는다")
+	void tlsDomainValidation() throws Exception {
+		String output = run("""
+				marker = "%s"
+				validate_domain = runtime["validate_domain"]
+				def label(size):
+				    return "a" * size
+				host = "dev-api." + marker + ".example.test"
+				accepted = [
+				    host, "a.example.test", "xn--bcher-kva.example.test", "123." + marker + ".example.test",
+				    "a-b.example.test", label(63) + ".example.test",
+				    ".".join((label(63), label(63), label(63), label(61))),
+				]
+				assert len(accepted[-1]) == 253
+				for value in accepted:
+				    assert validate_domain(value) == value
+				rejected = [
+				    "Dev-Api." + marker + ".Example.Test", host.upper(), "dev-api." + marker + ".example.TEST",
+				    host + ".", "*." + marker + ".example.test", "*.example.test",
+				    "192.0.2.10", "203.0.113.7", "2001:db8::1", "[2001:db8::1]", "::1",
+				    "", " ", "\\t", " " + host, host + " ", "dev api." + marker + ".example.test",
+				    host + "\\n", host + "\\r", host + "\\r\\n", "\\n" + host, host[:8] + "\\n" + host[8:],
+				    host + "{", "{" + host + "}", host + "}", "$" + host, "dev-api.${HOME}.example.test",
+				    "{$QELLO_TLS_DOMAIN}", "'" + host + "'", '"' + host + '"', host + "'",
+				    ".".join((label(63), label(63), label(63), label(62))),
+				    label(64) + "." + marker + ".example.test",
+				    "-" + host, "dev-api-." + marker + ".example.test", "dev-api.-" + marker + ".example.test",
+				    "dev-api.." + marker + ".example.test", "." + host, "localhost", marker,
+				    "dev-api." + marker + ".123", "dev_api." + marker + ".example.test",
+				    "d" + chr(233) + "v-api." + marker + ".example.test", host + chr(0), chr(0),
+				    host + ":443", host + "/actuator", "https://" + host,
+				    marker + ".example.test\\n:80 {\\n\\treverse_proxy fixture.invalid:80\\n}",
+				    None, 7, host.encode(), [host],
+				]
+				assert len(".".join((label(63), label(63), label(63), label(62)))) == 254
+				for index, value in enumerate(rejected):
+				    output = io.StringIO()
+				    with redirect_stdout(output), redirect_stderr(output):
+				        try:
+				            validate_domain(value)
+				        except ValueError as error:
+				            assert error.args == (), "domain error carries arguments at " + str(index)
+				            assert marker not in str(error) and marker not in repr(error)
+				        else:
+				            raise AssertionError("invalid domain accepted at " + str(index))
+				    assert output.getvalue() == "", "domain validation wrote output at " + str(index)
+				""".formatted(DOMAIN_MARKER));
+
+		assertFalse(output.contains(DOMAIN_MARKER), "domain marker leaked to process output");
+	}
+
+	// D7 UNIT002 두 경로가 함께 쓰는 deploy() 가로채기 준비. %s는 DOMAIN_MARKER로 채운다.
+	private static final String TLS_SEPARATION = """
+			import os, re, tempfile
+			marker = "%s"
+			domain = "dev-api." + marker + ".example.test"
+			parameter_keys = (
+			    "QELLO_NOTIFICATION_PUSH_TOKEN_CURRENT_KEY_ID",
+			    "QELLO_NOTIFICATION_PUSH_TOKEN_CURRENT_ENCRYPTION_KEY_BASE64",
+			    "QELLO_NOTIFICATION_PUSH_TOKEN_FINGERPRINT_KEY_BASE64",
+			    "QELLO_NOTIFICATION_PUSH_FCM_PROJECT_ID",
+			    "QELLO_NOTIFICATION_PUSH_FCM_CREDENTIAL_JSON",
+			    "QELLO_COORDINATE_CURRENT_KEY_ID",
+			    "QELLO_COORDINATE_CURRENT_KEY_BASE64",
+			    "QELLO_OPERATOR_OTP_CURRENT_KEY_ID",
+			    "QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64",
+			    "QELLO_AUTH_OPERATOR_SEED_LOGIN_ID",
+			    "QELLO_AUTH_OPERATOR_SEED_PASSWORD",
+			    "QELLO_AUTH_OPERATOR_SEED_TOTP_SECRET",
+			)
+			# app override에는 SSM 값 뒤에 D-9 시드 상수가 붙는다. constants는 OPERATOR 픽스처의 독립 기대값이다.
+			runtime_keys = parameter_keys + tuple(constants)
+			suffixes = runtime["PARAMETER_SUFFIXES"]
+			# deploy()가 실제로 만드는 SSM 이름과 .env 후보를 본다. 권한과 소유권 호출만 대체하고
+			# 첫 stage_pair(검증 후보 기록)에서 멈춰 Docker·Compose·게시 단계에 닿지 않는다.
+			os.geteuid = lambda: 0
+			os.chown = lambda *args, **kwargs: None
+			os.fchown = lambda *args, **kwargs: None
+			class Stop(Exception):
+			    pass
+			secrets = {**values, **coordinate, **otp, **seed}
+			def exercise(settings, store):
+			    sandbox = Path(tempfile.mkdtemp(dir=os.environ["HOME"]))
+			    runtime["ROOT"] = sandbox / "root"
+			    runtime["STATE"] = runtime["ROOT"] / ".runtime"
+			    requested, captured = [], {}
+			    def fake_ssm(region, name):
+			        requested.append(name)
+			        return store[name]
+			    def capture(directory, pair):
+			        captured.update(pair)
+			        raise Stop()
+			    runtime["ssm_value"] = fake_ssm
+			    runtime["stage_pair"] = capture
+			    output = io.StringIO()
+			    with redirect_stdout(output), redirect_stderr(output):
+			        status = runtime["deploy"](settings)
+			    assert status == 1 and output.getvalue() == "[qello] runtime validate FAILED\\n", "unexpected stop"
+			    assert not any((runtime["ROOT"] / name).exists()
+			                   for name in (".env", "compose.push.yaml") + runtime["TLS_NAMES"])
+			    return requested, captured
+			def assert_separated(captured, expected_keys):
+			    env, override = captured[".env"], captured["compose.push.yaml"]
+			    env_keys = re.findall(r"^([A-Z0-9_]+)=", env, re.M)
+			    assert env_keys == expected_keys, "env keys " + ",".join(env_keys)
+			    override_keys = re.findall(r"^      ([A-Z0-9_]+): ", override, re.M)
+			    assert override_keys == list(runtime_keys), "override keys " + ",".join(override_keys)
+			    assert all(domain not in text and "QELLO_TLS_DOMAIN" not in text for text in (env, override))
+			""";
+
+	@Test
+	@DisplayName("D7 UNIT002: tls-domain은 app .env 키 묶음과 분리되어 prefix 아래 한 이름으로 먼저 조회된다 (workflow 경로)")
+	void tlsDomainParameterSeparation() throws Exception {
+		String output = runTlsSeparation(
+				"""
+						assert runtime["PARAMETER_KEYS"] == parameter_keys and runtime["RUNTIME_KEYS"] == runtime_keys
+						assert suffixes == (
+						    "push-token-current-key-id", "push-token-current-encryption-key",
+						    "push-token-fingerprint-key", "push-fcm-project-id", "push-fcm-credential-json",
+						    "coordinate-current-key-id", "coordinate-current-key",
+						    "operator-otp-current-key-id", "operator-otp-current-key",
+						    "operator-seed-login-id", "operator-seed-password", "operator-seed-totp-secret",
+						)
+						assert all("tls" not in name.lower() and "domain" not in name.lower()
+						           for name in runtime_keys + suffixes)
+						assert not set(runtime["TLS_NAMES"]) & {".env", "compose.push.yaml"}
+						prefix = "/fixture/test-server"
+						workflow_store = {prefix + "/tls-domain": domain}
+						workflow_store.update({prefix + "/" + suffix: secrets[key] for key, suffix in zip(parameter_keys, suffixes)})
+						requested, captured = exercise(
+						    {"region": "fixture-region", "image": "fixture.invalid/app:new", "prefix": prefix}, workflow_store)
+						assert requested == [prefix + "/tls-domain"] + [prefix + "/" + suffix for suffix in suffixes]
+						assert_separated(captured, list(runtime_keys) + ["APP_IMAGE"])
+						""");
+
+		assertFalse(output.contains(DOMAIN_MARKER), "domain marker leaked to process output");
+	}
+
+	@Test
+	@DisplayName("D7 UNIT002: tls-domain은 app .env 키 묶음과 분리되어 부팅 설정이 지정한 한 이름으로 먼저 조회된다 (부팅 경로)")
+	void tlsDomainBootParameterSeparation() throws Exception {
+		String output = runTlsSeparation(
+				"""
+						parameters = {"QELLO_DB_PASSWORD": "/fixture/boot/db", "QELLO_AUTH_ACCESS_TOKEN_SECRET": "/fixture/boot/auth"}
+						parameters.update({key: "/fixture/boot/" + key.lower() for key in parameter_keys})
+						boot_store = {"/fixture/boot/tls": domain, "/fixture/boot/db": "fixture-db", "/fixture/boot/auth": "fixture-auth"}
+						boot_store.update({"/fixture/boot/" + key.lower(): secrets[key] for key in parameter_keys})
+						requested, captured = exercise({
+						    "fresh": True, "region": "fixture-region", "image": "fixture.invalid/app:new",
+						    "tls_domain_parameter": "/fixture/boot/tls", "defaults": {"QELLO_DB_NAME": "qello"},
+						    "parameters": parameters,
+						}, boot_store)
+						assert requested == ["/fixture/boot/tls"] + list(parameters.values())
+						assert_separated(captured, ["QELLO_DB_NAME"] + list(parameters) + list(constants) + ["APP_IMAGE"])
+						""");
+
+		assertFalse(output.contains(DOMAIN_MARKER), "domain marker leaked to process output");
+	}
+
+	private String runTlsSeparation(String scenario) throws Exception {
+		return run(OPERATOR + (TLS_SEPARATION + scenario).formatted(DOMAIN_MARKER));
+	}
+
+	@Test
+	@DisplayName("D7 UNIT003: dev internal-proxies 정규식은 edge subnet 안·동적 풀 밖의 Caddy 고정 주소 하나와만 맞는다")
+	void edgeProxyAddressConsistency() throws Exception {
+		String output = run(
+				"""
+						import ipaddress, re
+						generated = runtime["tls_files"]("dev-api.%s.example.test", Path("/fixture/tls.env"))["compose.tls.yaml"]
+						def single(pattern):
+						    found = re.findall(pattern, generated, re.M)
+						    assert len(found) == 1, "generated compose field count"
+						    return found[0]
+						assert single(r"^ +ipv4_address: (\\S+)$") == runtime["EDGE_CADDY"]
+						assert single(r"^ +- subnet: (\\S+)$") == runtime["EDGE_SUBNET"]
+						assert single(r"^ +ip_range: (\\S+)$") == runtime["EDGE_POOL"]
+						subnet = ipaddress.ip_network(runtime["EDGE_SUBNET"])
+						pool = ipaddress.ip_network(runtime["EDGE_POOL"])
+						caddy = ipaddress.ip_address(runtime["EDGE_CADDY"])
+						assert caddy in subnet and pool.subnet_of(subnet) and caddy not in pool
+						# Docker는 subnet의 첫 host를 gateway로 쓴다. network·broadcast 주소도 컨테이너에 줄 수 없다.
+						assert caddy not in (subnet.network_address, subnet.broadcast_address, next(subnet.hosts()))
+						for docker_default in ("172.16.0.0/12", "192.168.0.0/16"):
+						    assert not subnet.overlaps(ipaddress.ip_network(docker_default))
+						print("EDGE_CADDY=" + str(caddy))
+						print("EDGE_SUBNET_ADDRESSES=" + ",".join(str(address) for address in subnet))
+						"""
+						.formatted(DOMAIN_MARKER));
+		Map<String, String> constants = new HashMap<>();
+		output.lines().map(line -> line.split("=", 2)).forEach(pair -> constants.put(pair[0], pair[1]));
+		String caddy = constants.get("EDGE_CADDY");
+		List<String> others = new ArrayList<>(List.of(constants.get("EDGE_SUBNET_ADDRESSES").split(",")));
+		assertTrue(others.remove(caddy), "Caddy address is outside the generated edge subnet list");
+		others.addAll(List.of("10.255.250.20", "110.255.250.2", "127.0.0.1", "10.0.0.1", "172.16.0.1",
+				"172.17.0.1", "192.168.0.1", caddy + "0", "1" + caddy, caddy.replace('.', 'x'), " " + caddy, ""));
+
+		Binder dev = binderFor("application-dev.yml");
+		assertEquals("native", dev.bind("server.forward-headers-strategy", String.class).get());
+		Pattern internalProxies = Pattern.compile(
+				dev.bind("server.tomcat.remoteip.internal-proxies", String.class).get());
+
+		// Tomcat RemoteIpValve는 matches()로 비교한다. find()까지 막아 anchor 없는 정규식으로의 회귀도 잡는다.
+		assertTrue(internalProxies.matcher(caddy).matches(), "internal-proxies does not match EDGE_CADDY");
+		for (String address : others) {
+			assertFalse(internalProxies.matcher(address).matches(), () -> "trusted unexpected address " + address);
+			assertFalse(internalProxies.matcher(address).find(), () -> "unanchored match for " + address);
+		}
+	}
+
+	private static Binder binderFor(String resource) throws java.io.IOException {
+		var documents = new YamlPropertySourceLoader().load(resource,
+				new ClassPathResource(resource));
+		MutablePropertySources sources = new MutablePropertySources();
+		documents.forEach(sources::addLast);
+		return new Binder(ConfigurationPropertySources.from(sources), new PropertySourcesPlaceholdersResolver(sources));
+	}
+
+	private String run(String scenario) throws Exception {
 		Path output = temporary.resolve("python-output");
 		ProcessBuilder builder = new ProcessBuilder("python3", "-c", RUNTIME + scenario);
 		String path = builder.environment().get("PATH");
@@ -418,5 +655,6 @@ class PushSecretEncodingTest {
 			process.descendants().forEach(ProcessHandle::destroyForcibly);
 			process.destroyForcibly();
 		}
+		return Files.readString(output);
 	}
 }

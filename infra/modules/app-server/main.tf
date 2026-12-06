@@ -2,10 +2,12 @@ data "aws_region" "current" {}
 data "aws_caller_identity" "current" {}
 
 # --- Security Group ---------------------------------------------------------
-# 인바운드는 app_port 하나만 연다. 22번 포트는 열지 않고 SSM Session Manager로만
-# 접속한다(D-3 §5). 아웃바운드는 ECR·SSM·S3 호출에 필요한 443만 허용해
-# 최소화한다(D-3 §5 "네트워크 제한").
+# 인바운드는 app_port와 443(D-7 TLS 종단)만 연다. 22번 포트는 열지 않고 SSM
+# Session Manager로만 접속한다(D-3 §5). 아웃바운드는 ECR·SSM·S3·ACME 호출에
+# 필요한 443만 허용해 최소화한다(D-3 §5 "네트워크 제한").
 
+# description은 ForceNew 속성이라 바꾸면 보안 그룹이 교체되어 인스턴스 연결이
+# 끊긴다. 현재 의미(app_port와 443 인바운드)와 문구가 다르지만 그대로 둔다(D-7 R-7).
 resource "aws_security_group" "this" {
   name        = "${var.project_prefix}-${var.name}-sg"
   description = "Test server inbound app_port, outbound HTTPS only"
@@ -36,6 +38,18 @@ resource "aws_vpc_security_group_ingress_rule" "app_port" {
   to_port           = var.app_port
   ip_protocol       = "tcp"
   cidr_ipv4         = var.allowed_ingress_cidr
+}
+
+# 443을 특정 CIDR로 좁히면 안 된다. Let's Encrypt의 TLS-ALPN-01 검증과 갱신 검증은
+# CA의 가변 출발지에서 들어오고 80은 열지 않으므로, 좁히면 인증서 발급과 갱신이
+# 실패한다(D-7 §2). 공개 API의 정상 구성이라 SECURITY-EXCEPTION 대상이 아니다.
+resource "aws_vpc_security_group_ingress_rule" "https" {
+  security_group_id = aws_security_group.this.id
+  description       = "Public HTTPS to the TLS reverse proxy (see D-7)"
+  from_port         = 443
+  to_port           = 443
+  ip_protocol       = "tcp"
+  cidr_ipv4         = "0.0.0.0/0"
 }
 
 resource "aws_vpc_security_group_egress_rule" "https" {
@@ -261,6 +275,7 @@ resource "aws_instance" "this" {
     operator_seed_totp_secret_parameter_name         = var.operator_seed_totp_secret_parameter_name
     media_bucket_name                                = var.media_bucket_name
     spring_profiles_active                           = var.spring_profiles_active
+    tls_domain_parameter_name                        = var.tls_domain_parameter_name
     compose_version                                  = var.compose_version
   }))
   user_data_replace_on_change = false

@@ -5,6 +5,7 @@ Infrastructure Design Report `docs/reports/infrastructure/gh-229-D-3.md`
 (DESIGN-ID `D-3`, GitHub Issue #229 설계, #233 구현)를 따른다.
 Push secret 주입은 승인된 `docs/reports/infrastructure/gh-364-D-5.md`(D-5, #364)를 따른다.
 좌표 key 주입은 승인된 `docs/reports/infrastructure/gh-390-D-6.md`(D-6, #390)를 따른다.
+HTTPS(TLS 종단)는 승인된 `docs/reports/infrastructure/gh-394-D-7.md`(D-7, #394)를 따른다.
 
 ## 리소스
 
@@ -15,7 +16,7 @@ Push secret 주입은 승인된 `docs/reports/infrastructure/gh-364-D-5.md`(D-5,
 | Elastic IP | 프론트엔드가 접근하는 고정 공인 IP |
 | 데이터 EBS 볼륨(gp3, 10 GiB) | PostGIS 데이터 전용. 인스턴스와 분리, `prevent_destroy` |
 | ECR 리포지토리 | 백엔드 이미지. 최근 `ecr_max_image_count`개만 보존 |
-| SSM SecureString 파라미터 14개 | 기존 DB·access token 2개, D-5 push 설정 5개, D-6 좌표 current 설정 2개, D-9 운영자 OTP key 2개·시드 비밀 3개. `value_wo`로 값을 전달한다 |
+| SSM SecureString 파라미터 15개 | 기존 DB·access token 2개, D-5 push 설정 5개, D-6 좌표 current 설정 2개, D-9 운영자 OTP key 2개·시드 비밀 3개, D-7 TLS 호스트명 1개. `value_wo`로 값을 전달한다 |
 | EventBridge Scheduler | 매일 새벽 3시 EC2 자동 정지(H-1). 자동 시작은 없다 |
 | SSM 문서 + State Manager association | D-8 서버 백신. ClamAV 1.4를 설치·구성하고 매일 06:00 KST(State Manager cron을 UTC로 해석한다는 가정, apply 후 첫 정기 실행 시각으로 확인)에 다시 적용·판정한다. 모듈의 `enable_antivirus`(기본 true) |
 
@@ -109,14 +110,14 @@ key ID·AES·HMAC을 배포마다 재생성하지 않는다. 암호화·fingerpr
    명령으로 `.env`와 `compose.push.yaml`을 staging·검증·게시한다. 인스턴스를 교체하거나
    user_data 전체를 재실행하지 않는다.
 4. 새 다섯 설정의 존재·형식·JSON 파싱, app health, 기존 DB·access token과 데이터 볼륨 보존,
-   SSM Agent Run Command 배포 경로, 허용 목록(현재 14개) 밖 read/decrypt 거부 및 기존 S3 key 접근을
+   SSM Agent Run Command 배포 경로, 허용 목록(현재 15개) 밖 read/decrypt 거부 및 기존 S3 key 접근을
    승인된 환경에서 검증한다. 값·실제 식별자·전체 Compose config를 로그에 출력하지 않는다.
 5. #364의 apply와 기존 인스턴스 다섯 설정 주입 검증이 끝난 뒤에만 #365를 main에 병합한다.
    provider와 worker 활성화는 #366의 별도 범위다.
 
 `AmazonSSMManagedInstanceCore`는 유지한다. 그 정책의 광역 파라미터 read를 좁은 Allow만으로
-제한할 수 없어 runtime role에 허용 14개 밖 `GetParameter`·`GetParameters`의 명시적 Deny를
-둔다. 복호화 Deny는 SSM 기본 key와 그 14개 encryption context에만 적용하며 S3 key는
+제한할 수 없어 runtime role에 허용 15개 밖 `GetParameter`·`GetParameters`의 명시적 Deny를
+둔다. 복호화 Deny는 SSM 기본 key와 그 15개 encryption context에만 적용하며 S3 key는
 건드리지 않는다. 실제 IAM·Run Command 동작은 정적 validate만으로 증명되지 않는다.
 
 부팅 정의는 EC2 user data의 16 KiB 제한 때문에 `base64gzip`으로 압축해
@@ -274,6 +275,74 @@ OTP key는 current만 두며 previous 슬롯과 회전은 별도 설계 전까�
 롤백은 위 Push 배포 롤백과 같은 경로를 쓴다. #397 병합 뒤에는 OTP key 설정을 제거하지 않는다.
 OTP key 파라미터를 삭제하려면 `prevent_destroy` 해제를 별도로 승인받는다.
 
+## HTTPS 적용 (D-7)
+
+호스트의 Caddy 컨테이너가 443에서 TLS 1.2 이상을 종단하고 app 컨테이너로 프록시한다.
+인증서는 Let's Encrypt가 TLS-ALPN-01로 발급·갱신하며 ACME 계정 키와 인증서는 데이터 볼륨의
+`/data/caddy`(root 전용)에 저장한다. 80은 열지 않는다. 비용 증분은 0 USD다.
+적용은 두 단계 PR로 나눈다. 이 문서는 1단계 구현을 다룬다. 2단계(8080 인바운드 규칙과
+`SECURITY-EXCEPTION` 삭제, app 루프백 게시, dev 세션 쿠키 `secure`)는 1단계의 HTTPS 확인 뒤 별도 PR로 낸다.
+
+1단계가 바꾸는 것은 443 인바운드 규칙 1개, `tls-domain` SSM 파라미터 1개, 인스턴스 Role의
+SSM 조회 목록(14개에서 15개), 배포 runtime과 `application-dev.yml`의 프록시 설정이다. 8080 규칙과
+app 게시 범위는 그대로라서 TLS가 실패해도 기존 평문 경로로 서비스가 이어진다.
+
+### 사전 준비 (사람)
+
+1. 도메인 등록 기관 DNS에 `<dev-api-domain>` A 레코드(Elastic IP)와 CAA 레코드
+   `0 issue "letsencrypt.org"`, `0 issuewild ";"`를 둔다. AAAA 레코드는 두지 않는다. AAAA가 있으면
+   Let's Encrypt가 IPv6로 검증을 시도해 실패한다. `dig`로 전파를 확인한다.
+2. SSM 세션에서 `docker compose version`이 v2.24.4 이상인지, `docker info`의 daemon `iptables`가 기본값(true)인지
+   확인한다(2단계 `!override`와 프록시 신뢰 전제).
+3. `infrastructure-apply` Environment secret `TF_VAR_TLS_DOMAIN`에 호스트명을 등록한다.
+   repository variable은 로그에서 마스킹되지 않으므로 쓰지 않는다. 형식은 소문자 LDH 호스트명이며
+   와일드카드와 IP 주소는 `tls_domain` validation과 runtime 검사가 모두 거부한다.
+
+| Terraform 입력 | infrastructure-apply Environment secret | 의미 |
+| --- | --- | --- |
+| `tls_domain` | `TF_VAR_TLS_DOMAIN` | HTTPS 호스트명. `sensitive`와 `ephemeral`이며 `value_wo`로만 전달 |
+| `tls_domain_version` | 없음(기본값 1) | 값을 바꿀 때 증가시키는 `value_wo_version` |
+
+### 적용 순서
+
+1. 사전 준비 1~3을 끝낸다.
+2. 1단계 PR을 병합하고 보호 workflow로 apply한다. 병합 직후 main push 자동 배포가 한 번 실행되는데,
+   apply 전이라 `tls-domain` 조회가 publish 전에 실패하고 기존 구성은 그대로 유지된다. 예상된 실패다.
+3. apply 뒤 배포 workflow를 `image_sha` 없이 수동 dispatch한다. runtime이 app 배포를 커밋한 다음 Caddy를 기동하고
+   `https://<dev-api-domain>/actuator/health`가 CA 검증을 통과해야 성공한다.
+4. D-7 §10 확인 절차 1~5, 8을 수행하고 클라이언트 base URL을 `https://<dev-api-domain>`으로 전환하도록 공지한다.
+5. 2단계 PR로 8080 규칙을 삭제하고 배포 dispatch로 app을 루프백 게시로 전환한다. 확인 절차 6~7을 수행한다.
+   `SECURITY-EXCEPTION` 만료일 2026-12-31 전에 끝낸다.
+
+확인 절차의 명령과 판정 기준은 `docs/reports/infrastructure/gh-394-D-7.md` §10에 있다.
+결과에는 성공 여부와 날짜만 남기고 실제 도메인·IP는 저장소에 기록하지 않는다.
+
+### 배포 실패와 롤백
+
+- TLS 단계(`runtime tls FAILED`)가 실패해도 app 배포는 이미 커밋되어 `pending.json`이 남지 않는다. DNS·CAA를
+  고치고 `dig`로 전파를 확인한 뒤 일반 배포를 다시 실행한다. Let's Encrypt의 실패 검증 한도(같은 계정·호스트명
+  시간당 5회)가 있어 확인 없이 반복 배포하지 않는다. 설정이 같아 Caddy가 재생성되지 않았다면 첫 probe가 실패할 때만
+  runtime이 Caddy를 한 번 재기동한다.
+- 이미지 rollback(`image_sha` 지정)은 SSM을 조회하지 않고 기존 `tls.env`를 그대로 쓰며 TLS 파일을 템플릿에서 다시
+  만든다. rollback 세트(`.env`, `compose.push.yaml`)와 분리되어 있어 Caddy 구성이 TLS 이전으로 되돌아가지 않는다.
+  TLS를 적용한 적 없는 호스트의 rollback은 `runtime tls SKIPPED`로 끝난다.
+- TLS 자체를 철회하려면 1단계 revert PR과 보호 apply, 이어서 runtime을 되돌린 배포를 실행하고 사람이
+  `docker compose rm -sf caddy`로 컨테이너를 내린다. 8080 규칙이 남아 있는 동안에는 평문 경로로 돌아간다.
+  2단계 이후 평문 복귀는 2단계 revert와 `SECURITY-EXCEPTION` 재승인이 필요하다.
+
+### 월간 점검
+
+자동 만료 알림은 없다(비용 상한). 월 1회 SSM 세션 또는 로컬에서 남은 기간이 10일 미만인지 확인한다.
+
+```bash
+openssl s_client -connect <dev-api-domain>:443 -servername <dev-api-domain> </dev/null 2>/dev/null \
+  | openssl x509 -noout -checkend 864000
+```
+
+`Certificate will not expire`가 나와야 한다. Caddy는 남은 수명의 약 1/3에서 갱신하므로 30일 기준은 정상 상태에서도
+오탐한다. 인스턴스가 꺼져 있던 기간에 갱신 창이 지났다면 시작 후 `docker compose logs caddy`를 확인하고 필요하면
+Caddy를 재시작한다.
+
 ## 값 갱신
 
 `db_password`나 `auth_token_secret`을 바꿀 때는 같은 값을 다시 넣어도
@@ -321,7 +390,7 @@ apply 후 신고서 증빙은 다음 순서로 캡처한다. 상세 절차와 �
 ## 알려진 제약
 
 - 8080은 TLS 없이 평문 HTTP로 전체 공개된다(`SECURITY-EXCEPTION`,
-  설계 보고서 §5 S-1). 테스트 계정과 테스트 데이터만 사용한다.
+  설계 보고서 §5 S-1). 테스트 계정과 테스트 데이터만 사용한다. D-7 2단계가 적용되면 이 규칙을 닫는다(만료 2026-12-31).
 - 이 스택만으로는 애플리케이션이 정상 기동하지 않을 수 있다.
   `application.yml`의 알림(FCM) 관련 설정 등 기본값이 없는 속성이
   남아 있으면 컨테이너가 크래시 루프에 빠진다. dev 프로파일로 이 속성들을

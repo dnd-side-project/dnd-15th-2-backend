@@ -16,6 +16,7 @@ locals {
   operator_seed_login_id_parameter_name            = "${local.ssm_parameter_path_prefix}/operator-seed-login-id"
   operator_seed_password_parameter_name            = "${local.ssm_parameter_path_prefix}/operator-seed-password"
   operator_seed_totp_secret_parameter_name         = "${local.ssm_parameter_path_prefix}/operator-seed-totp-secret"
+  tls_domain_parameter_name                        = "${local.ssm_parameter_path_prefix}/tls-domain"
 }
 
 # --- 네트워크 -----------------------------------------------------------------
@@ -260,6 +261,20 @@ resource "aws_ssm_parameter" "operator_seed_totp_secret" {
   tags = var.tags
 }
 
+# D-7: TLS 종단 Caddy가 쓰는 호스트명이다. 비밀값은 아니지만 repository variable은 로그에서
+# 마스킹되지 않아(#255) Environment secret으로 받는다. 기존 파라미터와 같은 SecureString과
+# 같은 AWS 관리형 SSM 키를 써서 인스턴스 Role의 조회·복호화 조건을 그대로 공유한다.
+resource "aws_ssm_parameter" "tls_domain" {
+  name             = local.tls_domain_parameter_name
+  type             = "SecureString"
+  tier             = "Standard"
+  key_id           = "alias/aws/ssm"
+  value_wo         = var.tls_domain
+  value_wo_version = var.tls_domain_version
+
+  tags = var.tags
+}
+
 # --- 컴퓨트 --------------------------------------------------------------------
 
 module "app_server" {
@@ -298,6 +313,7 @@ module "app_server" {
     aws_ssm_parameter.operator_seed_login_id.arn,
     aws_ssm_parameter.operator_seed_password.arn,
     aws_ssm_parameter.operator_seed_totp_secret.arn,
+    aws_ssm_parameter.tls_domain.arn,
   ]
   ssm_kms_key_arn                                  = data.aws_kms_alias.ssm_default.target_key_arn
   db_password_parameter_name                       = local.db_password_parameter_name
@@ -314,6 +330,7 @@ module "app_server" {
   operator_seed_login_id_parameter_name            = local.operator_seed_login_id_parameter_name
   operator_seed_password_parameter_name            = local.operator_seed_password_parameter_name
   operator_seed_totp_secret_parameter_name         = local.operator_seed_totp_secret_parameter_name
+  tls_domain_parameter_name                        = local.tls_domain_parameter_name
 
   image_bucket_arn         = local.media_bucket_arn
   image_bucket_kms_key_arn = var.media_bucket_kms_key_arn
