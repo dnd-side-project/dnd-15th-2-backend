@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 
 import com.dnd.qello.app.config.BootstrapProperties;
+import com.dnd.qello.app.error.AppException;
 import com.dnd.qello.app.service.BootstrapCache;
 import com.dnd.qello.app.service.BootstrapSnapshot;
 import com.dnd.qello.app.service.BootstrapSnapshot.TermsVersions;
@@ -91,5 +92,68 @@ class BootstrapCacheTest {
 
 	private void at(long seconds) {
 		when(clock.instant()).thenReturn(START.plusSeconds(seconds));
+	}
+
+	@Test
+	@DisplayName("UNIT-003: 로딩 중 게시 경계를 한 번 넘으면 새 기준으로 다시 조회한다")
+	void retriesAcrossPopupBoundary() {
+		at(0);
+		var boundary = new BootstrapSnapshot(null, List.of(), SNAPSHOT.termsVersions(),
+				Optional.of(START.plusSeconds(1)));
+		when(loader.load(IOS, START)).thenAnswer(call -> {
+			at(1);
+			return boundary;
+		});
+		when(loader.load(IOS, START.plusSeconds(1))).thenReturn(SNAPSHOT);
+		var cache = new BootstrapCache(clock, new BootstrapProperties(Duration.ofSeconds(60)), loader);
+
+		assertThat(cache.get(IOS)).isSameAs(SNAPSHOT);
+		assertThat(cache.get(IOS)).isSameAs(SNAPSHOT);
+		verify(loader, times(2)).load(eq(IOS), any());
+	}
+
+	@Test
+	@DisplayName("UNIT-005: 세 번 연속 무효화되면 503 오류를 내고 다음 요청에서 다시 조회한다")
+	void failsAfterThreeInvalidatedLoadsWithoutCachingStaleData() {
+		at(0);
+		var stale = new BootstrapSnapshot(null, List.of(), new TermsVersions("stale", null, null), Optional.empty());
+		var cache = new BootstrapCache(clock, new BootstrapProperties(Duration.ofSeconds(60)), loader);
+		when(loader.load(IOS, START)).thenAnswer(call -> {
+			cache.invalidate();
+			return stale;
+		}).thenAnswer(call -> {
+			cache.invalidate();
+			return stale;
+		}).thenAnswer(call -> {
+			cache.invalidate();
+			return stale;
+		}).thenReturn(SNAPSHOT);
+
+		assertThatThrownBy(() -> cache.get(IOS)).isInstanceOfSatisfying(AppException.class, error -> {
+			assertThat(error.getErrorCode().code()).isEqualTo("APP-INFRA-001");
+			assertThat(error.getErrorCode().httpStatus().value()).isEqualTo(503);
+		});
+		verify(loader, times(3)).load(IOS, START);
+		assertThat(cache.get(IOS)).isSameAs(SNAPSHOT);
+		assertThat(cache.get(IOS)).isSameAs(SNAPSHOT);
+		verify(loader, times(4)).load(IOS, START);
+	}
+
+	@Test
+	@DisplayName("UNIT-003: TTL은 0초부터 60초까지 허용한다")
+	void acceptsTtlWithinBounds() {
+		for (long seconds : List.of(0L, 5L, 60L)) {
+			Duration ttl = Duration.ofSeconds(seconds);
+			assertThat(new BootstrapProperties(ttl).cacheTtl()).isEqualTo(ttl);
+		}
+	}
+
+	@Test
+	@DisplayName("UNIT-003: 음수 및 60초를 초과하는 TTL을 거부한다")
+	void rejectsTtlOutsideBounds() {
+		for (long seconds : List.of(61L, 120L, -1L)) {
+			assertThatThrownBy(() -> new BootstrapProperties(Duration.ofSeconds(seconds)))
+					.isInstanceOf(IllegalArgumentException.class);
+		}
 	}
 }

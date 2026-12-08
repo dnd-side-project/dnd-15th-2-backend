@@ -241,6 +241,52 @@ class OperatorAppPolicyAndNoticeIntegrationTest extends PostgisContainerIntegrat
 	}
 
 	@Test
+	@DisplayName("INT-006: 빈 캐시를 다른 연결의 GET으로 채워도 롤백할 변경은 노출하지 않는다")
+	void coldCacheReadOnAnotherConnectionIgnoresUncommittedWrites() throws Exception {
+		writePolicy("1.0.0", "1.1.0", "original");
+		var notice = service.createNotice(publication("original"));
+
+		try (var reader = Executors.newSingleThreadExecutor()) {
+			new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+				writePolicy("2.0.0", "2.1.0", "rolled back");
+				service.updateNotice(notice.id(), publication("rolled back"));
+				cache.invalidate();
+				clearInvocations(policies);
+				otherThreadSnapshot(reader, "original");
+				verify(policies).find(IOS);
+				transaction.setRollbackOnly();
+			});
+			otherThreadSnapshot(reader, "original");
+			verify(policies).find(IOS);
+		}
+	}
+
+	@Test
+	@DisplayName("INT-006: 쓰기 스레드에서 빈 캐시를 채울 때도 별도 읽기 트랜잭션이 커밋된 값만 읽는다")
+	void coldCacheReadOnWriterThreadIgnoresUncommittedWrites() throws Exception {
+		writePolicy("1.0.0", "1.1.0", "original");
+		var notice = service.createNotice(publication("original"));
+
+		new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+			writePolicy("2.0.0", "2.1.0", "rolled back");
+			service.updateNotice(notice.id(), publication("rolled back"));
+			assertThat(jdbc.queryForObject("SELECT store_url FROM app_version_policy WHERE platform = 'IOS'",
+					String.class)).isEqualTo("rolled back");
+			cache.invalidate();
+			clearInvocations(policies);
+			var snapshot = cache.get(IOS);
+			assertThat(snapshot.versionPolicy().storeUrl()).isEqualTo("original");
+			assertThat(snapshot.notices()).singleElement()
+					.satisfies(row -> assertThat(row.publication().title()).isEqualTo("original"));
+			verify(policies).find(IOS);
+			transaction.setRollbackOnly();
+		});
+
+		assertSnapshot("original");
+		verify(policies).find(IOS);
+	}
+
+	@Test
 	@DisplayName("INT-008: 동시 upsert 뒤 플랫폼 행은 하나이며 최소·최신·스토어 값이 한 요청과 일치한다")
 	void concurrentWritesNeverMixVersionTuples() throws Exception {
 		var start = new CountDownLatch(1);

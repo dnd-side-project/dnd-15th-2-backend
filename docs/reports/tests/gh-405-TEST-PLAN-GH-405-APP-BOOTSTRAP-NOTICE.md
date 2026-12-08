@@ -8,10 +8,11 @@
 
 ## 1. Executive summary
 
-- Result: 임시 V40 `PASS`, 최종 V41 `PASS`.
+- Result: 임시 V40 `PASS`, 최종 V41 `PASS`, CodeRabbit A그룹 반영 후 로컬 재검증 `PASS` (단위 2,065개 / 통합 1,143개).
+- PR #407의 V41 기준 커밋 `6afa6c06`에서 원격 CI가 통과했다. 독립 `qello-review` 2차(V41)와 3차(A그룹 반영 작업 트리)도 모두 `PASS`이며 차단 지적은 0건이다.
 - Tested scope: 플랫폼별 버전 정책, 공개 부트스트랩, 운영자 공지·정책 관리, PostgreSQL 제약, 실제 운영자 보안 필터, 캐시 정합성, OpenAPI 생성.
-- Unverified scope: 원격 CI, V41 독립 리뷰 및 배포.
-- Release recommendation: 임시 V40은 배포하지 않는다. 최종 V41의 독립 리뷰와 CI를 거쳐 릴리스한다.
+- Unverified scope: A그룹 추가 커밋의 원격 CI, Android/iOS 클라이언트 연동, 배포.
+- Release recommendation: 임시 V40은 배포하지 않는다. A그룹 추가 커밋의 원격 CI와 클라이언트 연동을 확인한 뒤 V41을 배포한다.
 
 ## 2. Environment
 
@@ -43,7 +44,7 @@
 하네스 명령에서 `SSL_CERT_FILE`, `SSL_CERT_DIR`을 제거하고, PyYAML을
 찾을 수 있는 승인된 로컬 Python 경로를 `PATH` 앞에 두었다.
 
-### 최종 V41 — `67d7b19f` rebase
+### 최종 V41 — `67d7b19f` rebase 직후 (A그룹 반영 전)
 
 - #404 `V40__add_terms_consent_history.sql`은 upstream과 동일하다.
 - #405 `V41__add_app_version_policy_and_notice.sql`의 SHA-256은
@@ -73,27 +74,40 @@
 - `OperatorAppPolicyAndNoticeIntegrationTest`에서 V34 접근 기록·보안 및 커밋/롤백에 따른 캐시 정합성을 확인했다.
 - `OpenApiSpecificationIntegrationTest` 17개에서 생성 결정성과 #404 가입·#405 부트스트랩/운영자 계약을 확인했다.
 
+### CodeRabbit A그룹 반영 후 재검증
+
+| 명령 / 검증 범위 | 결과 | 최종 로컬 증거 |
+| --- | --- | --- |
+| `./gradlew test` | PASS | **2,065개**, 실패·오류·건너뜀 0; `build/test-results/test/` |
+| `./gradlew integrationTest` | PASS | **1,143개**, 실패·오류·건너뜀 0; `build/test-results/integrationTest/` |
+| 대상 단위·통합 검증 | PASS | `BootstrapCacheTest` 7개와 부트스트랩·운영자 API·OpenAPI 대상 통합 35개 통과 |
+| `./gradlew spotlessApply` | PASS | 종료 0 |
+| `./harness check` | PASS | 종료 0 |
+| `./harness pr-ready --project-tests` | PASS | 종료 0 |
+| `npm run hooks:validate` | PASS | 종료 0 |
+| `git diff --check` 및 `git status --short` | PASS | 모두 종료 0; B그룹 변경 없음 |
+
 ## 4. Scenario results
 
-아래 표는 rebase 전 증거다. 최종 V41의 스키마·약관 빈·스펙 증거는 §3에서 별도로 기록한다.
+D-405-3(사용자 승인 `2026-12-09T01:52:57+09:00`, “A만 반영”)에 따라 기존 시나리오 ID를 유지하고 A그룹 검증을 해당 행에 추가했다. B그룹은 반영하지 않았다.
 
 | Scenario ID | Result | Test class / method | Notes |
 | --- | --- | --- | --- |
 | UNIT-001 | PASS | `AppRulesTest` | 세 정수 성분의 파싱, 오버플로 거부, 정규화 및 버전 순서 |
 | UNIT-002 | PASS | `AppRulesTest` | 범주, 공백 제목·본문, 게시 기간 및 HTTPS 링크 |
-| UNIT-003 | PASS | `BootstrapCacheTest` | 플랫폼별 적중, TTL 직전과 정각, 설정 TTL |
-| UNIT-004 | PASS | `FlywayMigrationContractTest` | 기존 SQL 보존, V40 인벤토리와 제약 |
-| UNIT-005 | PASS | `BootstrapCacheTest` | 조회 실패를 캐싱하지 않고 재시도에서 복구 |
+| UNIT-003 | PASS | `BootstrapCacheTest` | 플랫폼별 적중, TTL 직전과 정각. TTL 0..60초 경계: 0·5·60초 허용, −1·61·120초 거부. 로딩 중 게시 경계를 한 번 넘으면 새 기준으로 재조회 |
+| UNIT-004 | PASS | `FlywayMigrationContractTest` | 기존 SQL 보존, V40 약관과 V41 앱 마이그레이션 목록 및 제약 |
+| UNIT-005 | PASS | `BootstrapCacheTest` | 조회 실패를 캐싱하지 않고 재시도에서 복구. 세 번 연속 무효화되면 `503 APP-INFRA-001`; 오래된 스냅샷을 반환하거나 캐싱하지 않음 |
 | INT-001 | PASS | `AppBootstrapApiIntegrationTest` | 실제 익명 HTTP 200, 두 플랫폼 격리, 정책 없음 `null`, 플랫폼 잘못 입력 시 400 |
 | INT-002 | PASS | `OperatorAppPolicyAndNoticeIntegrationTest` | 운영자 수정, 정수 6열 저장, 잘못된 버전과 숫자 JSON 거부 |
 | INT-003 | PASS | `AppBootstrapApiIntegrationTest` | TTL 안의 `[startsAt, endsAt)` 경계, 동률 정렬 및 빈 배열 |
 | INT-004 | PASS | `OperatorAppPolicyAndNoticeIntegrationTest` | 인접 POST/앱 경로, 세션·JWT·CSRF·권한 제한, V34 접근 기록, V20 무변경 |
-| INT-005 | PASS | `OperatorAppPolicyAndNoticeIntegrationTest` | TTL 경계 및 모든 운영자 변경의 커밋 직후 반영 |
-| INT-006 | PASS | `OperatorAppPolicyAndNoticeIntegrationTest` | 다른 연결의 미커밋 값 격리, 롤백 뒤 원본 유지, 커밋 뒤 새 값 |
-| INT-007 | PASS | `FlywayMigrationIntegrationTest` | 연속 V1–V40, 재적용 0, DB 직접 입력 제약과 카탈로그 |
+| INT-005 | PASS | `OperatorAppPolicyAndNoticeIntegrationTest`, `AppBootstrapApiIntegrationTest` | TTL 경계 및 운영자 변경의 커밋 직후 반영. 실제 익명 GET은 세 번 연속 무효화 시 `503 APP-INFRA-001`, 다음 요청은 `200`으로 복구 |
+| INT-006 | PASS | `OperatorAppPolicyAndNoticeIntegrationTest` | 예열 캐시의 롤백·커밋 검증 유지. 빈 캐시 추가 2건: (1) 별도 연결 GET, (2) 쓰기 스레드의 `REQUIRES_NEW` 조회. 둘 다 미커밋 정책·공지를 노출하거나 캐싱하지 않고 롤백 뒤 커밋된 원본을 반환 |
+| INT-007 | PASS | `FlywayMigrationIntegrationTest` | 연속 V1–V41, 재적용 0, DB 직접 입력 제약과 카탈로그 |
 | INT-008 | PASS | `OperatorAppPolicyAndNoticeIntegrationTest` | 동시 upsert 값 일관성, commit 전 구값을 읽은 느린 조회의 캐시 덮어쓰기 방지 |
 | INT-009 | PASS | `AppBootstrapApiIntegrationTest` 및 세 `Missing*Terms` 독립 컨텍스트 | 세 버전의 설정값을 분리하고 각각의 설정을 실제로 생략했을 때 해당 키만 명시적 `null` |
-| INT-010 | PASS | `OpenApiSpecificationIntegrationTest` | 익명 GET, 운영자 세션·오류, nullable 스키마 및 `docs/api/openapi.json` 생성 |
+| INT-010 | PASS | `OpenApiSpecificationIntegrationTest` | 익명 GET, 운영자 세션·오류, nullable 스키마 및 OpenAPI 재생성. `503 APP-INFRA-001` 오류 스키마, 버전 성분 `0..2147483647` 및 선행 0 정규화, 공지 생성·수정 400의 JSON 파싱 오류 `CMN-VAL-001`과 도메인 검증 오류 `APP-VAL-003` 구분 |
 | INT-011 | PASS | `OperatorAppPolicyAndNoticeIntegrationTest` | 공지 생성·수정 검증 및 실패 뒤 DB 행 보존 |
 
 ## 5. Failures and diagnostics
@@ -145,14 +159,17 @@
 - 익명 HTTP 증거: `TEST-com.dnd.qello.AppBootstrapApiIntegrationTest.xml`의 `system-out`.
   `GET /api/v1/app/bootstrap?platform=IOS` → `200 OK`, `Content-Type: application/json`;
   응답에 합성 IOS 정책(`1.9.0`, `1.10.0`), 활성 공지 1건, 서로 다른 세 약관 버전이 들어갔다.
+  같은 XML의 A그룹 케이스에는 실제 `503 APP-INFRA-001` 응답의 상태·헤더·본문과 다음 요청의 `200` 복구 단언이 있다.
+- 빈 캐시의 롤백 격리 두 케이스: `TEST-com.dnd.qello.OperatorAppPolicyAndNoticeIntegrationTest.xml`.
 - OpenAPI: `docs/api/openapi.json`
 - 정리: Gradle 테스트 프로세스 종료 후 이번 실행의 Testcontainers가 남아 있지 않음을 확인했다.
 - Related ADR: `docs/adr/0001-database-schema-ownership.md`, `docs/adr/0006-split-operator-and-device-authentication.md`
-- CI run / PR: 이 실행에서 수행하지 않음 (로컬 검증만 수행).
+- PR: [#407](https://github.com/dnd-side-project/dnd-15th-2-backend/pull/407). V41 기준 커밋 `6afa6c06`에서 [CI 통과](https://github.com/dnd-side-project/dnd-15th-2-backend/pull/407/checks). A그룹 추가 커밋의 원격 CI는 미검증.
+- 독립 리뷰: `qello-review` 2차(V41) 및 3차(A그룹 반영 작업 트리) `PASS`, 차단 0건.
 
 ## 9. Reviewer checklist
 
 - [x] 보고서에 `.env` 값이나 비밀정보가 없음
 - [x] 미검증 범위가 명시됨
 - [x] 임시 V40과 최종 V41의 실행 근거를 구분함
-- [ ] PR 설명과 대조 (아직 PR 없음)
+- [x] PR #407의 V41 CI 및 독립 리뷰 현황을 A그룹 로컬 재검증과 구분함

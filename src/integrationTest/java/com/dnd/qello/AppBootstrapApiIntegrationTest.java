@@ -6,7 +6,12 @@
  */
 package com.dnd.qello;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -14,6 +19,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -38,13 +44,18 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import com.dnd.qello.app.repository.VersionPolicyRepository;
 import com.dnd.qello.app.service.BootstrapCache;
 import com.dnd.qello.auth.terms.TermsProperties;
 import com.dnd.qello.direction.consent.LocationConsentProperties;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
+import static com.dnd.qello.auth.domain.DevicePlatform.IOS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
 		"qello.terms.service-current-version=service-405",
@@ -73,6 +84,43 @@ class AppBootstrapApiIntegrationTest extends PostgisContainerIntegrationTestSupp
 	private AdjustableClock clock;
 	@Autowired
 	private BootstrapCache cache;
+	@Autowired
+	private ObjectMapper mapper;
+	@MockitoSpyBean
+	private VersionPolicyRepository versionPolicies;
+
+	@Test
+	@DisplayName("INT-005: 세 번 연속 무효화된 익명 조회는 503을 반환하고 다음 요청은 복구한다")
+	void returnsRetryableErrorAfterRepeatedInvalidation() throws Exception {
+		insertPolicy("IOS", 9, 10, "ios-store");
+		var attempts = new AtomicInteger();
+		doAnswer(call -> {
+			var policy = call.callRealMethod();
+			if (attempts.incrementAndGet() <= 3) {
+				cache.invalidate();
+			}
+			return policy;
+		}).when(versionPolicies).find(IOS);
+
+		var request = HttpRequest.newBuilder(URI.create(http.getRootUri() + PATH + "?platform=IOS"))
+				.timeout(Duration.ofSeconds(10)).GET().build();
+		HttpResponse<String> response;
+		try (var client = HttpClient.newHttpClient()) {
+			response = client.send(request, HttpResponse.BodyHandlers.ofString());
+		}
+		assertThat(response.statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+		var contentType = response.headers().firstValue("Content-Type");
+		assertThat(contentType).hasValueSatisfying(value -> assertThat(value).startsWith("application/json"));
+		var body = mapper.readTree(response.body());
+		assertThat(body.at("/errorDetail/code").asText()).isEqualTo("APP-INFRA-001");
+		assertThat(body.has("data")).isFalse();
+		assertThat(attempts).hasValue(3);
+
+		assertThat(bootstrap("IOS").at("/versionPolicy/storeUrl").asText()).isEqualTo("ios-store");
+		assertThat(attempts).hasValue(4);
+		System.out.printf("GET %s?platform=IOS -> %d%nContent-Type: %s%n%s%n", PATH, response.statusCode(),
+				contentType.orElseThrow(), body);
+	}
 
 	@BeforeEach
 	void reset() {

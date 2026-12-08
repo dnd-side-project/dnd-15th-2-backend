@@ -147,7 +147,10 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 		assertThat(operation(spec, "/api/v1/notices", "get").isMissingNode()).isTrue();
 		assertThat(bootstrap.at("/parameters/0/name").asText()).isEqualTo("platform");
 		assertThat(bootstrap.at("/parameters/0/required").asBoolean()).isTrue();
-		assertThat(bootstrap.at("/responses").fieldNames()).toIterable().contains("200", "400", "500");
+		assertThat(bootstrap.at("/responses").fieldNames()).toIterable().contains("200", "400", "500", "503");
+		assertThat(bootstrap.at("/responses/503/description").asText()).contains("APP-INFRA-001", "다시 시도");
+		assertThat(bootstrap.at("/responses/503/content/application~1json/schema/$ref").asText())
+				.endsWith("/ApiErrorResponse");
 		JsonNode envelope = resolveSchema(spec, bootstrap.at("/responses/200/content/application~1json/schema"));
 		JsonNode data = resolveSchema(spec, envelope.at("/properties/data"));
 		assertThat(fieldNames(data)).containsExactlyInAnyOrder("versionPolicy", "notices", "termsVersions");
@@ -180,10 +183,19 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 		assertThat(fieldNames(policyRequest)).containsExactlyInAnyOrder("minimumSupportedVersion", "latestVersion",
 				"storeUrl");
 		assertThat(policyRequest.at("/properties/minimumSupportedVersion").toString()).contains("string");
+		for (String field : List.of("minimumSupportedVersion", "latestVersion")) {
+			assertThat(policyRequest.at("/properties/" + field + "/description").asText())
+					.contains("0..2147483647", "선행 0", "정규화");
+		}
 		JsonNode create = operation(spec, notices, "post");
+		JsonNode update = operation(spec, notices + "/{noticeId}", "put");
 		assertThat(create.path("responses").fieldNames()).toIterable().contains("201", "400");
-		assertThat(operation(spec, notices + "/{noticeId}", "put").path("responses").fieldNames()).toIterable()
+		assertThat(update.path("responses").fieldNames()).toIterable()
 				.contains("200", "400", "404");
+		for (JsonNode operation : List.of(create, update)) {
+			assertThat(operation.at("/responses/400/description").asText())
+					.contains("JSON", "CMN-VAL-001", "도메인", "APP-VAL-003");
+		}
 	}
 
 	private static boolean allowsNull(JsonNode schema) {

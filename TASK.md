@@ -33,8 +33,14 @@
 
 ### 착수 확정 결정 (`CONFIRMED` — 사용자 승인 2026-12-08T20:50:13+09:00, `"모두 추천안으로 승인"`)
 
-- **D-405-1 (bootstrap 캐시 TTL)**: `PT60S` (60초, 설정 키 `qello.app.bootstrap.cache-ttl`). 운영자 수정 직후 같은 인스턴스 캐시는 즉시 무효화한다.
+- **D-405-1 (bootstrap 캐시 TTL)**: `PT60S` (60초, 설정 키 `qello.app.bootstrap.cache-ttl`, 허용 범위 `PT0S`~`PT60S`). 운영자 수정 직후 같은 인스턴스 캐시는 즉시 무효화한다.
 - **D-405-2 (#404 병합 전 #405 migration 검증 전략 — 안 A)**: 병렬 구현 동안 임시 `V40__add_app_version_policy_and_notice.sql`으로 로컬·통합 테스트를 모두 통과시키고, #404(`V40`) 병합 직후 `./harness sync` rebase에서 `V41__add_app_version_policy_and_notice.sql`로 승격하며 #404 약관 설정(`qello.terms.service-current-version`, `qello.terms.privacy-current-version`)을 최종 연결한다.
+- **D-405-3 (PR #407 CodeRabbit 리뷰 A그룹 반영 — 사용자 승인 2026-12-09T01:52:57+09:00, `"A만 반영"`)**: CodeRabbit 인라인 리뷰 10건 중 A그룹 4묶음만 반영하고 B그룹 4건은 반영하지 않는다.
+  - `BootstrapCache` 재조회 시도 횟수를 3회(`MAX_LOAD_ATTEMPTS = 3`)로 제한하고, 한도 소진 시 구값을 캐싱하지 않은 채 재시도 가능한 `503 Service Unavailable`(`APP-INFRA-001`, `ErrorCategory.INFRA`)를 반환한다.
+  - `BootstrapProperties`에서 `qello.app.bootstrap.cache-ttl`의 허용 범위를 `PT0S`~`PT60S`로 제한해 60초 초과 설정을 기동 시 거부한다.
+  - `INT-006`의 예열된 캐시 테스트를 유지하고 빈 캐시 상태의 별도 연결·쓰기 스레드 `REQUIRES_NEW` 롤백 격리 테스트 2건을 추가한다.
+  - `VersionPolicyRequest`(성분 범위 `0..2147483647` 및 선행 0 정규화), `AppBootstrapApiSpec`(503 `APP-INFRA-001`), `OperatorAppApiSpec`(400 `CMN-VAL-001`·`APP-VAL-003` 구분) 설명을 보강해 `docs/api/openapi.json`을 런타임 재생성한다.
+  - 테스트 추적성: 승인된 테스트 계획(`TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE`)의 기존 시나리오 ID(`UNIT-003`, `UNIT-005`, `INT-005`, `INT-006`, `INT-010`)를 위 A그룹 계약 범위로 확장해 검증하며, 테스트 보고서에 확장 근거를 함께 기록한다.
 
 ## Explicit exclusions
 
