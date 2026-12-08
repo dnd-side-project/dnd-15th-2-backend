@@ -1,5 +1,6 @@
 package com.dnd.qello;
 
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -21,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /*
  * Created at: 2026-08-03T17:45:39+09:00
+ * Source scenario: TEST-PLAN-GH-404-SIGNUP-TERMS-CONSENT-INT-007 (V40 catalog and V39 upgrade)
  * Source scenario: TEST-PLAN-GH-36-FLYWAY-BASELINE-INT-001 through INT-004,
  * TEST-PLAN-GH-78-SCHEMA-REVISION-V7-INT-001,
  * TEST-PLAN-GH-88-COUNTRY-ONBOARDING-INT-003,
@@ -179,7 +181,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"ct_media_status_preserves_content",
 			"ct_answer_reaction_reactor_can_view");
 
-	private static final int LATEST_MIGRATION_VERSION = 39;
+	private static final int LATEST_MIGRATION_VERSION = 40;
 
 	@Autowired
 	private Flyway flyway;
@@ -767,6 +769,89 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 		} finally {
 			jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
 		}
+	}
+
+	@Test
+	@DisplayName("INT-007: V39에서 V40으로 한 번만 업그레이드하고 사용자와 기존 이력은 보존한다")
+	void upgradesV39ToV40WithoutBackfill() {
+		String schema = "signup_terms_v39";
+		try {
+			migrationFlyway(schema, "39").migrate();
+			long user = insertTermsUser(schema);
+			jdbcTemplate.update("""
+					INSERT INTO signup_terms_v39.location_consent_history (user_id, terms_version, action, recorded_at)
+					VALUES (?, 'legacy-v1', 'CONSENT', now())
+					""", user);
+
+			Flyway upgraded = migrationFlyway(schema);
+			assertThat(upgraded.migrate().migrationsExecuted).isEqualTo(1);
+			upgraded.validate();
+			assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("40");
+			assertThat(upgraded.migrate().migrationsExecuted).isZero();
+			assertThat(jdbcTemplate.queryForObject("SELECT id FROM signup_terms_v39.user_account", Long.class))
+					.isEqualTo(user);
+			assertThat(jdbcTemplate.queryForObject(
+					"SELECT terms_version FROM signup_terms_v39.location_consent_history", String.class))
+					.isEqualTo("legacy-v1");
+			assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM signup_terms_v39.terms_consent_history",
+					Long.class))
+					.isZero();
+		} finally {
+			jdbcTemplate.execute("DROP SCHEMA IF EXISTS signup_terms_v39 CASCADE");
+		}
+	}
+
+	@Test
+	@DisplayName("INT-007: V40 catalog, FK·CHECK 강제와 기존 동의 행 보존을 검증한다")
+	void v40EnforcesTermsHistoryContract() {
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT indexdef FROM pg_indexes WHERE schemaname = 'public'
+				AND indexname = 'ix_terms_consent_history_user_type_latest'
+				""", String.class)).contains("(user_id, terms_type, id DESC)");
+		long user = insertTermsUser("public");
+		try {
+			insertTermsRow(user, "SERVICE", "v");
+			insertTermsRow(user, "SERVICE", "v".repeat(100));
+			insertTermsRow(user, "PRIVACY", "privacy-v1");
+			for (String version : Arrays.asList(null, "", " ", " v", "v ", "\tv", "v\t", "v".repeat(101))) {
+				assertThatThrownBy(() -> insertTermsRow(user, "SERVICE", version))
+						.isInstanceOf(DataIntegrityViolationException.class);
+			}
+			for (String type : Arrays.asList(null, "LOCATION", "UNKNOWN")) {
+				assertThatThrownBy(() -> insertTermsRow(user, type, "v"))
+						.isInstanceOf(DataIntegrityViolationException.class);
+			}
+			assertThatThrownBy(() -> insertTermsRow(-1, "SERVICE", "v"))
+					.isInstanceOf(DataIntegrityViolationException.class);
+			assertThatThrownBy(() -> jdbcTemplate.update("DELETE FROM user_account WHERE id = ?", user))
+					.isInstanceOf(DataIntegrityViolationException.class);
+			assertThat(jdbcTemplate.queryForList(
+					"""
+							SELECT terms_version FROM terms_consent_history WHERE user_id = ? AND terms_type = 'SERVICE' ORDER BY id
+							""",
+					String.class, user)).containsExactly("v", "v".repeat(100));
+			assertThat(jdbcTemplate.queryForObject("""
+					SELECT recorded_at = TIMESTAMPTZ '2026-12-08 12:00:00+00' FROM terms_consent_history
+					WHERE user_id = ? AND terms_type = 'SERVICE' ORDER BY id LIMIT 1
+					""", Boolean.class, user)).isTrue();
+		} finally {
+			jdbcTemplate.update("DELETE FROM terms_consent_history WHERE user_id = ?", user);
+			jdbcTemplate.update("DELETE FROM user_account WHERE id = ?", user);
+		}
+	}
+
+	private long insertTermsUser(String schema) {
+		return jdbcTemplate.queryForObject("""
+				INSERT INTO %s.user_account (country_code, coarse_region_code, locale, timezone)
+				VALUES ('KR', 'KR', 'ko-KR', 'UTC') RETURNING id
+				""".formatted(schema), Long.class);
+	}
+
+	private void insertTermsRow(long user, String type, String version) {
+		jdbcTemplate.update("""
+				INSERT INTO terms_consent_history (user_id, terms_type, terms_version, recorded_at)
+				VALUES (?, ?, ?, TIMESTAMPTZ '2026-12-08 12:00:00+00')
+				""", user, type, version);
 	}
 
 	private static Flyway migrationFlyway(String schema, String... target) {
