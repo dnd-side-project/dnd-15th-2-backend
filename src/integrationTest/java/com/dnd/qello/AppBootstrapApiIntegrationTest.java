@@ -21,15 +21,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
-import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.http.HttpStatus;
@@ -38,6 +40,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 
 import com.dnd.qello.app.service.BootstrapCache;
+import com.dnd.qello.auth.terms.TermsProperties;
+import com.dnd.qello.direction.consent.LocationConsentProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -128,8 +132,31 @@ class AppBootstrapApiIntegrationTest extends PostgisContainerIntegrationTestSupp
 
 	@Test
 	@DisplayName("INT-009: 세 약관 설정값을 서로 바꾸지 않고 그대로 보낸다")
-	void publishesConfiguredTermsVersions() {
+	void publishesConfiguredTermsVersions(@Autowired TermsProperties terms,
+			@Autowired LocationConsentProperties location) {
+		assertThat(terms.serviceCurrentVersion()).isEqualTo("service-405");
+		assertThat(terms.privacyCurrentVersion()).isEqualTo("privacy-405");
+		assertThat(location.currentTermsVersion()).isEqualTo("location-405");
 		assertTerms(bootstrap("IOS").path("termsVersions"), null);
+	}
+
+	@Test
+	@DisplayName("INT-009: 기본 프로필의 실제 YAML은 세 약관 빈 버전을 모두 null로 바인딩한다")
+	void bindsUnpublishedDefaults() {
+		new ApplicationContextRunner()
+				.withInitializer(new ConfigDataApplicationContextInitializer())
+				.withPropertyValues("spring.profiles.active=default")
+				.withUserConfiguration(DefaultTermsBinding.class)
+				.run(context -> {
+					var terms = context.getBean(TermsProperties.class);
+					assertThat(terms.serviceCurrentVersion()).isNull();
+					assertThat(terms.privacyCurrentVersion()).isNull();
+					assertThat(context.getBean(LocationConsentProperties.class).currentTermsVersion()).isNull();
+				});
+	}
+
+	@EnableConfigurationProperties({TermsProperties.class, LocationConsentProperties.class})
+	static class DefaultTermsBinding {
 	}
 
 	@Nested
@@ -137,8 +164,9 @@ class AppBootstrapApiIntegrationTest extends PostgisContainerIntegrationTestSupp
 	class MissingServiceTerms {
 		@Test
 		@DisplayName("INT-009: 서비스 설정 없이 시작한 앱은 SERVICE만 null로 보낸다")
-		void serviceIsNull(@Autowired TestRestTemplate client, @Autowired ConfigurableEnvironment env) {
-			assertMissingTerms(client, env, "SERVICE");
+		void serviceIsNull(@Autowired TestRestTemplate client, @Autowired TermsProperties terms) {
+			assertThat(terms.serviceCurrentVersion()).isNull();
+			assertTerms(bootstrap(client, "IOS").path("termsVersions"), "SERVICE");
 		}
 	}
 
@@ -147,8 +175,9 @@ class AppBootstrapApiIntegrationTest extends PostgisContainerIntegrationTestSupp
 	class MissingPrivacyTerms {
 		@Test
 		@DisplayName("INT-009: 개인정보 설정 없이 시작한 앱은 PRIVACY만 null로 보낸다")
-		void privacyIsNull(@Autowired TestRestTemplate client, @Autowired ConfigurableEnvironment env) {
-			assertMissingTerms(client, env, "PRIVACY");
+		void privacyIsNull(@Autowired TestRestTemplate client, @Autowired TermsProperties terms) {
+			assertThat(terms.privacyCurrentVersion()).isNull();
+			assertTerms(bootstrap(client, "IOS").path("termsVersions"), "PRIVACY");
 		}
 	}
 
@@ -157,14 +186,10 @@ class AppBootstrapApiIntegrationTest extends PostgisContainerIntegrationTestSupp
 	class MissingLocationTerms {
 		@Test
 		@DisplayName("INT-009: 위치 설정과 프로필 기본값 없이 시작한 앱은 LOCATION만 null로 보낸다")
-		void locationIsNull(@Autowired TestRestTemplate client, @Autowired ConfigurableEnvironment env) {
-			assertMissingTerms(client, env, "LOCATION");
+		void locationIsNull(@Autowired TestRestTemplate client, @Autowired LocationConsentProperties location) {
+			assertThat(location.currentTermsVersion()).isNull();
+			assertTerms(bootstrap(client, "IOS").path("termsVersions"), "LOCATION");
 		}
-	}
-
-	private static void assertMissingTerms(TestRestTemplate client, ConfigurableEnvironment env, String key) {
-		assertThat(env.getProperty(TERMS_KEYS.get(key))).isNull();
-		assertTerms(bootstrap(client, "IOS").path("termsVersions"), key);
 	}
 
 	static class WithoutService extends OmitTermsVersion {
