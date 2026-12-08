@@ -3,14 +3,15 @@
 > Created at: `2026-12-08T22:10:58+09:00`
 > GitHub Issue: `#405`
 > Branch: `feat/gh-405-app-bootstrap-notice`
-> Base commit: `de1447bc` (미커밋 작업 트리에서 검증)
+> Rebase base: `67d7b19f`
+> Temporary V40 evidence base: `de1447bc`
 
 ## 1. Executive summary
 
-- Result: `PASS` — 임시 V40 기준 모든 승인 시나리오와 최종 로컬 검증이 통과했다.
+- Result: 임시 V40 `PASS`, 최종 V41 `PASS`.
 - Tested scope: 플랫폼별 버전 정책, 공개 부트스트랩, 운영자 공지·정책 관리, PostgreSQL 제약, 실제 운영자 보안 필터, 캐시 정합성, OpenAPI 생성.
-- Unverified scope: #404 병합 후 V41로 승격한 스키마, 실제 #404 약관 설정 연결, CI 및 배포.
-- Release recommendation: 임시 V40은 배포하지 않는다. #404 병합 후 V41 재검증과 독립 리뷰를 거쳐 릴리스한다.
+- Unverified scope: 원격 CI, V41 독립 리뷰 및 배포.
+- Release recommendation: 임시 V40은 배포하지 않는다. 최종 V41의 독립 리뷰와 CI를 거쳐 릴리스한다.
 
 ## 2. Environment
 
@@ -26,6 +27,8 @@
 
 ## 3. Execution results
 
+### 임시 V40 — rebase 전 실행 기록
+
 | Command / suite | Result | Tests | Duration | Evidence |
 | --- | --- | --- | --- | --- |
 | `./harness test-run --id TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE` — 단위 | PASS | 2,022, 실패·오류·건너뜀 0 | 1m 3s | `build/test-results/test/` |
@@ -40,7 +43,39 @@
 하네스 명령에서 `SSL_CERT_FILE`, `SSL_CERT_DIR`을 제거하고, PyYAML을
 찾을 수 있는 승인된 로컬 Python 경로를 `PATH` 앞에 두었다.
 
+### 최종 V41 — `67d7b19f` rebase
+
+- #404 `V40__add_terms_consent_history.sql`은 upstream과 동일하다.
+- #405 `V41__add_app_version_policy_and_notice.sql`의 SHA-256은
+  `e7cbad812567e2acd8cb753523ca9defb59a4e2e9b4d0bd54547c151b2486ff2`로 임시 V40 SQL과 동일하다.
+- `./gradlew integrationTest --tests "*OpenApiSpecificationIntegrationTest"`로 충돌 중인
+  산출물을 런타임에서 재생성했다. 기존 71개 경로와 #405 신규 6개 경로가 각각 이전 계약과 같고 가입 `agreements`가 유지됐다.
+
+| 명령 | 상태 | 결과 및 증거 |
+| --- | --- | --- |
+| `./gradlew spotlessApply` | PASS | 종료 0 |
+| `./gradlew test` | PASS | 2,061개, 실패·오류·건너뜀 0; 56초; `build/test-results/test/` |
+| `./gradlew integrationTest` | PASS | 1,140개, 실패·오류·건너뜀 0; 6분 23초; `build/test-results/integrationTest/` |
+| `./harness check` | PASS | 종료 0 |
+| `./harness pr-ready --project-tests` | PASS | 종료 0; Gradle `check` 및 Java Convention 통과 |
+| `npm run hooks:validate` | PASS | 종료 0 |
+| `git diff --check` | PASS | 종료 0 |
+| `git rev-parse --is-bare-repository` | PASS | `false` |
+
+최종 V41의 핵심 회귀 증거:
+
+- `FlywayMigrationContractTest`와 `FlywayMigrationIntegrationTest`에서 V40·V41 계약을 모두 확인했다.
+  새 PostgreSQL의 V1–V41 연속 적용 및 재적용 0, V39→V40 단독 업그레이드의 기존 행 보존,
+  V41 PK·CHECK·인덱스 카탈로그를 검증했다.
+- `SignupTermsConsentIntegrationTest` 38개에서 #404 가입 동의 동작이 유지됐다.
+- `AppBootstrapApiIntegrationTest` 및 독립 `Missing*Terms` 컨텍스트 8개에서 실제 익명 GET과
+  `TermsProperties`·`LocationConsentProperties`의 설정값, 하나씩 생략한 응답, 기본 프로필의 세 `null` 바인딩을 확인했다.
+- `OperatorAppPolicyAndNoticeIntegrationTest`에서 V34 접근 기록·보안 및 커밋/롤백에 따른 캐시 정합성을 확인했다.
+- `OpenApiSpecificationIntegrationTest` 17개에서 생성 결정성과 #404 가입·#405 부트스트랩/운영자 계약을 확인했다.
+
 ## 4. Scenario results
+
+아래 표는 rebase 전 증거다. 최종 V41의 스키마·약관 빈·스펙 증거는 §3에서 별도로 기록한다.
 
 | Scenario ID | Result | Test class / method | Notes |
 | --- | --- | --- | --- |
@@ -80,7 +115,7 @@
 
 ### Database and migrations
 
-- 임시 V40에서 검증했다. #404가 사용하는 V40과 번호가 겹치므로 병합 전에는 배포하지 않는다. 새 migration만 추가했고 이전 SQL은 바꾸지 않았다.
+- 최종 마이그레이션 순서는 #404 V40 → #405 V41이다. 임시 앱 V40은 배포하지 않는다. 기존 V1–V40 SQL은 바꾸지 않았다.
 
 ### Concurrency and idempotency
 
@@ -100,7 +135,7 @@
 
 ## 7. Regression and residual risk
 
-- #404 병합 후 `./harness sync`로 rebase하고 앱 마이그레이션을 V41로 승격한다. 최신 migration 수를 단언하는 회귀 테스트와 약관 설정을 맞추고, 새 DB에서 Flyway 연속·재적용, 전체 단위·통합 테스트, OpenAPI 및 모든 하네스 검증을 다시 실행한다.
+- #404 병합본을 기준으로 rebase했고, 새 DB의 V1–V41 연속 적용과 재적용 0, #404 가입 동의, #405 익명 부트스트랩과 약관 빈 바인딩을 다시 검증했다.
 - `POST /api/v1/app/bootstrap`, 인접 앱 인증, 운영자 세션·CSRF 및 기존 V34 접근 기록을 회귀 검증했다. 클라이언트 배포, 운영자 UI 및 외부 인프라는 이 실행의 대상이 아니다.
 
 ## 8. Artifacts
@@ -113,11 +148,11 @@
 - OpenAPI: `docs/api/openapi.json`
 - 정리: Gradle 테스트 프로세스 종료 후 이번 실행의 Testcontainers가 남아 있지 않음을 확인했다.
 - Related ADR: `docs/adr/0001-database-schema-ownership.md`, `docs/adr/0006-split-operator-and-device-authentication.md`
-- CI run / PR: 없음 (로컬 검증, 미커밋 인계)
+- CI run / PR: 이 실행에서 수행하지 않음 (로컬 검증만 수행).
 
 ## 9. Reviewer checklist
 
 - [x] 보고서에 `.env` 값이나 비밀정보가 없음
 - [x] 미검증 범위가 명시됨
-- [x] V41 승격과 설정 연동 재검증은 선행 #404 병합에 의존함
+- [x] 임시 V40과 최종 V41의 실행 근거를 구분함
 - [ ] PR 설명과 대조 (아직 PR 없음)

@@ -10,10 +10,9 @@
 - Title: `스플래시용 앱 버전 정책·공지 조회 API와 운영자 관리 API`
 - GitHub Issue: `#405`
 - Branch: `feat/gh-405-app-bootstrap-notice`
-- Base branch: `main` (`origin/main` `de1447bc`, 최신 Flyway migration `V39__add_operator_otp.sql`)
+- Base branch: `main` (`origin/main` `67d7b19f`, 선행 Flyway migration `V40__add_terms_consent_history.sql`)
 - 최종 Migration 번호: `V41` (`V41__add_app_version_policy_and_notice.sql`, 병합 순서 #404 `V40` → #405 `V41`)
-  - 참고: `origin/main` 최신이 `V39__add_operator_otp.sql`이다.
-  - 병렬 구현 전략(D-405-2 안 A 확정, 2026-12-08T20:50:13+09:00): #404 병합 전 병렬 구현 동안 임시 `V40__add_app_version_policy_and_notice.sql`으로 `FlywayMigrationIntegrationTest` 포함 전체 테스트를 통과시키고, #404(`V40`) 병합 직후 `./harness sync` rebase 단계에서 `V41__add_app_version_policy_and_notice.sql`로 승격하며 `#404` 약관 설정과 최종 연결한다.
+  - 병렬 구현 전략(D-405-2 안 A 확정, 2026-12-08T20:50:13+09:00): #404 병합 전에는 임시 V40으로 전체 테스트를 수행했다. `67d7b19f` 기준 rebase에서 앱 migration을 V41로 승격하고 `TermsProperties`와 `LocationConsentProperties` 빈을 연결했다.
 - 소유 파일 표 승인 상태: `APPROVED` — 사용자 발언 `"모두 추천안으로 승인"` (2026-12-08T20:50:13+09:00); 보고서 경로 `docs/reports/tests/gh-405-*.md` 정정 승인 `"승인"` (2026-12-08T21:32:34+09:00); `CoordinatePurgeMigrationIntegrationTest.java` 소유 추가 승인 `"승인"` (2026-12-08T21:51:50+09:00); `AccountPersistenceIntegrationTest.java`·`NotificationPreferenceMigrationIntegrationTest.java` 소유 추가 승인 `"승인"` (2026-12-08T22:00:38+09:00)
 - 테스트 계획 승인 상태: `APPROVED` — `TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE` (`docs/test-plans/gh-405-TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE.md`), 사용자 발언 `"승인"` (§3 세부 규칙 포함 확정, 2026-12-08T21:21:11+09:00), Issue 댓글 `https://github.com/dnd-side-project/dnd-15th-2-backend/issues/405#issuecomment-7516763918`
 
@@ -26,7 +25,7 @@
 
 - Flyway migration으로 `app_version_policy` 테이블(플랫폼 `IOS`·`ANDROID`별 1행, `minimum_supported_major/minor/patch`, `latest_major/minor/patch`, `store_url`, `updated_at`, `minimum ≤ latest` row 비교 CHECK 제약)과 `notice` 테이블(`id`, `category`(`POLICY`·`GENERAL`), `title`, `body`, `show_as_popup`, `starts_at`, `ends_at`, `link_url`, `active`, `created_at`, `updated_at`, `starts_at < ends_at` 제약) 추가.
 - 버전 표기 계약(확정, 2026-12-08): API는 `^\d+\.\d+\.\d+$` (`major.minor.patch`) 문자열만 허용(두 자리 `1.0`, 접미사 `-beta` 거부), 자리별 정수 비교(`1.10.0 > 1.9.0`), DB는 정수 컬럼 3개씩 저장.
-- `GET /api/v1/app/bootstrap?platform=` 비인증 API: 해당 플랫폼의 버전 정책(행이 없으면 `null`), 현재 시각이 게시 기간 안이고 `show_as_popup=true`이며 활성 상태인 공지 목록, 약관 현재 버전(`SERVICE`·`PRIVACY`·`LOCATION` — #404 설정 이름 `qello.terms.service-current-version`, `qello.terms.privacy-current-version`, `qello.location.consent.current-terms-version`에 맞추고 #404 병합 후 rebase에서 최종 연결) 반환.
+- `GET /api/v1/app/bootstrap?platform=` 비인증 API: 해당 플랫폼의 버전 정책(행이 없으면 `null`), 현재 시각이 게시 기간 안이고 `show_as_popup=true`이며 활성 상태인 공지 목록, 약관 현재 버전(`SERVICE`·`PRIVACY`는 #404 `TermsProperties`, `LOCATION`은 `LocationConsentProperties`) 반환.
 - `SecurityConfiguration`의 `appApiSecurityFilterChain`에서 `GET /api/v1/app/bootstrap`만 `permitAll`로 개방.
 - 운영자 API(`/api/v1/operator/**`): 플랫폼별 버전 정책 조회·수정, 공지 생성·수정·비활성화·목록. 기존 `operatorReportCaseSecurityFilterChain`(운영자 세션 + CSRF + `hasRole("OPERATOR")` + `OperatorAccessLogFilter` → `operator_access_log` V34) 그대로 적용.
 - bootstrap 조회 결과의 인스턴스 내 인메모리 TTL 캐시 및 운영자 수정 직후 즉시 무효화(외부 의존성 추가 없이 `Clock` 주입 기반 구현).
