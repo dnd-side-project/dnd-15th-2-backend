@@ -296,6 +296,25 @@
         },
         "type" : "object"
       },
+      "ApiResponseAppBootstrapResponse" : {
+        "properties" : {
+          "data" : {
+            "$ref" : "#/components/schemas/AppBootstrapResponse"
+          },
+          "status" : {
+            "enum" : [
+              "success",
+              "error"
+            ],
+            "type" : "string"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseAppealCaseResponse" : {
         "properties" : {
           "data" : {
@@ -571,6 +590,28 @@
         },
         "type" : "object"
       },
+      "ApiResponseListNoticeResponse" : {
+        "properties" : {
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/NoticeResponse"
+            },
+            "type" : "array"
+          },
+          "status" : {
+            "enum" : [
+              "success",
+              "error"
+            ],
+            "type" : "string"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseListQuestionProposalResponse" : {
         "properties" : {
           "data" : {
@@ -620,6 +661,28 @@
           "data" : {
             "items" : {
               "$ref" : "#/components/schemas/ReportReasonResponse"
+            },
+            "type" : "array"
+          },
+          "status" : {
+            "enum" : [
+              "success",
+              "error"
+            ],
+            "type" : "string"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponseListVersionPolicyResponse" : {
+        "properties" : {
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/VersionPolicyResponse"
             },
             "type" : "array"
           },
@@ -717,6 +780,25 @@
         "properties" : {
           "data" : {
             "$ref" : "#/components/schemas/NicknameResponse"
+          },
+          "status" : {
+            "enum" : [
+              "success",
+              "error"
+            ],
+            "type" : "string"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponseNoticeResponse" : {
+        "properties" : {
+          "data" : {
+            "$ref" : "#/components/schemas/NoticeResponse"
           },
           "status" : {
             "enum" : [
@@ -1150,6 +1232,25 @@
         },
         "type" : "object"
       },
+      "ApiResponseVersionPolicyResponse" : {
+        "properties" : {
+          "data" : {
+            "$ref" : "#/components/schemas/VersionPolicyResponse"
+          },
+          "status" : {
+            "enum" : [
+              "success",
+              "error"
+            ],
+            "type" : "string"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseVoid" : {
         "properties" : {
           "data" : { },
@@ -1165,6 +1266,38 @@
             "type" : "string"
           }
         },
+        "type" : "object"
+      },
+      "AppBootstrapResponse" : {
+        "properties" : {
+          "notices" : {
+            "description" : "현재 활성화된 팝업 공지입니다. 시작 시각과 ID에 대해 내림차순이며, 없으면 빈 배열입니다.",
+            "items" : {
+              "$ref" : "#/components/schemas/NoticeResponse"
+            },
+            "type" : "array"
+          },
+          "termsVersions" : {
+            "$ref" : "#/components/schemas/TermsVersionsResponse",
+            "description" : "서비스·개인정보·위치 약관의 현재 버전입니다."
+          },
+          "versionPolicy" : {
+            "anyOf" : [
+              {
+                "$ref" : "#/components/schemas/VersionPolicyResponse"
+              },
+              {
+                "type" : "null"
+              }
+            ],
+            "description" : "요청한 플랫폼의 버전 정책입니다. 설정하지 않았으면 null입니다."
+          }
+        },
+        "required" : [
+          "notices",
+          "termsVersions",
+          "versionPolicy"
+        ],
         "type" : "object"
       },
       "AppealCaseResponse" : {
@@ -2119,6 +2252,124 @@
         "properties" : {
           "nickname" : {
             "description" : "변경된 닉네임.",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "NoticeRequest" : {
+        "properties" : {
+          "active" : {
+            "description" : "공지 활성화 여부입니다.",
+            "type" : "boolean"
+          },
+          "body" : {
+            "description" : "공백만 사용할 수 없는 공지 본문입니다.",
+            "type" : "string"
+          },
+          "category" : {
+            "description" : "공지 범주입니다.",
+            "enum" : [
+              "POLICY",
+              "GENERAL"
+            ],
+            "type" : "string"
+          },
+          "endsAt" : {
+            "description" : "팝업 노출이 종료되는 시각입니다. 시작 시각 이후여야 합니다.",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "linkUrl" : {
+            "description" : "호스트가 있는 절대 HTTPS 주소입니다. 없으면 null입니다.",
+            "maxLength" : 2048,
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "showAsPopup" : {
+            "description" : "앱 스플래시에서 팝업으로 표시할지 나타냅니다.",
+            "type" : "boolean"
+          },
+          "startsAt" : {
+            "description" : "팝업 노출이 시작되는 시각입니다.",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "title" : {
+            "description" : "공백만 사용할 수 없는 공지 제목입니다.",
+            "maxLength" : 200,
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "active",
+          "body",
+          "category",
+          "endsAt",
+          "showAsPopup",
+          "startsAt",
+          "title"
+        ],
+        "type" : "object"
+      },
+      "NoticeResponse" : {
+        "properties" : {
+          "active" : {
+            "description" : "공지 활성화 여부입니다.",
+            "type" : "boolean"
+          },
+          "body" : {
+            "description" : "공지 본문입니다.",
+            "type" : "string"
+          },
+          "category" : {
+            "description" : "공지 범주입니다.",
+            "enum" : [
+              "POLICY",
+              "GENERAL"
+            ],
+            "type" : "string"
+          },
+          "createdAt" : {
+            "description" : "공지를 생성한 시각입니다.",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "endsAt" : {
+            "description" : "이 시각부터 팝업을 노출하지 않습니다.",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "description" : "공지 식별자입니다.",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "linkUrl" : {
+            "description" : "공지 링크입니다. 없으면 null입니다.",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "showAsPopup" : {
+            "description" : "팝업 공지 여부입니다.",
+            "type" : "boolean"
+          },
+          "startsAt" : {
+            "description" : "팝업 노출이 시작되는 시각입니다.",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "title" : {
+            "description" : "공지 제목입니다.",
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "description" : "공지를 마지막으로 수정한 시각입니다.",
+            "format" : "date-time",
             "type" : "string"
           }
         },
@@ -3301,6 +3552,37 @@
         ],
         "type" : "object"
       },
+      "TermsVersionsResponse" : {
+        "properties" : {
+          "LOCATION" : {
+            "description" : "위치정보 이용약관의 현재 버전입니다.",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "PRIVACY" : {
+            "description" : "개인정보 약관의 현재 버전입니다.",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "SERVICE" : {
+            "description" : "서비스 이용약관의 현재 버전입니다.",
+            "type" : [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required" : [
+          "LOCATION",
+          "PRIVACY",
+          "SERVICE"
+        ],
+        "type" : "object"
+      },
       "UnreadSignalResponse" : {
         "properties" : {
           "hasUnseen" : {
@@ -3389,6 +3671,61 @@
           "preferences",
           "pushEnabled"
         ],
+        "type" : "object"
+      },
+      "VersionPolicyRequest" : {
+        "properties" : {
+          "latestVersion" : {
+            "description" : "최신 버전입니다. 최소 지원 버전 이상이어야 합니다.",
+            "pattern" : "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+            "type" : "string"
+          },
+          "minimumSupportedVersion" : {
+            "description" : "최소 지원 버전입니다. 이보다 낮은 앱은 업데이트해야 합니다.",
+            "pattern" : "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+            "type" : "string"
+          },
+          "storeUrl" : {
+            "description" : "해당 플랫폼의 앱 스토어 주소입니다.",
+            "maxLength" : 2048,
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "latestVersion",
+          "minimumSupportedVersion",
+          "storeUrl"
+        ],
+        "type" : "object"
+      },
+      "VersionPolicyResponse" : {
+        "properties" : {
+          "latestVersion" : {
+            "description" : "최신 버전입니다. 지원 범위 안에서 이보다 낮은 버전은 업데이트를 권장합니다.",
+            "type" : "string"
+          },
+          "minimumSupportedVersion" : {
+            "description" : "최소 지원 버전입니다. 이보다 낮은 버전은 업데이트해야 합니다.",
+            "type" : "string"
+          },
+          "platform" : {
+            "description" : "이 정책이 적용되는 앱 플랫폼입니다.",
+            "enum" : [
+              "IOS",
+              "ANDROID"
+            ],
+            "type" : "string"
+          },
+          "storeUrl" : {
+            "description" : "해당 플랫폼의 앱 스토어 주소입니다.",
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "description" : "정책을 마지막으로 수정한 시각입니다.",
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
         "type" : "object"
       }
     },
@@ -5593,6 +5930,64 @@
         "summary" : "답변 신고",
         "tags" : [
           "신고·차단"
+        ]
+      }
+    },
+    "/api/v1/app/bootstrap" : {
+      "get" : {
+        "description" : "앱이 시작할 때 버전 정책, 지금 보여 줄 팝업 공지, 현재 약관 버전을 한 번에 조회합니다.\n\n인증이 필요하지 않습니다. 플랫폼 정책이나 약관 버전이 설정되지 않았으면 해당 값은 null입니다.\n팝업은 시작 시각을 포함하고 종료 시각은 포함하지 않습니다.",
+        "operationId" : "bootstrap",
+        "parameters" : [
+          {
+            "description" : "앱을 설치한 플랫폼입니다.",
+            "in" : "query",
+            "name" : "platform",
+            "required" : true,
+            "schema" : {
+              "description" : "기기를 등록한 앱 플랫폼",
+              "enum" : [
+                "IOS",
+                "ANDROID"
+              ],
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAppBootstrapResponse"
+                }
+              }
+            },
+            "description" : "앱 시작 정보를 조회했습니다."
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "플랫폼을 지정하지 않았거나 IOS, ANDROID 중 하나가 아닙니다."
+          },
+          "500" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "서버 내부 오류가 발생했습니다."
+          }
+        },
+        "summary" : "앱 시작 정보 조회",
+        "tags" : [
+          "앱 시작"
         ]
       }
     },
@@ -9187,6 +9582,496 @@
         ]
       }
     },
+    "/api/v1/operator/app/version-policies" : {
+      "get" : {
+        "description" : "운영자 세션으로 등록된 플랫폼별 앱 버전 정책을 조회합니다.",
+        "operationId" : "versionPolicies",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListVersionPolicyResponse"
+                }
+              }
+            },
+            "description" : "버전 정책 목록을 조회했습니다."
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "요청 값이 올바르지 않습니다."
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "운영자 세션이 없거나 만료되었습니다."
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "운영자 권한이 없거나 변경 요청의 CSRF 토큰이 유효하지 않습니다."
+          },
+          "500" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "서버 내부 오류가 발생했습니다."
+          }
+        },
+        "security" : [
+          {
+            "operatorSession" : [ ]
+          }
+        ],
+        "summary" : "앱 버전 정책 목록 조회",
+        "tags" : [
+          "앱 정책 및 공지 관리"
+        ]
+      }
+    },
+    "/api/v1/operator/app/version-policies/{platform}" : {
+      "put" : {
+        "description" : "해당 플랫폼의 버전 정책을 등록하거나 교체합니다. 운영자 세션과 CSRF 토큰이 필요합니다.\n\n버전은 0 이상의 정수 세 개를 점으로 연결한 문자열입니다. 최소 지원 버전은 최신 버전 이하여야 합니다.",
+        "operationId" : "updatePolicy",
+        "parameters" : [
+          {
+            "description" : "정책을 저장할 앱 플랫폼입니다.",
+            "in" : "path",
+            "name" : "platform",
+            "required" : true,
+            "schema" : {
+              "description" : "기기를 등록한 앱 플랫폼",
+              "enum" : [
+                "IOS",
+                "ANDROID"
+              ],
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/VersionPolicyRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVersionPolicyResponse"
+                }
+              }
+            },
+            "description" : "버전 정책을 저장했습니다."
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "플랫폼이 잘못되었거나 APP-VAL-001, APP-VAL-002 조건에 해당합니다."
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "운영자 세션이 없거나 만료되었습니다."
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "운영자 권한이 없거나 변경 요청의 CSRF 토큰이 유효하지 않습니다."
+          },
+          "500" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "서버 내부 오류가 발생했습니다."
+          }
+        },
+        "security" : [
+          {
+            "operatorSession" : [ ]
+          }
+        ],
+        "summary" : "앱 버전 정책 저장",
+        "tags" : [
+          "앱 정책 및 공지 관리"
+        ]
+      }
+    },
+    "/api/v1/operator/notices" : {
+      "get" : {
+        "description" : "운영자 세션으로 비활성 공지를 포함한 공지 목록을 조회합니다.",
+        "operationId" : "notices",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListNoticeResponse"
+                }
+              }
+            },
+            "description" : "공지 목록을 조회했습니다."
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "요청 값이 올바르지 않습니다."
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "운영자 세션이 없거나 만료되었습니다."
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "운영자 권한이 없거나 변경 요청의 CSRF 토큰이 유효하지 않습니다."
+          },
+          "500" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "서버 내부 오류가 발생했습니다."
+          }
+        },
+        "security" : [
+          {
+            "operatorSession" : [ ]
+          }
+        ],
+        "summary" : "공지 목록 조회",
+        "tags" : [
+          "앱 정책 및 공지 관리"
+        ]
+      },
+      "post" : {
+        "description" : "공지를 등록합니다. 운영자 세션과 CSRF 토큰이 필요합니다.",
+        "operationId" : "createNotice",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NoticeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseNoticeResponse"
+                }
+              }
+            },
+            "description" : "공지를 생성했습니다."
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "요청 형식이나 공지 입력이 올바르지 않습니다(APP-VAL-003)."
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "운영자 세션이 없거나 만료되었습니다."
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "운영자 권한이 없거나 변경 요청의 CSRF 토큰이 유효하지 않습니다."
+          },
+          "500" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "서버 내부 오류가 발생했습니다."
+          }
+        },
+        "security" : [
+          {
+            "operatorSession" : [ ]
+          }
+        ],
+        "summary" : "공지 생성",
+        "tags" : [
+          "앱 정책 및 공지 관리"
+        ]
+      }
+    },
+    "/api/v1/operator/notices/{noticeId}" : {
+      "put" : {
+        "description" : "공지의 내용을 교체합니다. 운영자 세션과 CSRF 토큰이 필요합니다.",
+        "operationId" : "updateNotice",
+        "parameters" : [
+          {
+            "description" : "수정할 공지 식별자입니다.",
+            "in" : "path",
+            "name" : "noticeId",
+            "required" : true,
+            "schema" : {
+              "format" : "int64",
+              "type" : "integer"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NoticeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseNoticeResponse"
+                }
+              }
+            },
+            "description" : "공지를 수정했습니다."
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "요청 형식이나 공지 입력이 올바르지 않습니다(APP-VAL-003)."
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "운영자 세션이 없거나 만료되었습니다."
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "운영자 권한이 없거나 변경 요청의 CSRF 토큰이 유효하지 않습니다."
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "수정할 공지가 없습니다(APP-DOM-001)."
+          },
+          "500" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "서버 내부 오류가 발생했습니다."
+          }
+        },
+        "security" : [
+          {
+            "operatorSession" : [ ]
+          }
+        ],
+        "summary" : "공지 수정",
+        "tags" : [
+          "앱 정책 및 공지 관리"
+        ]
+      }
+    },
+    "/api/v1/operator/notices/{noticeId}/deactivate" : {
+      "post" : {
+        "description" : "공지를 삭제하지 않고 비활성화합니다. 운영자 세션과 CSRF 토큰이 필요합니다.",
+        "operationId" : "deactivateNotice",
+        "parameters" : [
+          {
+            "description" : "비활성화할 공지 식별자입니다.",
+            "in" : "path",
+            "name" : "noticeId",
+            "required" : true,
+            "schema" : {
+              "format" : "int64",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseNoticeResponse"
+                }
+              }
+            },
+            "description" : "공지를 비활성화했습니다."
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "요청 값이 올바르지 않습니다."
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "운영자 세션이 없거나 만료되었습니다."
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "운영자 권한이 없거나 변경 요청의 CSRF 토큰이 유효하지 않습니다."
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "비활성화할 공지가 없습니다(APP-DOM-001)."
+          },
+          "500" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "서버 내부 오류가 발생했습니다."
+          }
+        },
+        "security" : [
+          {
+            "operatorSession" : [ ]
+          }
+        ],
+        "summary" : "공지 비활성화",
+        "tags" : [
+          "앱 정책 및 공지 관리"
+        ]
+      }
+    },
     "/api/v1/operator/report-cases" : {
       "get" : {
         "description" : "아직 처리하지 않은 신고 사건을 처리 마감 시각이 가까운 순으로 조회합니다.\n\n운영자 로그인이 필요합니다.\n\nqueue를 생략하면 STANDARD와 URGENT 대기열을 함께 조회합니다. 다음 페이지는 응답의 nextCursor를 cursor에 넣어 요청합니다.",
@@ -10710,6 +11595,10 @@
       "name" : "답변"
     },
     {
+      "description" : "운영자가 앱 버전 정책과 공지를 관리합니다.",
+      "name" : "앱 정책 및 공지 관리"
+    },
+    {
       "description" : "질문글 이미지 업로드 예약과 완료 확인",
       "name" : "미디어"
     },
@@ -10728,6 +11617,10 @@
     {
       "description" : "질문자·수신자의 답변 열람 시각을 기록해 미읽음 배지를 해제합니다",
       "name" : "답변 읽음 처리"
+    },
+    {
+      "description" : "앱 스플래시에 필요한 정책과 공지를 제공합니다.",
+      "name" : "앱 시작"
     },
     {
       "description" : "질문 전송에 사용할 질문 목록 조회",

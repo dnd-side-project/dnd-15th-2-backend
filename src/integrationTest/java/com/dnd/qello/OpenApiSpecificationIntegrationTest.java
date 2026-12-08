@@ -14,6 +14,7 @@
  * Source scenario: TEST-PLAN-GH-381-LOCATION-CONSENT-INT-013
  * Extended at: 2026-12-04T03:10:25+09:00
  * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-013
+ * Source scenario: TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE-INT-010 (added 2026-12-08T21:53:21+09:00)
  */
 package com.dnd.qello;
 
@@ -134,6 +135,62 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 		String specification = fetchSpecification();
 
 		assertThat(specification).doesNotContain(FORBIDDEN_FRAGMENTS);
+	}
+
+	@Test
+	@DisplayName("INT-010: 앱 시작 명세에 익명 GET·nullable 키가 있고 다른 공지 작업에는 운영자 인증이 있다")
+	void documentsAppStartupContract() throws Exception {
+		JsonNode spec = objectMapper.readTree(fetchSpecification());
+		JsonNode bootstrap = operation(spec, "/api/v1/app/bootstrap", "get");
+		assertThat(bootstrap.path("security").isEmpty()).isTrue();
+		assertThat(operation(spec, "/api/v1/app/bootstrap", "post").isMissingNode()).isTrue();
+		assertThat(operation(spec, "/api/v1/notices", "get").isMissingNode()).isTrue();
+		assertThat(bootstrap.at("/parameters/0/name").asText()).isEqualTo("platform");
+		assertThat(bootstrap.at("/parameters/0/required").asBoolean()).isTrue();
+		assertThat(bootstrap.at("/responses").fieldNames()).toIterable().contains("200", "400", "500");
+		JsonNode envelope = resolveSchema(spec, bootstrap.at("/responses/200/content/application~1json/schema"));
+		JsonNode data = resolveSchema(spec, envelope.at("/properties/data"));
+		assertThat(fieldNames(data)).containsExactlyInAnyOrder("versionPolicy", "notices", "termsVersions");
+		assertThat(data.at("/required").toString()).contains("versionPolicy", "notices", "termsVersions");
+		JsonNode policy = data.at("/properties/versionPolicy");
+		assertThat(policy.has("$ref")).isFalse();
+		assertThat(policy.at("/anyOf/0/$ref").asText()).endsWith("/VersionPolicyResponse");
+		assertThat(policy.at("/anyOf/1/type").asText()).isEqualTo("null");
+		assertThat(bootstrap.at("/responses/400/content/application~1json/schema/$ref").asText())
+				.endsWith("/ApiErrorResponse");
+		JsonNode terms = resolveSchema(spec, data.at("/properties/termsVersions"));
+		assertThat(fieldNames(terms)).containsExactlyInAnyOrder("SERVICE", "PRIVACY", "LOCATION");
+		terms.path("properties").forEach(schema -> assertThat(allowsNull(schema)).isTrue());
+		assertOperatorAppContract(spec);
+	}
+
+	private void assertOperatorAppContract(JsonNode spec) {
+		String policies = "/api/v1/operator/app/version-policies";
+		String notices = "/api/v1/operator/notices";
+		for (JsonNode entry : List.of(operation(spec, policies, "get"),
+				operation(spec, policies + "/{platform}", "put"),
+				operation(spec, notices, "get"), operation(spec, notices, "post"),
+				operation(spec, notices + "/{noticeId}", "put"),
+				operation(spec, notices + "/{noticeId}/deactivate", "post"))) {
+			assertThat(entry.at("/security/0/operatorSession").isArray()).isTrue();
+			assertThat(entry.path("responses").fieldNames()).toIterable().contains("401", "403", "500");
+		}
+		JsonNode put = operation(spec, policies + "/{platform}", "put");
+		JsonNode policyRequest = resolveSchema(spec, put.at("/requestBody/content/application~1json/schema"));
+		assertThat(fieldNames(policyRequest)).containsExactlyInAnyOrder("minimumSupportedVersion", "latestVersion",
+				"storeUrl");
+		assertThat(policyRequest.at("/properties/minimumSupportedVersion").toString()).contains("string");
+		JsonNode create = operation(spec, notices, "post");
+		assertThat(create.path("responses").fieldNames()).toIterable().contains("201", "400");
+		assertThat(operation(spec, notices + "/{noticeId}", "put").path("responses").fieldNames()).toIterable()
+				.contains("200", "400", "404");
+	}
+
+	private static boolean allowsNull(JsonNode schema) {
+		return schema.path("nullable").asBoolean()
+				|| schema.path("type").toString().contains("\"null\"")
+				|| schema.path("oneOf").toString().contains("\"null\"")
+				|| schema.path("anyOf").toString().contains("\"null\"");
 	}
 
 	@Test
