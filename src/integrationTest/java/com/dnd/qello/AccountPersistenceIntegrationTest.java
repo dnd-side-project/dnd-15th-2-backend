@@ -128,7 +128,8 @@ class AccountPersistenceIntegrationTest extends PostgisContainerIntegrationTestS
 		// + push_dispatch_group/push_dispatch_group_member/push_daily_budget(V28, #180)
 		// + operator_access_log(V34, #375 — 운영자 접근 기록)
 		// + location_consent_history(V36) + terms_consent_history(V40).
-		assertThat(applicationTableCount).isEqualTo(57);
+		// V41은 app_version_policy와 notice 두 테이블을 더한다.
+		assertThat(applicationTableCount).isEqualTo(59);
 	}
 
 	@Test

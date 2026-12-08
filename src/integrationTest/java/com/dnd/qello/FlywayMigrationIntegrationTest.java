@@ -1,3 +1,21 @@
+/*
+ * Created at: 2026-08-03T17:45:39+09:00
+ * Source scenario: TEST-PLAN-GH-404-SIGNUP-TERMS-CONSENT-INT-007 (V40 catalog and V39 upgrade)
+ * Source scenario: TEST-PLAN-GH-36-FLYWAY-BASELINE-INT-001 through INT-004,
+ * TEST-PLAN-GH-78-SCHEMA-REVISION-V7-INT-001,
+ * TEST-PLAN-GH-88-COUNTRY-ONBOARDING-INT-003,
+ * TEST-PLAN-GH-88-COUNTRY-ONBOARDING-INT-004,
+ * TEST-PLAN-GH-115-DIRECTION-MATCHING-CONTRACT-INT-001,
+ * TEST-PLAN-GH-294-COUNTRY-SEED-INT-006,
+ * TEST-PLAN-GH-137-DIRECTION-POST-MODERATION (V32 latest version, added 2026-10-07T22:38:41+09:00),
+ * TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-INT-001 (V33 latest version and catalog, added 2026-10-09T18:47:28+09:00),
+ * TEST-PLAN-GH-375-OPERATOR-ACCESS-LOG-INT-001 (V34 latest version and catalog, added 2026-11-22T22:02:56+09:00),
+ * TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001 (V35 latest version, column and backfill, added 2026-11-24T23:50:07+09:00)
+ * Source scenario: TEST-PLAN-GH-388-COORDINATE-ENCRYPTION-INT-001 (V37 catalog, added 2026-11-24T17:42:01.738Z)
+ * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-001 (V39 latest version and catalog, added 2026-12-04T03:10:25+09:00)
+ * Source scenario: TEST-PLAN-GH-395-COORDINATE-PURGE-INT-009 (V38 latest version and purge indexes, added 2026-12-03T18:14:02Z)
+ * Source scenario: TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE-INT-007 (added 2026-12-08T21:53:21+09:00)
+ */
 package com.dnd.qello;
 
 import java.util.Arrays;
@@ -20,23 +38,6 @@ import org.springframework.test.context.ActiveProfiles;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/*
- * Created at: 2026-08-03T17:45:39+09:00
- * Source scenario: TEST-PLAN-GH-404-SIGNUP-TERMS-CONSENT-INT-007 (V40 catalog and V39 upgrade)
- * Source scenario: TEST-PLAN-GH-36-FLYWAY-BASELINE-INT-001 through INT-004,
- * TEST-PLAN-GH-78-SCHEMA-REVISION-V7-INT-001,
- * TEST-PLAN-GH-88-COUNTRY-ONBOARDING-INT-003,
- * TEST-PLAN-GH-88-COUNTRY-ONBOARDING-INT-004,
- * TEST-PLAN-GH-115-DIRECTION-MATCHING-CONTRACT-INT-001,
- * TEST-PLAN-GH-294-COUNTRY-SEED-INT-006,
- * TEST-PLAN-GH-137-DIRECTION-POST-MODERATION (V32 latest version, added 2026-10-07T22:38:41+09:00),
- * TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-INT-001 (V33 latest version and catalog, added 2026-10-09T18:47:28+09:00),
- * TEST-PLAN-GH-375-OPERATOR-ACCESS-LOG-INT-001 (V34 latest version and catalog, added 2026-11-22T22:02:56+09:00),
- * TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001 (V35 latest version, column and backfill, added 2026-11-24T23:50:07+09:00)
- * Source scenario: TEST-PLAN-GH-388-COORDINATE-ENCRYPTION-INT-001 (V37 catalog, added 2026-11-24T17:42:01.738Z)
- * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-001 (V39 latest version and catalog, added 2026-12-04T03:10:25+09:00)
- * Source scenario: TEST-PLAN-GH-395-COORDINATE-PURGE-INT-009 (V38 latest version and purge indexes, added 2026-12-03T18:14:02Z)
- */
 @SpringBootTest
 @ActiveProfiles({"test", "flyway-migration"})
 class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupport {
@@ -79,7 +80,9 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"operator_access_log",
 			"push_dispatch_group",
 			"push_dispatch_group_member",
-			"push_daily_budget");
+			"push_daily_budget",
+			"app_version_policy",
+			"notice");
 
 	private static final Set<String> EXPECTED_INDEXES = Set.of(
 			"uq_media_attachment_post_order",
@@ -154,7 +157,9 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"push_dispatch_group_recommendation_history_idx",
 			"uq_push_dispatch_group_member_notification",
 			"user_account_withdrawal_due_idx",
-			"operator_access_log_occurred_at_idx");
+			"operator_access_log_occurred_at_idx",
+			"notice_popup_start_idx",
+			"notice_popup_end_idx");
 
 	private static final Set<String> EXPECTED_FUNCTIONS = Set.of(
 			"enforce_question_text_immutability",
@@ -181,7 +186,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"ct_media_status_preserves_content",
 			"ct_answer_reaction_reactor_can_view");
 
-	private static final int LATEST_MIGRATION_VERSION = 40;
+	private static final int LATEST_MIGRATION_VERSION = 41;
 
 	@Autowired
 	private Flyway flyway;
@@ -276,7 +281,8 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 		// V37(#388)이 ck_post_audience_origin 1개를 제거해 141이 됐다.
 		// V39(#377)이 ck_operator_credential_otp_last_used_step 1개를 추가해 142가 됐다
 		// (ck_operator_access_log_event_type은 같은 이름으로 교체돼 순증가는 없다).
-		assertThat(countConstraints(constraints, "c")).isEqualTo(142);
+		// V41이 이 카탈로그 집계에 앱 버전 정책과 공지 제약을 5개 더한다.
+		assertThat(countConstraints(constraints, "c")).isEqualTo(147);
 		// V20(#113)이 operator_action_audit의 조회 인덱스 2개를 추가해 62에서 64가 됐다.
 		// V21(#168)이 uq_user_account_nickname_ci 1개를 추가해 64에서 65가 됐다.
 		// CREATE UNIQUE INDEX로 만든 부분 인덱스라 pg_constraint에는 잡히지 않는다 —
@@ -290,7 +296,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 		// V38(#395)이 좌표 파기 조회용 active_user_presence_purge_idx,
 		// post_audience_origin_purge_idx 2개를 추가해
 		// 73이 됐다.
-		assertThat(EXPECTED_INDEXES).hasSize(73);
+		assertThat(EXPECTED_INDEXES).hasSize(75);
 		assertThat(EXPECTED_FUNCTIONS).hasSize(11);
 		assertThat(EXPECTED_TRIGGERS).hasSize(10);
 
@@ -783,7 +789,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 					VALUES (?, 'legacy-v1', 'CONSENT', now())
 					""", user);
 
-			Flyway upgraded = migrationFlyway(schema);
+			Flyway upgraded = migrationFlyway(schema, "40");
 			assertThat(upgraded.migrate().migrationsExecuted).isEqualTo(1);
 			upgraded.validate();
 			assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("40");
@@ -798,6 +804,31 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 					.isZero();
 		} finally {
 			jdbcTemplate.execute("DROP SCHEMA IF EXISTS signup_terms_v39 CASCADE");
+		}
+	}
+
+	@Test
+	@DisplayName("INT-007: PostgreSQL이 앱 버전 정수·플랫폼 PK·공지 게시 기간 계약을 강제한다")
+	void appStartupConstraintsRejectInvalidWrites() {
+		try {
+			assertThat(insertPolicy("IOS", 9, 10, 0)).isEqualTo(1);
+			assertThat(insertPolicy("ANDROID", 9, 9, 0)).isEqualTo(1);
+			assertThatThrownBy(() -> insertPolicy("IOS", 0, 1, 0))
+					.hasMessageContaining("app_version_policy_pkey");
+			assertThatThrownBy(() -> insertPolicy("WEB", 0, 1, 0))
+					.hasMessageContaining("ck_app_version_policy_platform");
+			jdbcTemplate.update("DELETE FROM app_version_policy WHERE platform = 'ANDROID'");
+			assertThatThrownBy(() -> insertPolicy("ANDROID", 10, 9, 0))
+					.hasMessageContaining("ck_app_version_policy_order");
+			assertThatThrownBy(() -> insertPolicy("ANDROID", 9, 10, -1))
+					.hasMessageContaining("ck_app_version_policy_components");
+			assertThat(insertNotice("GENERAL", 1)).isEqualTo(1);
+			assertThat(insertNotice("POLICY", 1)).isEqualTo(1);
+			assertThatThrownBy(() -> insertNotice("UNKNOWN", 1)).hasMessageContaining("ck_notice_category");
+			assertThatThrownBy(() -> insertNotice("POLICY", 0)).hasMessageContaining("ck_notice_period");
+			assertThatThrownBy(() -> insertNotice("POLICY", -1)).hasMessageContaining("ck_notice_period");
+		} finally {
+			jdbcTemplate.execute("TRUNCATE app_version_policy, notice RESTART IDENTITY");
 		}
 	}
 
@@ -852,6 +883,47 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 				INSERT INTO terms_consent_history (user_id, terms_type, terms_version, recorded_at)
 				VALUES (?, ?, ?, TIMESTAMPTZ '2026-12-08 12:00:00+00')
 				""", user, type, version);
+	}
+
+	@Test
+	@DisplayName("INT-007: 카탈로그에 정수 6열·공지 identity·nullable 링크와 팝업 부분 인덱스가 있다")
+	void appStartupColumnsMatchCatalogContract() {
+		assertThat(jdbcTemplate.queryForList("""
+				SELECT column_name FROM information_schema.columns
+				WHERE table_schema = 'public' AND table_name = 'app_version_policy'
+				  AND data_type = 'integer' AND is_nullable = 'NO'
+				""", String.class)).containsExactlyInAnyOrder("minimum_supported_major", "minimum_supported_minor",
+				"minimum_supported_patch", "latest_major", "latest_minor", "latest_patch");
+		assertThat(jdbcTemplate.queryForList("""
+				SELECT column_name FROM information_schema.columns
+				WHERE table_schema = 'public' AND table_name = 'notice' AND is_nullable = 'YES'
+				""", String.class)).containsExactly("link_url");
+		assertThat(jdbcTemplate.queryForObject("""
+				SELECT identity_generation FROM information_schema.columns
+				WHERE table_schema = 'public' AND table_name = 'notice' AND column_name = 'id'
+				""", String.class)).isEqualTo("BY DEFAULT");
+		assertThat(jdbcTemplate.queryForList("""
+				SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'notice'
+				  AND indexname LIKE 'notice_popup_%' ORDER BY indexname
+				""", String.class)).satisfiesExactly(
+				end -> assertThat(end).contains("(ends_at)", "WHERE (active AND show_as_popup)"),
+				start -> assertThat(start).contains("(starts_at DESC, id DESC)", "WHERE (active AND show_as_popup)"));
+	}
+
+	private int insertPolicy(String platform, int minimumMinor, int latestMinor, int latestPatch) {
+		return jdbcTemplate.update("""
+				INSERT INTO app_version_policy
+				VALUES (?, 1, ?, 0, 1, ?, ?, 'store', now())
+				""", platform, minimumMinor, latestMinor, latestPatch);
+	}
+
+	private int insertNotice(String category, int minutes) {
+		return jdbcTemplate.update(
+				"""
+						INSERT INTO notice (category, title, body, show_as_popup, starts_at, ends_at, active, created_at, updated_at)
+						VALUES (?, '제목', '본문', true, now(), now() + (? * interval '1 minute'), true, now(), now())
+						""",
+				category, minutes);
 	}
 
 	private static Flyway migrationFlyway(String schema, String... target) {
