@@ -28,15 +28,18 @@ public interface DeviceAuthApiSpec {
 	@Operation(summary = "기기 등록", description = """
 			기기를 등록하고 새 계정을 만듭니다. 첫 액세스 토큰과, 토큰을 다시 발급받을 때 쓸 deviceSecret을 함께 반환합니다.
 
+			agreements에 서비스 이용약관(SERVICE), 개인정보처리방침(PRIVACY), 위치기반서비스 이용약관(LOCATION)의 현재 버전을 각각 한 번씩 보내야 합니다.
+			가입이 성공하면 세 약관 동의가 모두 기록됩니다.
+
 			로그인 없이 호출할 수 있습니다. 같은 IP에서 짧은 시간에 너무 많이 호출하면 429를 반환합니다.
 
 			deviceSecret은 이 응답에서만 받을 수 있으니 앱에 저장해야 합니다. 잃어버리면 기기를 새로 등록해야 합니다. countryCode는 지원 국가의 ISO 3166-1 alpha-2 코드여야 합니다.""")
 	@ApiResponses({
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "기기를 등록했습니다. deviceSecret과 첫 액세스 토큰이 함께 발급됩니다."),
-			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "필수 값·기기 식별자·국가·계정 입력값이 올바르지 않거나 닉네임 검사를 통과하지 못했습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "가입 동의가 누락·중복되었거나(AUT-VAL-007), 버전 형식이 잘못되었거나(AUT-VAL-008), 현재 버전이 아닙니다(AUT-APP-014). 알 수 없는 약관 종류를 포함해 본문을 읽을 수 없는 경우 CMN-VAL-001을 반환합니다. 다른 필수 값이 올바르지 않거나 닉네임 검사를 통과하지 못한 경우에도 400을 반환합니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "이미 등록된 기기이거나 닉네임이 이미 사용 중입니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "같은 IP의 기기 등록 요청이 한도를 넘었습니다. 잠시 후 다시 시도해 주세요.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
-			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "503", description = "닉네임 검증 서비스를 일시적으로 사용할 수 없습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "503", description = "현재 가입 약관(AUT-APP-015) 또는 닉네임 검증 서비스를 사용할 수 없습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
 	})
 	@PostMapping("/devices")
 	ResponseEntity<ApiResponse<DeviceRegistrationResponse>> register(

@@ -138,6 +138,8 @@ qello:
       max-future-skew: PT30S
       # API가 받아들이는 과거 위치 관측값의 최대 나이.
       max-observation-age: PT5M
+  # 서비스·개인정보 약관이 게시되면 qello.terms.service-current-version 및
+  # qello.terms.privacy-current-version에 현재 버전을 설정한다. 누락 시 기동은 허용하고 가입은 거부한다.
   location:
     # 게시 약관 버전은 게시 시 consent.current-terms-version에 리뷰된 YAML 리터럴로 추가한다.
     # 기본 프로필은 아직 미게시이므로 값을 두지 않는다. collection.enabled=true이면 값이 필수다.

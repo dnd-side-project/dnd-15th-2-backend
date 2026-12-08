@@ -30,6 +30,12 @@ public enum AuthErrorCode implements ErrorCode {
 	// 시드 설정의 TOTP secret이 Base32가 아니거나 160비트보다 짧음(#377). 기동 시 검증이며 API 응답으로 나가지 않는다
 	INVALID_TOTP_SECRET(HttpStatus.BAD_REQUEST, "AUT-VAL-006", ErrorCategory.VAL, "TOTP secret 형식이 올바르지 않습니다."),
 
+	INVALID_SIGNUP_AGREEMENTS(
+			HttpStatus.BAD_REQUEST, "AUT-VAL-007", ErrorCategory.VAL, "가입 약관 세 종류에 각각 한 번 동의해야 합니다."),
+
+	INVALID_TERMS_VERSION(
+			HttpStatus.BAD_REQUEST, "AUT-VAL-008", ErrorCategory.VAL, "약관 버전은 앞뒤 공백 없는 1~100자여야 합니다."),
+
 	// 잠금 상태와 잠금 해제 시각이 맞지 않는 등 자격증명 자체의 불변식 위반
 	INVALID_CREDENTIAL_STATE(HttpStatus.BAD_REQUEST, "AUT-DOM-001", ErrorCategory.DOM, "자격증명 상태가 올바르지 않습니다."),
 
@@ -77,7 +83,13 @@ public enum AuthErrorCode implements ErrorCode {
 	OTP_VERIFICATION_REQUIRED(HttpStatus.FORBIDDEN, "AUT-APP-012", ErrorCategory.APP, "인증 코드를 확인해야 합니다."),
 
 	// OTP secret이 등록되지 않은 운영자. 비밀번호가 맞을 때만 나가므로 계정 열거에 쓰이지 않는다(#377)
-	OTP_NOT_ENROLLED(HttpStatus.FORBIDDEN, "AUT-APP-013", ErrorCategory.APP, "2차 인증이 등록되지 않은 계정입니다.");
+	OTP_NOT_ENROLLED(HttpStatus.FORBIDDEN, "AUT-APP-013", ErrorCategory.APP, "2차 인증이 등록되지 않은 계정입니다."),
+
+	SIGNUP_TERMS_VERSION_MISMATCH(
+			HttpStatus.BAD_REQUEST, "AUT-APP-014", ErrorCategory.APP, "현재 약관 버전으로 동의해야 합니다."),
+
+	SIGNUP_TERMS_UNAVAILABLE(
+			HttpStatus.SERVICE_UNAVAILABLE, "AUT-APP-015", ErrorCategory.APP, "현재 가입 약관을 사용할 수 없습니다.");
 
 	private final HttpStatus httpStatus;
 	private final String code;

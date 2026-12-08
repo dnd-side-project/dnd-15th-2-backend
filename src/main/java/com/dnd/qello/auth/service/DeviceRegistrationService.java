@@ -2,6 +2,7 @@ package com.dnd.qello.auth.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -22,8 +23,14 @@ import com.dnd.qello.auth.repository.DeviceCredentialRepository;
 import com.dnd.qello.auth.security.DeviceSecret;
 import com.dnd.qello.auth.security.DeviceSecretGenerator;
 import com.dnd.qello.auth.security.DeviceSecretHasher;
+import com.dnd.qello.auth.terms.SignupTerms;
+import com.dnd.qello.auth.terms.SignupTerms.CurrentVersions;
+import com.dnd.qello.auth.terms.TermsAgreement;
+import com.dnd.qello.auth.terms.TermsAgreement.Type;
+import com.dnd.qello.auth.terms.TermsConsentHistory;
 import com.dnd.qello.auth.token.AccessTokenIssuer;
 import com.dnd.qello.auth.token.IssuedAccessToken;
+import com.dnd.qello.direction.consent.LocationConsentService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -46,6 +53,9 @@ public class DeviceRegistrationService {
 	private final DeviceSecretHasher secretHasher;
 	private final AccessTokenIssuer accessTokenIssuer;
 	private final Clock clock;
+	private final SignupTerms signupTerms;
+	private final TermsConsentHistory termsConsentHistory;
+	private final LocationConsentService locationConsentService;
 
 	@Transactional
 	public DeviceRegistrationResult register(
@@ -54,7 +64,8 @@ public class DeviceRegistrationService {
 			String countryCode,
 			String locale,
 			String timezone,
-			String nickname) {
+			String nickname,
+			List<TermsAgreement> agreements) {
 		// 체크-후-삽입이라 경합 창이 남는다. 동시에 같은 installation_id로 등록되는
 		// 드문 race는 uq_active_device_installation과 ConstraintExceptionMapper가
 		// 같은 오류 코드로 막는다.
@@ -63,6 +74,7 @@ public class DeviceRegistrationService {
 					AuthErrorCode.DEVICE_ALREADY_REGISTERED, "installationId", "이미 등록된 기기입니다");
 		}
 
+		CurrentVersions versions = signupTerms.validate(agreements);
 		String normalizedCountryCode = validateCountry(countryCode);
 
 		// 닉네임은 선택값이다(#48). 주어진 경우에만 중복·moderation을 검사한다 — 이
@@ -84,10 +96,18 @@ public class DeviceRegistrationService {
 		DeviceCredential credential = credentialRepository.save(
 				DeviceCredential.issue(account.getId(), installationId, secretHash, platform, now));
 
+		recordConsent(account.getId(), versions, now);
+
 		IssuedAccessToken issuedToken = accessTokenIssuer.issue(
 				account.getId(), AccountRole.USER, credential.getId());
 
 		return new DeviceRegistrationResult(account.getId(), rawSecret, issuedToken);
+	}
+
+	private void recordConsent(long userId, CurrentVersions versions, Instant now) {
+		termsConsentHistory.append(userId, Type.SERVICE, versions.service(), now);
+		termsConsentHistory.append(userId, Type.PRIVACY, versions.privacy(), now);
+		locationConsentService.consent(userId, versions.location());
 	}
 
 	private String validateCountry(String countryCode) {

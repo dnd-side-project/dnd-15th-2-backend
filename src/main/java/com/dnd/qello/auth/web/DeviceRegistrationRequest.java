@@ -1,10 +1,14 @@
 package com.dnd.qello.auth.web;
 
+import java.util.List;
+
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
 import com.dnd.qello.auth.domain.DevicePlatform;
+import com.dnd.qello.auth.terms.TermsAgreement;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 // 기기 최초 등록 요청 본문.
@@ -15,5 +19,6 @@ public record DeviceRegistrationRequest(
 		@Schema(description = "ISO 3166-1 alpha-2 국가 코드입니다. 지원 국가 목록에 있어야 합니다.") @NotBlank(message = "countryCode는 필수입니다") String countryCode,
 		@Schema(description = "계정의 언어·지역 설정") @NotBlank(message = "locale은 필수입니다") String locale,
 		@Schema(description = "계정의 IANA 시간대 식별자") @NotBlank(message = "timezone은 필수입니다") String timezone,
-		@Schema(description = "선택할 수 있는 계정 닉네임. 닉네임 변경과 같은 규칙으로 보이지 않는 문자와 공백을 정규화한 뒤 저장합니다.") String nickname) {
+		@Schema(description = "선택할 수 있는 계정 닉네임. 닉네임 변경과 같은 규칙으로 보이지 않는 문자와 공백을 정규화한 뒤 저장합니다.") String nickname,
+		@ArraySchema(arraySchema = @Schema(description = "서비스·개인정보·위치 약관의 현재 버전을 각 한 번씩 동의합니다.", requiredMode = Schema.RequiredMode.REQUIRED), minItems = 3, maxItems = 3) List<TermsAgreement> agreements) {
 }

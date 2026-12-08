@@ -16,6 +16,8 @@ import com.dnd.qello.auth.token.IssuedAccessToken;
 import com.dnd.qello.common.web.response.ApiResponse;
 import com.dnd.qello.common.web.response.ApiResponseFactory;
 
+import lombok.RequiredArgsConstructor;
+
 // 앱 기기 등록과 토큰 재발급.
 //
 // 두 경로 모두 SecurityConfiguration의 appApiSecurityFilterChain에서 인증 없이
@@ -25,23 +27,13 @@ import com.dnd.qello.common.web.response.ApiResponseFactory;
 // 경로와 문서 애노테이션은 DeviceAuthApiSpec에 있다.
 @RestController
 @RequestMapping("/api/v1/auth")
+@RequiredArgsConstructor
 public class DeviceAuthController implements DeviceAuthApiSpec {
 
 	private final DeviceRegistrationService registrationService;
 	private final DeviceTokenService tokenService;
 	private final AuthRequestRateLimiter rateLimiter;
 	private final ApiResponseFactory responseFactory;
-
-	public DeviceAuthController(
-			DeviceRegistrationService registrationService,
-			DeviceTokenService tokenService,
-			AuthRequestRateLimiter rateLimiter,
-			ApiResponseFactory responseFactory) {
-		this.registrationService = registrationService;
-		this.tokenService = tokenService;
-		this.rateLimiter = rateLimiter;
-		this.responseFactory = responseFactory;
-	}
 
 	@Override
 	public ResponseEntity<ApiResponse<DeviceRegistrationResponse>> register(
@@ -54,7 +46,8 @@ public class DeviceAuthController implements DeviceAuthApiSpec {
 				request.countryCode(),
 				request.locale(),
 				request.timezone(),
-				request.nickname());
+				request.nickname(),
+				request.agreements());
 
 		DeviceRegistrationResponse body = new DeviceRegistrationResponse(
 				result.userId(),
