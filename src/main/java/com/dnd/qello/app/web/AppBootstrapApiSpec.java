@@ -24,6 +24,7 @@ public interface AppBootstrapApiSpec {
 			팝업은 시작 시각을 포함하고 종료 시각은 포함하지 않습니다.""")
 	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "앱 시작 정보를 조회했습니다.")
 	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "플랫폼을 지정하지 않았거나 IOS, ANDROID 중 하나가 아닙니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
+	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "503", description = "게시 경계 통과나 캐시 무효화가 반복되어 조회를 완료하지 못했습니다(APP-INFRA-001). 잠시 후 다시 시도할 수 있습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
 	@GetMapping(value = "/bootstrap", produces = MediaType.APPLICATION_JSON_VALUE)
 	ApiResponse<AppBootstrapResponse> bootstrap(
 			@Parameter(description = "앱을 설치한 플랫폼입니다.") @RequestParam("platform") DevicePlatform platform);

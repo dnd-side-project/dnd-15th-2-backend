@@ -379,6 +379,7 @@ time step 이하의 코드, 같은 코드를 먼저 통과시킨 요청이 있�
 | `APP-VAL-002` | INVALID_VERSION_POLICY | 400 | VAL | 앱 버전 정책이 올바르지 않습니다. |
 | `APP-VAL-003` | INVALID_NOTICE | 400 | VAL | 공지 입력이 올바르지 않습니다. |
 | `APP-DOM-001` | NOTICE_NOT_FOUND | 404 | DOM | 공지를 찾을 수 없습니다. |
+| `APP-INFRA-001` | BOOTSTRAP_TEMPORARILY_UNAVAILABLE | 503 | INFRA | 앱 시작 정보를 일시적으로 조회할 수 없습니다. 다시 시도해 주세요. |
 
 ## 15. DB 제약 매핑
 

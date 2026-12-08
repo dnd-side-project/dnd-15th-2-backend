@@ -8,6 +8,8 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 
 import com.dnd.qello.app.config.BootstrapProperties;
+import com.dnd.qello.app.error.AppErrorCode;
+import com.dnd.qello.app.error.AppException;
 import com.dnd.qello.auth.domain.DevicePlatform;
 
 import lombok.RequiredArgsConstructor;
@@ -16,6 +18,8 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class BootstrapCache {
 
+	private static final int MAX_LOAD_ATTEMPTS = 3;
+
 	private final Clock clock;
 	private final BootstrapProperties properties;
 	private final BootstrapSnapshotLoader loader;
@@ -23,7 +27,7 @@ public class BootstrapCache {
 	private long generation;
 
 	public BootstrapSnapshot get(DevicePlatform platform) {
-		while (true) {
+		for (int attempt = 0; attempt < MAX_LOAD_ATTEMPTS; attempt++) {
 			Instant now;
 			long loadGeneration;
 			synchronized (this) {
@@ -44,6 +48,7 @@ public class BootstrapCache {
 				return snapshot;
 			}
 		}
+		throw new AppException(AppErrorCode.BOOTSTRAP_TEMPORARILY_UNAVAILABLE, null, null);
 	}
 
 	public synchronized void invalidate() {

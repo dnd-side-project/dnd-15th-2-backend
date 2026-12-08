@@ -54,13 +54,13 @@ public interface OperatorAppApiSpec {
 
 	@Operation(summary = "공지 생성", description = "공지를 등록합니다. 운영자 세션과 CSRF 토큰이 필요합니다.")
 	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "공지를 생성했습니다.")
-	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "요청 형식이나 공지 입력이 올바르지 않습니다(APP-VAL-003).", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
+	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "JSON을 파싱할 수 없거나 요청 형식이 맞지 않습니다(CMN-VAL-001). 정상 파싱된 공지 입력이 도메인 규칙을 위반했습니다(APP-VAL-003).", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
 	@PostMapping(value = "/notices", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 	ResponseEntity<ApiResponse<NoticeResponse>> createNotice(@RequestBody NoticeRequest request);
 
 	@Operation(summary = "공지 수정", description = "공지의 내용을 교체합니다. 운영자 세션과 CSRF 토큰이 필요합니다.")
 	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "공지를 수정했습니다.", useReturnTypeSchema = true)
-	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "요청 형식이나 공지 입력이 올바르지 않습니다(APP-VAL-003).", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
+	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "JSON을 파싱할 수 없거나 요청 형식이 맞지 않습니다(CMN-VAL-001). 정상 파싱된 공지 입력이 도메인 규칙을 위반했습니다(APP-VAL-003).", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
 	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "수정할 공지가 없습니다(APP-DOM-001).", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
 	@PutMapping(value = "/notices/{noticeId}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 	ApiResponse<NoticeResponse> updateNotice(
