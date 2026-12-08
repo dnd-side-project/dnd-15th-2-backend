@@ -51,6 +51,13 @@ V40(#404)의 `terms_consent_history`는 `user_account`와 1:N이다. `id`(BIGINT
 
 V39(#377, ADR-0010)는 운영자 TOTP 2차 인증을 위해 `operator_credential`에 nullable `otp_secret_ciphertext`(AES-256-GCM envelope, AAD에 운영자 `user_id`)와 `otp_last_used_step`(마지막 통과 time step, 0 이상 CHECK)을 더하고, `operator_access_log`의 이벤트 CHECK에 `OTP_SUCCEEDED`·`OTP_FAILED`를 더한다. secret이 NULL인 운영자는 로그인할 수 없다. 비밀번호·OTP 실패는 같은 `failed_attempt_count`로 합산한다.
 
+V41(#405)은 V40 가입 약관 이력 다음에 앱 스플래시용 FK 없는 두 테이블을 추가한다.
+`app_version_policy`는 플랫폼(`IOS`/`ANDROID`)을 PK로 쓰며 최소 지원·최신 버전을 각각
+음수가 아닌 정수 세 열로 저장한다. 최소 버전은 최신 버전 이하여야 한다.
+`notice`는 `BIGINT` identity PK, `POLICY`/`GENERAL` 범주와 필수 제목·본문, 게시 기간,
+활성/팝업 여부와 생성·수정 시각을 저장한다. 링크만 nullable이다. 종료 시각은 시작 이후여야 한다.
+시작 시각과 ID 내림차순 인덱스 및 종료 시각 인덱스는 활성 팝업 행으로 한정된다.
+
 ## 방향 발송·수신·답변
 
 ```mermaid

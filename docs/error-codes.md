@@ -53,6 +53,7 @@
 | `SAF` | `safety` |
 | `NOT` | `notification` |
 | `FED` | `feed` |
+| `APP` | `app` (앱 스플래시, 버전 정책과 공지) |
 
 | 카테고리 | 의미 | 운영 대응 |
 | --- | --- | --- |
@@ -370,7 +371,17 @@ time step 이하의 코드, 같은 코드를 먼저 통과시킨 요청이 있�
 `INVALID_TEXT`·`INVALID_VALUE_RANGE`를 쓰는 `DIR-VAL-003`·`DIR-VAL-008`은 실제로 클라이언트
 요청 값을 검증하므로 VAL/400이 맞고, 이 둘과는 분류가 다르다.
 
-## 14. DB 제약 매핑
+## 14. 앱 스플래시 (APP)
+
+| 코드 | 이름 | HTTP | 분류 | 메시지 |
+| --- | --- | --- | --- | --- |
+| `APP-VAL-001` | INVALID_VERSION | 400 | VAL | 앱 버전 형식이 올바르지 않습니다. |
+| `APP-VAL-002` | INVALID_VERSION_POLICY | 400 | VAL | 앱 버전 정책이 올바르지 않습니다. |
+| `APP-VAL-003` | INVALID_NOTICE | 400 | VAL | 공지 입력이 올바르지 않습니다. |
+| `APP-DOM-001` | NOTICE_NOT_FOUND | 404 | DOM | 공지를 찾을 수 없습니다. |
+| `APP-INFRA-001` | BOOTSTRAP_TEMPORARILY_UNAVAILABLE | 503 | INFRA | 앱 시작 정보를 일시적으로 조회할 수 없습니다. 다시 시도해 주세요. |
+
+## 15. DB 제약 매핑
 
 `DataIntegrityViolationException`의 원인 메시지에서 제약 이름을 찾아 기능 오류 코드로 옮긴다.
 매핑은 `common/error/ConstraintExceptionMapper`에 있고, 목록에 없는 제약은

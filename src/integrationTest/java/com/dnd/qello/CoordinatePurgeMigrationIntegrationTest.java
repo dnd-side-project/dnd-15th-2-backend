@@ -32,7 +32,7 @@ class CoordinatePurgeMigrationIntegrationTest extends PostgisContainerIntegratio
 		}
 		try (var database = CoordinateEncryptionTestFixture.database()) {
 			var flyway = database.flyway(null);
-			assertThat(flyway.migrate().migrationsExecuted).isEqualTo(40);
+			assertThat(flyway.migrate().migrationsExecuted).isEqualTo(41);
 			flyway.validate();
 			assertThat(flyway.migrate().migrationsExecuted).isZero();
 			assertThat(database.jdbc().queryForObject(

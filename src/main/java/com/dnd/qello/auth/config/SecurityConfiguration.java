@@ -214,6 +214,7 @@ public class SecurityConfiguration {
 						// preflight는 자격 증명을 갖지 않는다. 인증이 필요한 경로 앞에서도
 						// 막히면 실제 요청 자체가 나가지 못하므로 OPTIONS는 전부 연다.
 						.requestMatchers(HttpMethod.OPTIONS, API_PATH).permitAll()
+						.requestMatchers(HttpMethod.GET, "/api/v1/app/bootstrap").permitAll()
 						// 등록과 재발급은 액세스 토큰을 아직 갖지 못한 상태에서 호출해야 하므로
 						// 인증 없이 연다. 나머지 /api/**는 USER role의 유효한 액세스 토큰이 있어야 한다.
 						// 서명·iss·aud가 맞아도 role이 USER가 아니면 403이다(#349).
