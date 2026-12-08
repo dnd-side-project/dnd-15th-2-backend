@@ -130,6 +130,8 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 		jdbc.update("DELETE FROM push_device");
 		jdbc.update("DELETE FROM active_user_presence");
 		jdbc.update("DELETE FROM device_credential");
+		jdbc.update("DELETE FROM terms_consent_history");
+		jdbc.update("DELETE FROM location_consent_history");
 		jdbc.update("DELETE FROM user_account");
 		jdbc.update("""
 				INSERT INTO region_code (code, parent_code, display_name, level)
@@ -308,8 +310,8 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"installationId":"%s","platform":"IOS","countryCode":"%s",
-						 "locale":"ko-KR","timezone":"Asia/Seoul","nickname":"%s"}
-						""".formatted(installationId, COUNTRY_CODE, nickname)))
+						 "locale":"ko-KR","timezone":"Asia/Seoul","nickname":"%s","agreements":%s}
+						""".formatted(installationId, COUNTRY_CODE, nickname, TestTermsAgreements.JSON)))
 				.andExpect(status().isCreated())
 				.andReturn();
 		JsonNode data = objectMapper.readTree(result.getResponse().getContentAsString()).get("data");

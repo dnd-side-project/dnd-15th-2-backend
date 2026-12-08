@@ -1,5 +1,6 @@
 /**
  * Created at: 2026-08-07T22:20:16+09:00
+ * Source scenario: TEST-PLAN-GH-404-SIGNUP-TERMS-CONSENT-INT-009
  * Source scenario: TEST-PLAN-GH-82-OPENAPI-SPEC-INT-001 through INT-004,
  * TEST-PLAN-GH-121-ACTIVE-USER-PRESENCE-API-INT-011 (added 2026-08-14T00:51:11+09:00),
  * TEST-PLAN-GH-122-DIRECTION-PREVIEW-SUBMISSION-API-INT-019 (added 2026-08-14T12:27:28+09:00),
@@ -88,6 +89,34 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 
 		// 순서가 흔들리면 CI의 diff 검사가 거짓 실패를 낸다.
 		assertThat(second).isEqualTo(first);
+	}
+
+	@Test
+	@DisplayName("INT-009: 공개 가입 스펙은 필수 약관 3건, 종류, 길이 제한과 실제 오류 코드를 선언한다")
+	void documentsSignupTermsContract() throws Exception {
+		JsonNode specification = objectMapper.readTree(fetchSpecification());
+		JsonNode signup = operation(specification, "/api/v1/auth/devices", "post");
+		assertThat(signup.path("security").isEmpty()).isTrue();
+		JsonNode responses = signup.path("responses");
+		assertThat(responses.path("400").path("description").asText())
+				.contains("AUT-VAL-007", "AUT-VAL-008", "AUT-APP-014", "CMN-VAL-001");
+		assertThat(responses.path("503").path("description").asText()).contains("AUT-APP-015");
+		JsonNode schemas = specification.path("components").path("schemas");
+		JsonNode registration = schemas.path("DeviceRegistrationRequest");
+		assertThat(registration.path("required").valueStream().map(JsonNode::asText)).contains("agreements");
+		JsonNode agreements = registration.path("properties").path("agreements");
+		assertThat(agreements.path("type").asText()).isEqualTo("array");
+		assertThat(agreements.path("minItems").asInt()).isEqualTo(3);
+		assertThat(agreements.path("maxItems").asInt()).isEqualTo(3);
+		JsonNode item = schemas.path("TermsAgreement");
+		assertThat(item.path("required").valueStream().map(JsonNode::asText)).containsExactlyInAnyOrder("termsType",
+				"termsVersion");
+		JsonNode termsType = item.path("properties").path("termsType").path("enum");
+		assertThat(termsType.valueStream().map(JsonNode::asText)).containsExactlyInAnyOrder("SERVICE", "PRIVACY",
+				"LOCATION");
+		JsonNode version = item.path("properties").path("termsVersion");
+		assertThat(version.path("minLength").asInt()).isEqualTo(1);
+		assertThat(version.path("maxLength").asInt()).isEqualTo(100);
 	}
 
 	@Test

@@ -31,6 +31,7 @@ import com.dnd.qello.account.error.AccountException;
 import com.dnd.qello.account.repository.AccountRepository;
 import com.dnd.qello.account.service.NicknameRegistrationService;
 import com.dnd.qello.auth.domain.DevicePlatform;
+import com.dnd.qello.auth.service.DeviceRegistrationResult;
 import com.dnd.qello.auth.service.DeviceRegistrationService;
 import com.dnd.qello.filtering.moderation.NicknameModerationChecker;
 import com.dnd.qello.filtering.moderation.NicknameModerationOutcome;
@@ -70,6 +71,9 @@ class NicknameDuplicateModerationIntegrationTest extends PostgisContainerIntegra
 
 	@BeforeEach
 	void resetFixtures() {
+		jdbcTemplate.update("DELETE FROM device_credential");
+		jdbcTemplate.update("DELETE FROM terms_consent_history");
+		jdbcTemplate.update("DELETE FROM location_consent_history");
 		jdbcTemplate.update("DELETE FROM user_account");
 		jdbcTemplate.update("DELETE FROM region_code WHERE code = ?", REGION_CODE);
 		jdbcTemplate.update("DELETE FROM region_code WHERE code = 'KR'");
@@ -94,9 +98,9 @@ class NicknameDuplicateModerationIntegrationTest extends PostgisContainerIntegra
 	@Test
 	@DisplayName("INT-002: 이미 존재하는 닉네임으로 두 번째 계정을 등록하면 계정 행 수가 늘지 않는다")
 	void secondRegistrationWithDuplicateNicknameDoesNotCreateAccount() {
-		registrationService.register("install-int-a", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "여름");
+		register("install-int-a", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "여름");
 
-		org.assertj.core.api.Assertions.assertThatThrownBy(() -> registrationService.register(
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> register(
 				"install-int-b", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "여름"))
 				.isInstanceOf(AccountException.class)
 				.hasFieldOrPropertyWithValue("errorCode", AccountErrorCode.DUPLICATED_NICKNAME);
@@ -109,9 +113,9 @@ class NicknameDuplicateModerationIntegrationTest extends PostgisContainerIntegra
 	@DisplayName("INT-003: 서로 다른 두 설치가 대소문자만 다른 같은 닉네임으로 동시에 등록하면 하나만 성공한다")
 	void concurrentRegistrationsWithCaseVariantNicknameYieldExactlyOneWinner() throws Exception {
 		RacePair<Long, Long> race = race(
-				() -> registrationService.register(
+				() -> register(
 						"install-int-race-a", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "여름").userId(),
-				() -> registrationService.register(
+				() -> register(
 						"install-int-race-b", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "여름").userId());
 
 		boolean firstSucceeded = race.first().failure() == null;
@@ -125,16 +129,16 @@ class NicknameDuplicateModerationIntegrationTest extends PostgisContainerIntegra
 	@Test
 	@DisplayName("INT-004: 닉네임 변경에 성공하면 이전 닉네임을 다른 계정이 재사용할 수 있다")
 	void changingNicknameFreesThePreviousValueForReuse() {
-		var first = registrationService.register(
+		var first = register(
 				"install-int-c", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "봄");
-		registrationService.register(
+		register(
 				"install-int-d", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "겨울");
 
 		Account updated = nicknameRegistrationService.changeNickname(first.userId(), "가을");
 		assertThat(updated.getNickname()).isEqualTo("가을");
 
 		// "봄"은 이제 아무도 쓰지 않으므로 다른 계정이 새로 등록하며 그 값을 쓸 수 있어야 한다.
-		var third = registrationService.register(
+		var third = register(
 				"install-int-e", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "봄");
 		assertThat(accountRepository.findById(third.userId()).orElseThrow().getNickname()).isEqualTo("봄");
 	}
@@ -142,7 +146,7 @@ class NicknameDuplicateModerationIntegrationTest extends PostgisContainerIntegra
 	@Test
 	@DisplayName("INT-005: moderation이 Allowed를 반환하면 닉네임 변경이 반영된다")
 	void changeNicknameSucceedsWhenModerationAllows() {
-		var account = registrationService.register(
+		var account = register(
 				"install-int-f", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "원래닉네임");
 		when(nicknameModerationChecker.check(anyString(), any())).thenReturn(NicknameModerationOutcome.allowed());
 
@@ -155,7 +159,7 @@ class NicknameDuplicateModerationIntegrationTest extends PostgisContainerIntegra
 	@Test
 	@DisplayName("INT-006: moderation이 BLOCK을 반환하면 닉네임 변경이 반영되지 않는다")
 	void changeNicknameFailsWhenModerationBlocks() {
-		var account = registrationService.register(
+		var account = register(
 				"install-int-g", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "원래닉네임2");
 		when(nicknameModerationChecker.check(anyString(), any()))
 				.thenReturn(NicknameModerationOutcome.rejected(Reason.BLOCKED_BY_PRIMARY));
@@ -171,7 +175,7 @@ class NicknameDuplicateModerationIntegrationTest extends PostgisContainerIntegra
 	@Test
 	@DisplayName("INT-007: 주·보조 판정기가 모두 실패(UNAVAILABLE)하면 닉네임 변경이 반영되지 않는다")
 	void changeNicknameFailsWhenModerationIsUnavailable() {
-		var account = registrationService.register(
+		var account = register(
 				"install-int-h", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "원래닉네임3");
 		when(nicknameModerationChecker.check(anyString(), any()))
 				.thenReturn(NicknameModerationOutcome.rejected(Reason.UNAVAILABLE));
@@ -187,12 +191,12 @@ class NicknameDuplicateModerationIntegrationTest extends PostgisContainerIntegra
 	@Test
 	@DisplayName("#317 INT-001: 보이지 않는 문자나 전각 공백만 다른 닉네임은 등록·변경 모두 DUPLICATED_NICKNAME이고 행과 기존 닉네임이 그대로다")
 	void rejectsNicknamesThatDifferOnlyByInvisibleCharacters() {
-		var owner = registrationService.register(
+		var owner = register(
 				"install-317-a", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "바람");
-		var other = registrationService.register(
+		var other = register(
 				"install-317-b", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "다른닉네임");
 
-		org.assertj.core.api.Assertions.assertThatThrownBy(() -> registrationService.register(
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> register(
 				"install-317-c", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "바람" + ZWSP))
 				.isInstanceOf(AccountException.class)
 				.hasFieldOrPropertyWithValue("errorCode", AccountErrorCode.DUPLICATED_NICKNAME);
@@ -210,7 +214,7 @@ class NicknameDuplicateModerationIntegrationTest extends PostgisContainerIntegra
 	@Test
 	@DisplayName("#317 INT-002: 정규화한 값으로 저장된 닉네임은 같은 값의 등록과 직접 insert를 모두 막는다")
 	void storesNormalizedNicknameThatTheUniqueIndexProtects() {
-		var account = registrationService.register(
+		var account = register(
 				"install-317-d", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "원래닉네임5");
 
 		Account updated = nicknameRegistrationService.changeNickname(
@@ -218,7 +222,7 @@ class NicknameDuplicateModerationIntegrationTest extends PostgisContainerIntegra
 
 		assertThat(updated.getNickname()).isEqualTo("여름바람");
 		assertThat(rawNickname(account.userId())).isEqualTo("여름바람");
-		org.assertj.core.api.Assertions.assertThatThrownBy(() -> registrationService.register(
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> register(
 				"install-317-e", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "여름바람"))
 				.isInstanceOf(AccountException.class)
 				.hasFieldOrPropertyWithValue("errorCode", AccountErrorCode.DUPLICATED_NICKNAME);
@@ -237,6 +241,12 @@ class NicknameDuplicateModerationIntegrationTest extends PostgisContainerIntegra
 				.isEqualTo("바람" + ZWSP);
 		assertThat(accountRepository.findById(accountIdByNickname(ZWSP)).orElseThrow().getNickname())
 				.isEqualTo(ZWSP);
+	}
+
+	private DeviceRegistrationResult register(String installationId, DevicePlatform platform,
+			String country, String locale, String timezone, String nickname) {
+		return registrationService.register(installationId, platform, country, locale, timezone, nickname,
+				TestTermsAgreements.CURRENT);
 	}
 
 	private long accountIdByNickname(String nickname) {

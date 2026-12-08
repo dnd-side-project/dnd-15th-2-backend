@@ -274,6 +274,8 @@
 | `AUT-VAL-004` | INVALID_COUNTRY_CODE | 400 | VAL | 국가 코드가 올바르지 않습니다. |
 | `AUT-VAL-005` | PASSWORD_POLICY_VIOLATION | 400 | VAL | 비밀번호 작성 규칙에 맞지 않습니다. |
 | `AUT-VAL-006` | INVALID_TOTP_SECRET | 400 | VAL | TOTP secret 형식이 올바르지 않습니다. |
+| `AUT-VAL-007` | INVALID_SIGNUP_AGREEMENTS | 400 | VAL | 가입 약관 세 종류에 각각 한 번 동의해야 합니다. |
+| `AUT-VAL-008` | INVALID_TERMS_VERSION | 400 | VAL | 약관 버전은 앞뒤 공백 없는 1~100자여야 합니다. |
 | `AUT-DOM-001` | INVALID_CREDENTIAL_STATE | 400 | DOM | 자격증명 상태가 올바르지 않습니다. |
 | `AUT-APP-001` | LOGIN_FAILED | 401 | APP | 로그인 정보가 올바르지 않습니다. |
 | `AUT-APP-002` | CREDENTIAL_LOCKED | 423 | APP | 잠긴 계정입니다. 잠시 후 다시 시도해 주세요. |
@@ -288,6 +290,13 @@
 | `AUT-APP-011` | OTP_MISMATCH | 400 | APP | 인증 코드가 올바르지 않습니다. |
 | `AUT-APP-012` | OTP_VERIFICATION_REQUIRED | 403 | APP | 인증 코드를 확인해야 합니다. |
 | `AUT-APP-013` | OTP_NOT_ENROLLED | 403 | APP | 2차 인증이 등록되지 않은 계정입니다. |
+| `AUT-APP-014` | SIGNUP_TERMS_VERSION_MISMATCH | 400 | APP | 현재 약관 버전으로 동의해야 합니다. |
+| `AUT-APP-015` | SIGNUP_TERMS_UNAVAILABLE | 503 | APP | 현재 가입 약관을 사용할 수 없습니다. |
+
+`POST /api/v1/auth/devices`는 `SERVICE`, `PRIVACY`, `LOCATION` 동의를 각각 한 건 요구한다.
+목록이나 종류 누락·중복은 `AUT-VAL-007`, 버전 형식 오류는 `AUT-VAL-008`, 형식은 맞지만
+현재 버전이 아니면 `AUT-APP-014`다. 알 수 없는 종류 등 읽을 수 없는 JSON은 `CMN-VAL-001`이다.
+현재 버전 설정 중 하나라도 사용할 수 없으면 `AUT-APP-015`로 가입을 거부하며, 계정이나 이력을 만들지 않는다.
 
 `AUT-APP-001`은 존재하지 않는 `login_id`와 잘못된 비밀번호를 **구분하지 않는다**. 두 경우에
 다른 코드나 다른 `reason`을 주면 계정 열거에 쓰인다. 같은 이유로 자격증명이 없을 때도 더미

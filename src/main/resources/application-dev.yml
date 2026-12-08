@@ -109,6 +109,9 @@ qello:
       current-key-base64: ${QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64}
       previous-key-id: ${QELLO_OPERATOR_OTP_PREVIOUS_KEY_ID:}
       previous-key-base64: ${QELLO_OPERATOR_OTP_PREVIOUS_KEY_BASE64:}
+  terms:
+    service-current-version: dev-v1
+    privacy-current-version: dev-v1
   location:
     consent:
       current-terms-version: dev-v1

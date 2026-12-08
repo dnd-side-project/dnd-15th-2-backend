@@ -50,6 +50,9 @@ qello:
       # 닉네임 변경 시도 한도도 같은 이유로 올린다. 변경 주기(cooldown)는 운영 기본값을 그대로 쓴다.
       attempt-rate-limit:
         max-requests: 100000
+  terms:
+    service-current-version: test-v1
+    privacy-current-version: test-v1
   location:
     consent:
       current-terms-version: test-v1
