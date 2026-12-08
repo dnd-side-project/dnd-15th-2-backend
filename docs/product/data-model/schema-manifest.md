@@ -353,10 +353,10 @@ V35가 위 인벤토리의 테이블에 더한 컬럼이다. 위 집계 수치�
   `docs/reports/tests/gh-395-TEST-PLAN-GH-395-COORDINATE-PURGE.md`에 기록한다.
 - 위 카탈로그 표는 이전 스냅샷 기준이며 V38 인덱스를 소급해 넣지 않는다.
 
-## 앱 버전 정책과 공지 (Issue #405)
+## V41 앱 버전 정책과 공지 (Issue #405)
 
-- 병렬 구현 검증에는 `V40__add_app_version_policy_and_notice.sql`을 사용한다.
-  #404의 V40 병합 후에는 이 파일을 V41로 승격한다. 임시 V40은 배포하지 않는다.
+- `V41__add_app_version_policy_and_notice.sql` (SHA-256 `e7cbad812567e2acd8cb753523ca9defb59a4e2e9b4d0bd54547c151b2486ff2`).
+  #404의 V40이 병합된 후 병렬 구현용 앱 V40을 SQL 내용 변경 없이 V41로 승격했다. 임시 V40은 배포하지 않는다.
 - `app_version_policy`: PK `platform VARCHAR(16)` (`IOS`/`ANDROID`),
   `minimum_supported_major/minor/patch` 및 `latest_major/minor/patch` 각 `INTEGER NOT NULL`,
   `store_url VARCHAR(2048) NOT NULL`, `updated_at TIMESTAMPTZ NOT NULL`.
