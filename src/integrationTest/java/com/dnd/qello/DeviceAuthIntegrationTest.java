@@ -68,6 +68,8 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 	@BeforeEach
 	void setUp() {
 		jdbcTemplate.update("DELETE FROM device_credential");
+		jdbcTemplate.update("DELETE FROM terms_consent_history");
+		jdbcTemplate.update("DELETE FROM location_consent_history");
 		jdbcTemplate.update("DELETE FROM user_account");
 		// V29가 COUNTRY 행을 시드하지만 테스트가 시드에 의존하지 않도록 없을 때만 넣는다.
 		// 다른 테스트 클래스의 행이 KR을 참조할 수 있어 삭제 후 재삽입하지 않는다.
@@ -219,8 +221,8 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 		mockMvc.perform(post("/api/v1/auth/devices")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
-						{"platform":"IOS","countryCode":"%s","locale":"ko-KR","timezone":"Asia/Seoul"}
-						""".formatted(COUNTRY_CODE)))
+						{"platform":"IOS","countryCode":"%s","locale":"ko-KR","timezone":"Asia/Seoul","agreements":%s}
+						""".formatted(COUNTRY_CODE, TestTermsAgreements.JSON)))
 				.andExpect(status().isBadRequest());
 	}
 
@@ -231,8 +233,8 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"installationId":"missing-country","platform":"IOS",
-						 "locale":"ko-KR","timezone":"Asia/Seoul"}
-						"""))
+						 "locale":"ko-KR","timezone":"Asia/Seoul","agreements":%s}
+						""".formatted(TestTermsAgreements.JSON)))
 				.andExpect(status().isBadRequest());
 
 		assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM user_account", Integer.class)).isZero();
@@ -259,8 +261,8 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"installationId":"legacy-app","platform":"IOS","countryCode":"%s",
-						 "coarseRegionCode":"XX-99","locale":"ko-KR","timezone":"Asia/Seoul"}
-						""".formatted(COUNTRY_CODE)))
+						 "coarseRegionCode":"XX-99","locale":"ko-KR","timezone":"Asia/Seoul","agreements":%s}
+						""".formatted(COUNTRY_CODE, TestTermsAgreements.JSON)))
 				.andExpect(status().isCreated());
 
 		assertThat(jdbcTemplate.queryForObject(
@@ -274,8 +276,8 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"installationId":"unsupported-country","platform":"IOS","countryCode":"ZZ",
-						 "locale":"ko-KR","timezone":"Asia/Seoul"}
-						"""))
+						 "locale":"ko-KR","timezone":"Asia/Seoul","agreements":%s}
+						""".formatted(TestTermsAgreements.JSON)))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.errorDetail.code").value("AUT-VAL-004"));
 
@@ -293,9 +295,10 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 						  "countryCode": "%s",
 						  "locale": "ko-KR",
 						  "timezone": "Asia/Seoul",
-						  "nickname": "바람"
+						  "nickname": "바람",
+						  "agreements": %s
 						}
-						""".formatted(installationId, COUNTRY_CODE));
+						""".formatted(installationId, COUNTRY_CODE, TestTermsAgreements.JSON));
 	}
 
 	private MockHttpServletRequestBuilder reissue(

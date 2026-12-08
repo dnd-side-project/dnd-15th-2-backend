@@ -109,6 +109,8 @@ class NicknameChangeLimitIntegrationTest extends PostgisContainerIntegrationTest
 	void resetFixtures() {
 		clock.reset();
 		jdbcTemplate.update("DELETE FROM device_credential");
+		jdbcTemplate.update("DELETE FROM terms_consent_history");
+		jdbcTemplate.update("DELETE FROM location_consent_history");
 		jdbcTemplate.update("DELETE FROM user_account");
 		jdbcTemplate.update("""
 				INSERT INTO region_code (code, parent_code, display_name, level)
@@ -248,9 +250,10 @@ class NicknameChangeLimitIntegrationTest extends PostgisContainerIntegrationTest
 						  "platform": "IOS",
 						  "countryCode": "%s",
 						  "locale": "ko-KR",
-						  "timezone": "Asia/Seoul"%s
+						  "timezone": "Asia/Seoul",
+						  "agreements": %s%s
 						}
-						""".formatted(installationSequence, COUNTRY_CODE, nicknameField)))
+						""".formatted(installationSequence, COUNTRY_CODE, TestTermsAgreements.JSON, nicknameField)))
 				.andExpect(status().isCreated())
 				.andReturn();
 		JsonNode data = objectMapper.readTree(result.getResponse().getContentAsString()).get("data");

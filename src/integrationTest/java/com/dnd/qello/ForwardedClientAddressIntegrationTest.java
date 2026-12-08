@@ -226,9 +226,10 @@ class ForwardedClientAddressIntegrationTest {
 					  "platform": "IOS",
 					  "countryCode": "%s",
 					  "locale": "ko-KR",
-					  "timezone": "Asia/Seoul"
+					  "timezone": "Asia/Seoul",
+					  "agreements": %s
 					}
-					""".formatted(installationId, COUNTRY_CODE);
+					""".formatted(installationId, COUNTRY_CODE, TestTermsAgreements.JSON);
 			return send(request("/api/v1/auth/devices", forwardedFor)
 					.header("Content-Type", "application/json")
 					.POST(HttpRequest.BodyPublishers.ofString(body))

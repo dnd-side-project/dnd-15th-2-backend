@@ -92,6 +92,8 @@ class AuthRateLimitIntegrationTest extends PostgisContainerIntegrationTestSuppor
 		clock.reset();
 		jdbcTemplate.update("DELETE FROM device_credential");
 		jdbcTemplate.update("DELETE FROM operator_credential");
+		jdbcTemplate.update("DELETE FROM terms_consent_history");
+		jdbcTemplate.update("DELETE FROM location_consent_history");
 		jdbcTemplate.update("DELETE FROM user_account");
 		jdbcTemplate.update("""
 				INSERT INTO region_code (code, parent_code, display_name, level)
@@ -220,9 +222,10 @@ class AuthRateLimitIntegrationTest extends PostgisContainerIntegrationTestSuppor
 						  "platform": "IOS",
 						  "countryCode": "%s",
 						  "locale": "ko-KR",
-						  "timezone": "Asia/Seoul"
+						  "timezone": "Asia/Seoul",
+						  "agreements": %s
 						}
-						""".formatted(installationId, COUNTRY_CODE));
+						""".formatted(installationId, COUNTRY_CODE, TestTermsAgreements.JSON));
 	}
 
 	private MockHttpServletRequestBuilder reissue(String installationId, String deviceSecret) {
