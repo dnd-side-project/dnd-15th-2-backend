@@ -41,11 +41,34 @@ qello:
       current-key-base64: ${QELLO_COORDINATE_CURRENT_KEY_BASE64}
       previous-key-id: ${QELLO_COORDINATE_PREVIOUS_KEY_ID:}
       previous-key-base64: ${QELLO_COORDINATE_PREVIOUS_KEY_BASE64:}
+  filtering:
+    dev-rule:
+      enabled: true
+    answer-moderation:
+      executor-pool-size: 1
+      pipeline-timeout: PT5S
+      gate-defer-delay: PT2S
+      retry-gate:
+        degrade-threshold: 3
+        min-limit: 1
+        ramp-step: 1
+        recovery-streak: 3
+        healthy-limit: 10
+      retry-policy:
+        fast-backoff-base: PT1S
+        fast-backoff-max: PT30S
+        slow-backoff-base: PT30S
+        slow-backoff-max: PT10M
+        max-attempts: 5
+        max-retry-lifetime: P1D
+      manual-review-priority:
+        high-band-report-signal-threshold: 3
+        aging-threshold: PT1H
+        policy-version: dev-v1
   worker:
     scheduling:
       # 실기기 확인 지연을 줄이기 위한 dev 전용 fixture다. 운영 권장값이 아니다.
-      # moderation과 sweep은 별도 활성화 범위이므로 제외한다. 좌표 파기 sweep은 dev도 테스트 기기 좌표를
-      # 받으므로 기본 설정(application.yml)대로 켠다.
+      # 만료·넘김 sweep은 판정을 꺼도 수신 슬롯을 회수한다. 좌표 파기는 기본 설정을 따른다.
       enabled: true
       pool-size: 5
       direction-matching:
@@ -54,9 +77,33 @@ qello:
         batch-size: 20
         lease-duration: PT1M
         retry:
-          max-attempts: 5
+          # 소비자 하나가 5초마다 재시도해도 질문 TTL 12시간 동안 소진되지 않게 한다.
+          # 판정 완료가 매칭을 다시 요청하거나 판정 대기가 재시도 예산을 쓰지 않게 되면 제거한다.
+          max-attempts: 10000
           base-delay: PT5S
-          max-delay: PT5M
+          max-delay: PT1M
+      recipient-expiration-sweep:
+        enabled: true
+        fixed-delay: PT5S
+        batch-size: 20
+      skip-confirmation-sweep:
+        enabled: true
+        fixed-delay: PT5S
+        batch-size: 20
+      answer-moderation:
+        enabled: ${qello.filtering.dev-rule.enabled}
+        execution:
+          fixed-delay: PT5S
+          batch-size: 3
+          # 한 배치 3건의 timeout 합계(15초)보다 길게 잡는다.
+          lease-duration: PT1M
+        verdict:
+          fixed-delay: PT5S
+          batch-size: 3
+          lease-duration: PT1M
+        deadline:
+          fixed-delay: PT5S
+          batch-size: 10
       recipient-notification-fan-out:
         enabled: true
         fixed-delay: PT5S

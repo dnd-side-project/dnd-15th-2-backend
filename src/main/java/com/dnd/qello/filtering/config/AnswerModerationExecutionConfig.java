@@ -6,8 +6,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.AnyNestedCondition;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -40,7 +42,7 @@ import com.dnd.qello.notification.repository.NotificationEventRepository;
 import com.dnd.qello.notification.repository.OutboxEventRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-// 답변 moderation 실행 경로(#107, #108)를 production gate 뒤에서 구성한다(#204).
+// 운영 판정 파이프라인은 production gate 뒤에서 구성한다(#204).
 // NicknameModerationGateConfig(#168)와 대칭이다 — 판정 파이프라인 자체는 같은
 // 구현체(UnicodeTextNormalizer 등)를 쓰지만, 답변 부하가 닉네임 판정 지연으로
 // 번지지 않도록 RestClient·ExecutorService는 이 설정에서만 별도로 만든다
@@ -81,7 +83,7 @@ public class AnswerModerationExecutionConfig {
 	// 답변 판정 경로 전용 pool이다(INV-RES-001, INV-RES-002). 컨텍스트 종료 시
 	// destroyMethod로 정리한다.
 	@Bean(destroyMethod = "shutdown")
-	@ConditionalOnProperty(name = "qello.filtering.production.enabled", havingValue = "true")
+	@Conditional(ExecutionEnabled.class)
 	public ExecutorService answerModerationExecutor(
 			@Value("${qello.filtering.answer-moderation.executor-pool-size:4}") int executorPoolSize) {
 		return Executors.newFixedThreadPool(executorPoolSize);
@@ -102,7 +104,7 @@ public class AnswerModerationExecutionConfig {
 	}
 
 	@Bean
-	@ConditionalOnProperty(name = "qello.filtering.production.enabled", havingValue = "true")
+	@Conditional(ExecutionEnabled.class)
 	public RetryGateConfig answerModerationRetryGateConfig(
 			@Value("${qello.filtering.answer-moderation.retry-gate.degrade-threshold}") int degradeThreshold,
 			@Value("${qello.filtering.answer-moderation.retry-gate.min-limit}") int minLimit,
@@ -113,7 +115,7 @@ public class AnswerModerationExecutionConfig {
 	}
 
 	@Bean
-	@ConditionalOnProperty(name = "qello.filtering.production.enabled", havingValue = "true")
+	@Conditional(ExecutionEnabled.class)
 	public AnswerModerationRetryPolicy answerModerationRetryPolicy(
 			@Value("${qello.filtering.answer-moderation.retry-policy.fast-backoff-base}") Duration fastBackoffBase,
 			@Value("${qello.filtering.answer-moderation.retry-policy.fast-backoff-max}") Duration fastBackoffMax,
@@ -129,7 +131,7 @@ public class AnswerModerationExecutionConfig {
 	}
 
 	@Bean
-	@ConditionalOnProperty(name = "qello.filtering.production.enabled", havingValue = "true")
+	@Conditional(ExecutionEnabled.class)
 	public ManualReviewPriorityPolicy answerModerationManualReviewPriorityPolicy(
 			@Value("${qello.filtering.answer-moderation.manual-review-priority.high-band-report-signal-threshold}") int highBandReportSignalThreshold,
 			@Value("${qello.filtering.answer-moderation.manual-review-priority.aging-threshold}") Duration agingThreshold,
@@ -138,7 +140,7 @@ public class AnswerModerationExecutionConfig {
 	}
 
 	@Bean
-	@ConditionalOnProperty(name = "qello.filtering.production.enabled", havingValue = "true")
+	@Conditional(ExecutionEnabled.class)
 	public AnswerModerationExecutionWorker answerModerationExecutionWorker(
 			ModerationPipelineService answerModerationPipelineService,
 			FilterJobRepository filterJobRepository,
@@ -165,5 +167,20 @@ public class AnswerModerationExecutionConfig {
 				manualReviewPriorityEvaluationRepository, answerModerationManualReviewPriorityPolicy,
 				notificationEventRepository, gateDeferDelay, objectMapper, answerModerationExecutor, pipelineTimeout,
 				transactionManager, clock);
+	}
+
+	static class ExecutionEnabled extends AnyNestedCondition {
+
+		ExecutionEnabled() {
+			super(ConfigurationPhase.REGISTER_BEAN);
+		}
+
+		@ConditionalOnProperty(name = "qello.filtering.production.enabled", havingValue = "true")
+		static class ProductionMode {
+		}
+
+		@ConditionalOnProperty(name = "qello.filtering.dev-rule.enabled", havingValue = "true")
+		static class DevRuleMode {
+		}
 	}
 }
