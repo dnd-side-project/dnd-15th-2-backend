@@ -175,7 +175,9 @@ qello:
         # 기동 자체가 실패한다.
         bundle-window: PT10M
         max-delay: PT8H
-        daily-limit: 5
+        # 푸시를 반복해서 시험해도 일일 한도에 걸리지 않도록 dev에서만 높인다.
+        # 이 값은 운영 한도를 정하는 근거로 쓰지 않는다(#445).
+        daily-limit: 100
         direction-reserved: 2
         recommendation-min-interval: PT24H
 

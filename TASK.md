@@ -1,35 +1,33 @@
-# GitHub Issue #369 Task Contract
+# GitHub Issue #445 Task Contract
 
-> Generated at: `2026-12-24T16:00:08+09:00`
+> Generated at: `2026-12-24T16:09:59+09:00`
 >
 > 이 파일은 현재 작업 브랜치의 계약이다. 저장소 전역 정책은 `AGENTS.md`를
 > 따른다.
 
 ## Work gate
 
-- Title: `런타임 JDK CVE-2026-114938(java4shell) 대응: Temurin 21.0.13.1 이미지 반영`
-- GitHub Issue: `#369`
-- Branch: `fix/gh-369-temurin-pin`
+- Title: `dev test-server 푸시 하루 한도를 시험용으로 상향`
+- GitHub Issue: `#445`
+- Branch: `chore/gh-445-dev-push-limit`
 - Base branch: `main` (`origin/main` `21356598`)
-- Project: Qello Backend Roadmap #141 · P1 · In Progress · Bug
-- 착수 승인: 2026-12-24 Byuntil
-- 테스트 계획: 해당 없음. 애플리케이션 코드와 테스트를 바꾸지 않는다. 이미지 빌드와 `java -version`으로 확인한다.
-- 병합·배포 승인: 없음. 병합하면 `Dockerfile` 변경으로 test-server에 자동 배포되므로 따로 승인받는다.
+- Project: Qello Backend Roadmap #141 · P2 · In Progress · Chore
+- 착수·PR 승인: 2026-12-24 Byuntil
+- 테스트 계획: 해당 없음. dev 설정값 하나만 바꾸고 정책 코드와 테스트는 바꾸지 않는다. 한도 정책은 기존 시험이 확인한다.
+- 병합·배포 승인: 없음. 병합하면 test-server에 자동 배포되므로 따로 승인받는다.
 
 ## Objective
 
-test-server 이미지가 CVE-2026-114938이 수정된 Temurin 21.0.13.1 이상으로 빌드되도록 버전 태그를 고정한다.
+test-server에서 푸시를 시험할 때 하루 한도에 걸리지 않게 한다.
 
 ## Scope
 
-- `Dockerfile`의 build·runtime base 이미지를 `21.0.13.1_2` 태그로 고정하고 갱신 기준을 주석에 남긴다.
-- test-server CPU의 `avx512vbmi` 지원 여부, 인증 전 Base64 디코딩 경로, CI JDK 버전을 확인해 이슈에 기록한다.
-- 수정 이미지를 바로 쓰므로 `-XX:-UseBASE64Intrinsics` 임시 완화는 추가하지 않는다.
+- `src/main/resources/application-dev.yml`의 푸시 `daily-limit`을 5에서 100으로 바꾼다.
+- 배포 뒤 공감 푸시의 실제 수신을 확인한다.
 
 ## Explicit exclusions
 
-- base 이미지 digest 고정과 자동 갱신 도구, 로컬 개발 JDK, prod 런타임
-- `.github/workflows/*.yml` 수정. CI는 이미 Temurin 21.0.13.1+2를 쓰고 있어 버전을 지정하지 않는다.
+- 한도 정책 코드, 운영 한도 값, 묶음 시간, 방해 금지 시간, 질문 추천 간격
 - 인프라 apply, 배포, 프로덕션 변경은 별도 승인 없이는 실행하지 않는다.
 - Secret, 계정 식별자, 토큰, `.env` 값은 기록하지 않는다.
 
@@ -37,9 +35,8 @@ test-server 이미지가 CVE-2026-114938이 수정된 Temurin 21.0.13.1 이상�
 
 | Area | Owner | Required review |
 | --- | --- | --- |
-| 작업 계약, 조사, 검증 | 오케스트레이터(Claude 세션) | 사람 승인 |
-| `Dockerfile` | 구현 터미널 `omo-369-impl` | 독립 검증, PR 승인 |
-| 서버 확인 | 사람 | - |
+| 작업 계약, 검증 | 오케스트레이터(Claude 세션) | 사람 승인 |
+| `application-dev.yml` | 구현 터미널 | 독립 검증, PR 승인 |
 
 ## Existing user-owned changes
 
@@ -52,13 +49,11 @@ test-server 이미지가 CVE-2026-114938이 수정된 Temurin 21.0.13.1 이상�
 ./harness pr-ready --project-tests
 npm run hooks:validate
 git diff --check
-docker build .
 ```
 
 ## Completion criteria
 
-- 이미지 빌드가 통과하고 runtime의 `java -version`이 21.0.13.1 이상이다.
-- emSign 루트 제거 검사가 새 이미지에서도 통과한다.
-- CPU 플래그, Base64 경로, CI JDK 버전 확인 결과가 #369에 있다.
-- 배포된 test-server 컨테이너의 `java -version`이 21.0.13.1 이상이다.
+- dev 프로필의 하루 한도가 100이고 질문 도착용 예약은 2건 그대로다.
+- 한도 정책 코드와 운영 설정이 바뀌지 않는다.
+- test-server에서 일반 푸시를 이미 3건 받은 계정이 공감 푸시를 받는다.
 - Validation 명령이 통과한다.
