@@ -1,4 +1,6 @@
-FROM eclipse-temurin:21-jdk-alpine AS build
+# CVE-2026-114938 수정이 포함된 21.0.13.1 아래로 내려가지 않도록 버전 태그를 고정한다(#369).
+# 새 보안 수정은 자동으로 반영되지 않으므로 Temurin 21 갱신 시 두 FROM 태그를 함께 올린다.
+FROM eclipse-temurin:21.0.13.1_2-jdk-alpine AS build
 
 WORKDIR /workspace
 
@@ -15,7 +17,7 @@ COPY src src
 # 통과할 수 없다(#274).
 RUN ./gradlew clean bootJar --no-daemon
 
-FROM eclipse-temurin:21-jre-alpine AS runtime
+FROM eclipse-temurin:21.0.13.1_2-jre-alpine AS runtime
 
 # CVE-2026-91403: 유출된 eMudhra CA를 신뢰하지 않도록 emSign 루트 4개를 제거한다(#359, #368).
 # Temurin 21.0.13은 3개를 이미 제거했지만 g1이 남아 있어 base 버전에 따른 alias 차이를 허용한다.
