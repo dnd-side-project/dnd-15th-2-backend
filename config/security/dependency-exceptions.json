@@ -38,5 +38,21 @@
     "reason": "No public Spring Framework 6.2 fix is published. Qello uses Servlet MVC on embedded Tomcat; its resolved runtime classpath has no WebFlux or Jetty, so the affected Jetty reactive response-cookie path is not used.",
     "issue": 408,
     "expires_at": "2027-01-06"
+  },
+  {
+    "advisory": "GHSA-96vf-qc2m-7q49",
+    "package": "org.springframework:spring-beans",
+    "version": "6.2.19",
+    "reason": "No public Spring Framework 6.2 fix is published; 7.0.9 is the public fix and 6.2.20 is Enterprise Support only. Qello controllers use JSON request bodies or scalar request inputs; no explicit or implicit model-attribute binding or direct property binding was found in application code.",
+    "issue": 408,
+    "expires_at": "2027-01-06"
+  },
+  {
+    "advisory": "GHSA-cqhh-73qg-8434",
+    "package": "org.springframework:spring-webmvc",
+    "version": "6.2.19",
+    "reason": "No public Spring Framework 6.2 fix is published; 7.0.9 is the public fix and 6.2.20 is Enterprise Support only. No RouterFunction, ServerResponse, or server-sent event usage was found in Qello application code.",
+    "issue": 408,
+    "expires_at": "2027-01-06"
   }
 ]
