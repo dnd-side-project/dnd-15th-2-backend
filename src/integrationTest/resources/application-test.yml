@@ -53,6 +53,15 @@ qello:
   terms:
     service-current-version: test-v1
     privacy-current-version: test-v1
+    service:
+      - version: test-v1
+        effective-at: "2000-01-01T00:00:00Z"
+    privacy:
+      - version: test-v1
+        effective-at: "2000-01-01T00:00:00Z"
+    location:
+      - version: test-v1
+        effective-at: "2000-01-01T00:00:00Z"
   location:
     consent:
       current-terms-version: test-v1

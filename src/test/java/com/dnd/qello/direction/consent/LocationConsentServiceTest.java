@@ -4,6 +4,8 @@
  * Source scenario: TEST-PLAN-GH-381-LOCATION-CONSENT-UNIT-002
  * Source scenario: TEST-PLAN-GH-381-LOCATION-CONSENT-UNIT-003
  * Source scenario: TEST-PLAN-GH-381-LOCATION-CONSENT-UNIT-004
+ * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-UNIT-006
+ * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-UNIT-007
  */
 package com.dnd.qello.direction.consent;
 
@@ -32,6 +34,8 @@ import com.dnd.qello.direction.error.DirectionException;
 import com.dnd.qello.direction.gate.LocationCollectionGate;
 import com.dnd.qello.direction.gate.LocationCollectionGateProperties;
 import com.dnd.qello.direction.repository.ActiveUserPresenceRepository;
+import com.dnd.qello.terms.TermsProperties;
+import com.dnd.qello.terms.TermsRevision;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -54,16 +58,24 @@ class LocationConsentServiceTest {
 	@BeforeEach
 	void setUp() {
 		history = new History();
-		service = new LocationConsentService(history, accounts, locks, presences,
-				new LocationConsentProperties("test-v2"),
+		service = serviceWithReconsent(false);
+	}
+
+	private LocationConsentService serviceWithReconsent(boolean requiresReconsent) {
+		var terms = new TermsProperties(null, null, List.of(
+				new TermsRevision("test-v1", NOW.minusSeconds(60), null, false),
+				new TermsRevision("test-v2", NOW, null, requiresReconsent),
+				new TermsRevision("test-v3", NOW.plusSeconds(60), null, false)));
+		return new LocationConsentService(history, accounts, locks, presences, terms,
 				new LocationCollectionGate(new LocationCollectionGateProperties(true, null), new StandardEnvironment()),
 				Clock.fixed(NOW, ZoneOffset.UTC));
 	}
 
 	@ParameterizedTest
 	@MethodSource("latestStates")
-	@DisplayName("무기록·철회·이전 버전은 거부하고 현재 동의만 현재 상태와 접근을 허용한다")
-	void resolvesLatestStateAndEnforcesConsent(LocationConsent latest, boolean expected) {
+	@DisplayName("UNIT-006: 상태 조회와 접근은 재동의 기준을 동일하게 적용하며 기존 이력을 바꾸지 않는다")
+	void appliesReconsentRequirement(boolean requiresReconsent, LocationConsent latest, boolean expected) {
+		service = serviceWithReconsent(requiresReconsent);
 		when(accounts.findById(USER_ID)).thenReturn(Optional.of(activeUser()));
 		if (latest != null) {
 			history.events.add(latest);
@@ -88,11 +100,24 @@ class LocationConsentServiceTest {
 	}
 
 	static Stream<Arguments> latestStates() {
-		return Stream.of(
-				Arguments.of(null, false),
-				Arguments.of(event(1, "test-v2", LocationConsentAction.WITHDRAW, NOW), false),
-				Arguments.of(event(1, "test-v1", LocationConsentAction.CONSENT, NOW), false),
-				Arguments.of(event(1, "test-v2", LocationConsentAction.CONSENT, NOW), true));
+		return Stream.of(false, true).flatMap(required -> Stream.of(
+				Arguments.of(required, null, false),
+				Arguments.of(required, event(1, "test-v1", LocationConsentAction.WITHDRAW, NOW), false),
+				Arguments.of(required, event(1, "test-v2", LocationConsentAction.WITHDRAW, NOW), false),
+				Arguments.of(required, event(1, "unlisted", LocationConsentAction.CONSENT, NOW), false),
+				Arguments.of(required, event(1, "test-v1", LocationConsentAction.CONSENT, NOW), !required),
+				Arguments.of(required, event(1, "test-v2", LocationConsentAction.CONSENT, NOW), true)));
+	}
+
+	@Test
+	@DisplayName("UNIT-007: 아직 시행하지 않은 위치 약관에 미리 동의할 수 없다")
+	void rejectsConsentToUpcomingRevision() {
+		when(locks.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(activeUser()));
+
+		assertThatThrownBy(() -> service.consent(USER_ID, "test-v3"))
+				.isInstanceOf(DirectionException.class)
+				.hasFieldOrPropertyWithValue("errorCode", DirectionErrorCode.LOCATION_CONSENT_VERSION_MISMATCH);
+		assertThat(history.events).isEmpty();
 	}
 
 	@ParameterizedTest

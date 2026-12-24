@@ -195,15 +195,12 @@ class SignupTermsConsentIntegrationTest extends PostgisContainerIntegrationTestS
 				values.put(key, source.getProperty(key));
 			}
 		}
-		if (!"all".equals(missing)) {
-			if (!"service".equals(missing)) {
-				values.put("qello.terms.service-current-version", "test-v1");
-			}
-			if (!"privacy".equals(missing)) {
-				values.put("qello.terms.privacy-current-version", "test-v1");
-			}
-			if (!"location".equals(missing)) {
-				values.put("qello.location.consent.current-terms-version", "test-v1");
+		for (String type : List.of("service", "privacy", "location")) {
+			if (!"all".equals(missing) && !type.equals(missing)) {
+				String prefix = "qello.terms." + type + "[0].";
+				for (String field : List.of("version", "effective-at")) {
+					values.put(prefix + field, source.getProperty(prefix + field));
+				}
 			}
 		}
 		return (ServletWebServerApplicationContext) new SpringApplicationBuilder(QelloApplication.class)

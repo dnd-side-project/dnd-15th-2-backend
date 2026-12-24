@@ -40,6 +40,15 @@ qello:
   terms:
     service-current-version: dev-v1
     privacy-current-version: dev-v1
+    service:
+      - version: dev-v1
+        effective-at: "2026-12-10T00:00:00+09:00"
+    privacy:
+      - version: dev-v1
+        effective-at: "2026-12-10T00:00:00+09:00"
+    location:
+      - version: dev-v1
+        effective-at: "2026-12-10T00:00:00+09:00"
   location:
     consent:
       current-terms-version: dev-v1

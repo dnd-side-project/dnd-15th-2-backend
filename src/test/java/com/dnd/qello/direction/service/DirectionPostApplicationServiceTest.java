@@ -36,7 +36,6 @@ import com.dnd.qello.direction.config.DirectionPostProperties;
 import com.dnd.qello.direction.config.DirectionSchemeProperties;
 import com.dnd.qello.direction.consent.LocationConsent;
 import com.dnd.qello.direction.consent.LocationConsentAction;
-import com.dnd.qello.direction.consent.LocationConsentProperties;
 import com.dnd.qello.direction.consent.LocationConsentRepository;
 import com.dnd.qello.direction.consent.LocationConsentService;
 import com.dnd.qello.direction.domain.ActiveUserPresence;
@@ -56,6 +55,8 @@ import com.dnd.qello.direction.gate.LocationCollectionGateProperties;
 import com.dnd.qello.direction.repository.ActiveUserPresenceRepository;
 import com.dnd.qello.direction.repository.DirectionSchemeRepository;
 import com.dnd.qello.direction.repository.LocationUsageRecordRepository;
+import com.dnd.qello.terms.TermsProperties;
+import com.dnd.qello.terms.TermsRevision;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -210,7 +211,8 @@ class DirectionPostApplicationServiceTest {
 		LocationCollectionGate gate = new LocationCollectionGate(
 				new LocationCollectionGateProperties(enabled, null), new StandardEnvironment());
 		LocationConsentService consent = new LocationConsentService(consentRepository, accountRepository,
-				mock(AccountLockRepository.class), presenceRepository, new LocationConsentProperties("test-v1"),
+				mock(AccountLockRepository.class), presenceRepository,
+				new TermsProperties(null, null, List.of(new TermsRevision("test-v1", NOW, null, false))),
 				gate, Clock.fixed(NOW, ZoneOffset.UTC));
 		return new DirectionPostApplicationService(accountRepository, presenceRepository, schemeRepository,
 				new DirectionSchemeProperties("OCTANT"), new DirectionPostPolicy(properties), postService,

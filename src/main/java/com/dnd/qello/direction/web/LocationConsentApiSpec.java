@@ -59,7 +59,9 @@ public interface LocationConsentApiSpec {
 			@Parameter(hidden = true) Authentication authentication);
 
 	@Operation(summary = "현재 위치정보 동의 상태 조회", description = """
-			사용자 전체 이력 중 가장 최근에 추가된 한 건과 현재 약관 버전으로 상태를 판단합니다.
+			가장 최근에 추가된 이력 한 건이 현재 약관에서도 유효한 동의인지 확인합니다.
+			일반 개정 후에는 이전 버전 동의도 유효하지만, 재동의가 필요한 개정이 시행되면
+			그 버전 또는 이후에 시행된 버전에 동의해야 합니다.
 
 			앱 액세스 토큰이 필요합니다. 조회는 이력을 추가하지 않습니다.""")
 	@ApiResponses({

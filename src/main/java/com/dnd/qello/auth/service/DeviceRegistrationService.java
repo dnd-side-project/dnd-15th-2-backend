@@ -66,6 +66,7 @@ public class DeviceRegistrationService {
 			String timezone,
 			String nickname,
 			List<TermsAgreement> agreements) {
+		Instant now = Instant.now(clock);
 		// 체크-후-삽입이라 경합 창이 남는다. 동시에 같은 installation_id로 등록되는
 		// 드문 race는 uq_active_device_installation과 ConstraintExceptionMapper가
 		// 같은 오류 코드로 막는다.
@@ -74,7 +75,7 @@ public class DeviceRegistrationService {
 					AuthErrorCode.DEVICE_ALREADY_REGISTERED, "installationId", "이미 등록된 기기입니다");
 		}
 
-		CurrentVersions versions = signupTerms.validate(agreements);
+		CurrentVersions versions = signupTerms.validate(agreements, now);
 		String normalizedCountryCode = validateCountry(countryCode);
 
 		// 닉네임은 선택값이다(#48). 주어진 경우에만 중복·moderation을 검사한다 — 이
@@ -86,7 +87,6 @@ public class DeviceRegistrationService {
 			nicknameRegistrationService.ensureAvailable(nickname, locale);
 		}
 
-		Instant now = Instant.now(clock);
 		// 지역코드는 받지 않고 국가 단위로만 저장한다(#312). coarse_region_code는 국가 COUNTRY 행을 가리킨다.
 		Account account = accountRepository.save(
 				Account.createUser(normalizedCountryCode, normalizedCountryCode, locale, timezone, nickname));
@@ -107,7 +107,7 @@ public class DeviceRegistrationService {
 	private void recordConsent(long userId, CurrentVersions versions, Instant now) {
 		termsConsentHistory.append(userId, Type.SERVICE, versions.service(), now);
 		termsConsentHistory.append(userId, Type.PRIVACY, versions.privacy(), now);
-		locationConsentService.consent(userId, versions.location());
+		locationConsentService.consentAt(userId, versions.location(), now);
 	}
 
 	private String validateCountry(String countryCode) {

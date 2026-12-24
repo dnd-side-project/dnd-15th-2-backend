@@ -16,6 +16,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -30,7 +31,6 @@ import com.dnd.qello.account.repository.AccountRepository;
 import com.dnd.qello.direction.config.DirectionPresenceProperties;
 import com.dnd.qello.direction.consent.LocationConsent;
 import com.dnd.qello.direction.consent.LocationConsentAction;
-import com.dnd.qello.direction.consent.LocationConsentProperties;
 import com.dnd.qello.direction.consent.LocationConsentRepository;
 import com.dnd.qello.direction.consent.LocationConsentService;
 import com.dnd.qello.direction.domain.ActiveUserPresence;
@@ -42,6 +42,8 @@ import com.dnd.qello.direction.gate.LocationCollectionGate;
 import com.dnd.qello.direction.gate.LocationCollectionGateProperties;
 import com.dnd.qello.direction.repository.ActiveUserPresenceRepository;
 import com.dnd.qello.direction.repository.LocationUsageRecordRepository;
+import com.dnd.qello.terms.TermsProperties;
+import com.dnd.qello.terms.TermsRevision;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -74,7 +76,8 @@ class DirectionPresenceServiceTest {
 		LocationCollectionGate gate = new LocationCollectionGate(
 				new LocationCollectionGateProperties(enabled, null), new StandardEnvironment());
 		LocationConsentService consent = new LocationConsentService(consentRepository, accountRepository,
-				accountRepository::findById, presenceRepository, new LocationConsentProperties("test-v1"),
+				accountRepository::findById, presenceRepository,
+				new TermsProperties(null, null, List.of(new TermsRevision("test-v1", NOW, null, false))),
 				gate, Clock.fixed(NOW, ZoneOffset.UTC));
 		return new DirectionPresenceService(accountRepository::findById, presenceRepository,
 				new DirectionPresenceProperties(TTL, BigDecimal.valueOf(100), Duration.ofSeconds(30),

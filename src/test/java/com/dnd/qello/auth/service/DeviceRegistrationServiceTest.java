@@ -5,6 +5,8 @@
  * TEST-PLAN-GH-312-COUNTRY-ONLY-REGISTRATION-UNIT-001 through UNIT-003,
  * TEST-PLAN-GH-317-NICKNAME-INVISIBLE-CHARS-UNIT-009
  * Source scenario: TEST-PLAN-GH-404-SIGNUP-TERMS-CONSENT-UNIT-001 through UNIT-003
+ * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-UNIT-004
+ * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-UNIT-005
  *
  * import 수가 많아 클래스 선언 위에 두면 정책 검사 범위(첫 30줄)를 벗어나므로 여기에 배치.
  */
@@ -21,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 import javax.crypto.spec.SecretKeySpec;
@@ -29,8 +32,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -51,23 +57,31 @@ import com.dnd.qello.auth.terms.SignupTerms;
 import com.dnd.qello.auth.terms.TermsAgreement;
 import com.dnd.qello.auth.terms.TermsAgreement.Type;
 import com.dnd.qello.auth.terms.TermsConsentHistory;
-import com.dnd.qello.auth.terms.TermsProperties;
 import com.dnd.qello.auth.token.AccessTokenIssuer;
 import com.dnd.qello.auth.token.AccessTokenProperties;
 import com.dnd.qello.common.ratelimit.RateLimitPolicy;
-import com.dnd.qello.direction.consent.LocationConsentProperties;
+import com.dnd.qello.direction.consent.LocationConsent;
+import com.dnd.qello.direction.consent.LocationConsentAction;
+import com.dnd.qello.direction.consent.LocationConsentRepository;
 import com.dnd.qello.direction.consent.LocationConsentService;
+import com.dnd.qello.direction.gate.LocationCollectionGate;
+import com.dnd.qello.direction.gate.LocationCollectionGateProperties;
+import com.dnd.qello.direction.repository.ActiveUserPresenceRepository;
 import com.dnd.qello.filtering.moderation.ModerationLanguage;
 import com.dnd.qello.filtering.moderation.NicknameModerationChecker;
 import com.dnd.qello.filtering.moderation.NicknameModerationOutcome;
 import com.dnd.qello.filtering.moderation.NicknameModerationOutcome.Reason;
+import com.dnd.qello.terms.TermsProperties;
+import com.dnd.qello.terms.TermsRevision;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class DeviceRegistrationServiceTest {
 
@@ -96,6 +110,12 @@ class DeviceRegistrationServiceTest {
 	}
 
 	private DeviceRegistrationService serviceFor(String serviceVersion, String privacyVersion, String locationVersion) {
+		return serviceFor(new TermsProperties(published(serviceVersion), published(privacyVersion),
+				published(locationVersion)), Clock.fixed(NOW, ZoneOffset.UTC), location);
+	}
+
+	private DeviceRegistrationService serviceFor(TermsProperties terms, Clock clock,
+			LocationConsentService locationService) {
 		SecretKeySpec key = new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
 		JwtEncoder jwtEncoder = new NimbusJwtEncoder(new ImmutableSecret<>(key));
 		AccessTokenIssuer accessTokenIssuer = new AccessTokenIssuer(
@@ -116,10 +136,13 @@ class DeviceRegistrationServiceTest {
 				new DeviceSecretGenerator(),
 				new DeviceSecretHasher(),
 				accessTokenIssuer,
-				Clock.fixed(NOW, ZoneOffset.UTC),
-				new SignupTerms(new TermsProperties(serviceVersion, privacyVersion),
-						new LocationConsentProperties(locationVersion)),
-				history, location);
+				clock,
+				new SignupTerms(terms),
+				history, locationService);
+	}
+
+	private static List<TermsRevision> published(String version) {
+		return List.of(new TermsRevision(version, NOW.minusSeconds(60), null, false));
 	}
 
 	@Test
@@ -129,7 +152,44 @@ class DeviceRegistrationServiceTest {
 
 		verify(history).append(user, Type.SERVICE, "service-v1", NOW);
 		verify(history).append(user, Type.PRIVACY, "privacy-v2", NOW);
-		verify(location).consent(user, "location-v3");
+		verify(location).consentAt(user, "location-v3", NOW);
+	}
+
+	@Test
+	@DisplayName("UNIT-004: 검사 중 세 약관이 전환되어도 요청 시작 시각과 버전으로 등록한다")
+	void keepsOneInstantAcrossSignup() {
+		Instant boundary = NOW.plusSeconds(1);
+		TermsProperties terms = new TermsProperties(revisions("service-v1", boundary),
+				revisions("privacy-v2", boundary), revisions("location-v3", boundary));
+		AtomicReference<Instant> time = new AtomicReference<>(NOW);
+		Clock clock = mock(Clock.class);
+		when(clock.instant()).thenAnswer(ignored -> time.get());
+		moderationChecker.onCheck = () -> time.set(boundary.plusSeconds(1));
+		LocationConsentRepository events = mock(LocationConsentRepository.class);
+		when(events.append(any())).thenAnswer(call -> call.getArgument(0));
+		var locationService = new LocationConsentService(events, accountRepository, accountRepository::findById,
+				mock(ActiveUserPresenceRepository.class), terms,
+				new LocationCollectionGate(new LocationCollectionGateProperties(true, null), new StandardEnvironment()),
+				clock);
+		service = serviceFor(terms, clock, locationService);
+
+		long user = register("terms-crossing", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "바람").userId();
+
+		assertThat(time.get()).isAfter(boundary);
+		assertThat(credentialRepository.findActiveByInstallationId("terms-crossing").orElseThrow().getCreatedAt())
+				.isEqualTo(NOW);
+		verify(history).append(user, Type.SERVICE, "service-v1", NOW);
+		verify(history).append(user, Type.PRIVACY, "privacy-v2", NOW);
+		ArgumentCaptor<LocationConsent> event = ArgumentCaptor.forClass(LocationConsent.class);
+		verify(events).append(event.capture());
+		assertThat(event.getValue()).isEqualTo(
+				new LocationConsent(null, user, "location-v3", LocationConsentAction.CONSENT, NOW));
+		verify(clock).instant();
+	}
+
+	private static List<TermsRevision> revisions(String version, Instant boundary) {
+		return List.of(new TermsRevision(version, NOW.minusSeconds(60), null, false),
+				new TermsRevision(version + "-next", boundary, null, false));
 	}
 
 	@ParameterizedTest
@@ -155,17 +215,23 @@ class DeviceRegistrationServiceTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"SERVICE", "PRIVACY", "LOCATION"})
-	@DisplayName("UNIT-003: 어느 종류든 서버 버전이 미설정·공백·잘못된 형식이면 저장하지 않는다")
-	void failsClosedOnInvalidConfiguration(Type type) {
-		for (String invalid : Arrays.asList(null, "", " ", " old", "v".repeat(101))) {
-			var configured = serviceFor(type == Type.SERVICE ? invalid : "service-v1",
-					type == Type.PRIVACY ? invalid : "privacy-v2", type == Type.LOCATION ? invalid : "location-v3");
-			assertThatThrownBy(() -> configured.register(
-					"terms-unavailable", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", null, AGREEMENTS))
-					.hasFieldOrPropertyWithValue("errorCode", AuthErrorCode.SIGNUP_TERMS_UNAVAILABLE);
-			assertNoWrites();
-		}
+	@MethodSource("unavailableTerms")
+	@DisplayName("UNIT-005: 어느 약관이든 비어 있거나 아직 시행 전이면 가입을 거부하고 저장하지 않는다")
+	void failsClosedWithoutEffectiveRevision(Type type, List<TermsRevision> unavailable) {
+		var terms = new TermsProperties(type == Type.SERVICE ? unavailable : published("service-v1"),
+				type == Type.PRIVACY ? unavailable : published("privacy-v2"),
+				type == Type.LOCATION ? unavailable : published("location-v3"));
+		var configured = serviceFor(terms, Clock.fixed(NOW, ZoneOffset.UTC), location);
+
+		assertThatThrownBy(() -> configured.register(
+				"terms-unavailable", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", null, AGREEMENTS))
+				.hasFieldOrPropertyWithValue("errorCode", AuthErrorCode.SIGNUP_TERMS_UNAVAILABLE);
+		assertNoWrites();
+	}
+
+	private static Stream<Arguments> unavailableTerms() {
+		return Arrays.stream(Type.values()).flatMap(type -> Stream.of(Arguments.of(type, List.of()),
+				Arguments.of(type, List.of(new TermsRevision("future", NOW.plusSeconds(1), null, false)))));
 	}
 
 	private static Stream<RejectedAgreement> invalidAgreements() {
@@ -431,6 +497,8 @@ class DeviceRegistrationServiceTest {
 	private static final class ConfigurableNicknameModerationChecker implements NicknameModerationChecker {
 		private NicknameModerationOutcome outcome;
 		private int callCount;
+		private Runnable onCheck = () -> {
+		};
 
 		private ConfigurableNicknameModerationChecker(NicknameModerationOutcome outcome) {
 			this.outcome = outcome;
@@ -439,6 +507,7 @@ class DeviceRegistrationServiceTest {
 		@Override
 		public NicknameModerationOutcome check(String nickname, ModerationLanguage language) {
 			callCount++;
+			onCheck.run();
 			return outcome;
 		}
 	}

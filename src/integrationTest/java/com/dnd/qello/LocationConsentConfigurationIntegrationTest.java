@@ -1,10 +1,13 @@
 /**
  * Created at: 2026-11-23T13:52:37Z
  * Source scenario: TEST-PLAN-GH-381-LOCATION-CONSENT-INT-012
+ * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-INT-005
  */
 package com.dnd.qello;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -31,11 +34,12 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.dnd.qello.account.repository.AccountLockRepository;
 import com.dnd.qello.account.repository.AccountRepository;
-import com.dnd.qello.direction.consent.LocationConsentProperties;
 import com.dnd.qello.direction.consent.LocationConsentRepository;
 import com.dnd.qello.direction.consent.LocationConsentService;
 import com.dnd.qello.direction.gate.LocationCollectionGate;
 import com.dnd.qello.direction.repository.ActiveUserPresenceRepository;
+import com.dnd.qello.terms.TermsProperties;
+import com.dnd.qello.terms.TermsRevision;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -49,6 +53,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 class LocationConsentConfigurationIntegrationTest extends PostgisContainerIntegrationTestSupport {
 
+	private static final Instant NOW = Instant.parse("2026-12-24T00:00:00Z");
 	private static final AtomicInteger SEQUENCE = new AtomicInteger();
 
 	@Autowired
@@ -62,21 +67,31 @@ class LocationConsentConfigurationIntegrationTest extends PostgisContainerIntegr
 	void realProfileYamlBindsReviewedVersion(String profile, String version) {
 		context(profile, true).run(started -> {
 			assertThat(started).hasNotFailed();
-			assertThat(started.getBean(LocationConsentProperties.class).currentTermsVersion()).isEqualTo(version);
+			assertThat(started.getBean(TermsProperties.class).locationSchedule().currentAt(NOW))
+					.map(TermsRevision::version).contains(version);
 			assertThat(started.getBean(LocationConsentService.class)).isNotNull();
 		});
 	}
 
-	@Test
-	@DisplayName("INT-012: 기본 YAML은 게시 버전이 없어 B1 off면 기동하고 on이면 기동하지 않는다")
-	void missingDefaultVersionDependsOnCollectionGate() {
-		context("default", false).run(started -> {
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	@DisplayName("INT-005: 위치 약관이 비었거나 아직 시행 전이면 B1 off에서만 기동한다")
+	void missingEffectiveVersionDependsOnCollectionGate(boolean futureOnly) {
+		var off = context("default", false);
+		var on = context("default", true);
+		if (futureOnly) {
+			String[] upcoming = {"qello.terms.location[0].version=future",
+					"qello.terms.location[0].effective-at=" + NOW.plusSeconds(60)};
+			off = off.withPropertyValues(upcoming);
+			on = on.withPropertyValues(upcoming);
+		}
+		off.run(started -> {
 			assertThat(started).hasNotFailed();
-			assertThat(started.getBean(LocationConsentProperties.class).currentTermsVersion()).isNull();
+			assertThat(started.getBean(TermsProperties.class).locationSchedule().currentAt(NOW)).isEmpty();
 		});
-		context("default", true).run(started -> assertThat(started).hasFailed()
+		on.run(started -> assertThat(started).hasFailed()
 				.getFailure().hasRootCauseInstanceOf(IllegalStateException.class)
-				.hasStackTraceContaining("qello.location.consent.current-terms-version"));
+				.hasStackTraceContaining("qello.terms.location에 시행된 약관이 필요합니다"));
 	}
 
 	@ParameterizedTest
@@ -86,9 +101,11 @@ class LocationConsentConfigurationIntegrationTest extends PostgisContainerIntegr
 		for (String version : List.of("", " ", " test-v1", "test-v1 ", "x".repeat(101))) {
 			context(profile, true).withInitializer(started -> started.getEnvironment().getPropertySources()
 					.addFirst(new MapPropertySource("invalid-consent-version",
-							Map.of("qello.location.consent.current-terms-version", version))))
+							Map.of("qello.terms.location[0].version", version,
+									"qello.terms.location[0].effective-at", NOW.toString()))))
 					.run(started -> assertThat(started).hasFailed().getFailure()
-							.hasRootCauseInstanceOf(IllegalStateException.class));
+							.hasRootCauseInstanceOf(IllegalStateException.class)
+							.hasStackTraceContaining("qello.terms.location의 version"));
 		}
 	}
 
@@ -125,7 +142,7 @@ class LocationConsentConfigurationIntegrationTest extends PostgisContainerIntegr
 						"qello.location.collection.lbs-registration-reference=TEST-ONLY-LBS-REGISTRATION-FIXTURE");
 	}
 
-	@EnableConfigurationProperties(LocationConsentProperties.class)
+	@EnableConfigurationProperties(TermsProperties.class)
 	@Import({LocationConsentService.class, LocationCollectionGate.class})
 	static class Binding {
 		@Bean
@@ -146,7 +163,7 @@ class LocationConsentConfigurationIntegrationTest extends PostgisContainerIntegr
 		}
 		@Bean
 		Clock clock() {
-			return Clock.systemUTC();
+			return Clock.fixed(NOW, ZoneOffset.UTC);
 		}
 	}
 }
