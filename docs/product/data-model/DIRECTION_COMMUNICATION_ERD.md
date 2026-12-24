@@ -49,6 +49,11 @@ V36(#381)의 `location_consent_history`는 사용자별 위치정보 이용 동�
 
 V40(#404)의 `terms_consent_history`는 `user_account`와 1:N이다. `id`(BIGINT identity PK), `user_id`(BIGINT, FK `ON DELETE RESTRICT`), `terms_type`(VARCHAR(16), `SERVICE`/`PRIVACY`), `terms_version`(VARCHAR(100), 앞뒤 공백 없는 1~100자), `recorded_at`(TIMESTAMPTZ, 서버 시각)을 갖는다. PK 외 네 열은 모두 필수다. `(user_id, terms_type, id DESC)`로 종류별 최신 이력을 찾는다. 가입과 함께 두 행을 추가하고 위치 동의는 같은 트랜잭션의 V36 원장에 `CONSENT`로 남긴다. 기존 계정은 소급하지 않는다.
 
+V43(#449)은 `user_account.age_over_14_confirmed_at`(`TIMESTAMPTZ NULL`)을 추가한다. 가입에서
+만 14세 이상이라고 확인한 경우 요청 처리 시작 시각을 계정 INSERT에 함께 남기는 열이다.
+프로필·상태 변경으로 갱신하지 않는다. 기본값·소급 입력은 없으므로 기존 계정은 NULL이고,
+이전 버전도 이 열을 생략해 계정을 INSERT할 수 있다. 아래 V28 스냅샷 집계는 그대로 둔다.
+
 V39(#377, ADR-0010)는 운영자 TOTP 2차 인증을 위해 `operator_credential`에 nullable `otp_secret_ciphertext`(AES-256-GCM envelope, AAD에 운영자 `user_id`)와 `otp_last_used_step`(마지막 통과 time step, 0 이상 CHECK)을 더하고, `operator_access_log`의 이벤트 CHECK에 `OTP_SUCCEEDED`·`OTP_FAILED`를 더한다. secret이 NULL인 운영자는 로그인할 수 없다. 비밀번호·OTP 실패는 같은 `failed_attempt_count`로 합산한다.
 
 V41(#405)은 V40 가입 약관 이력 다음에 앱 스플래시용 FK 없는 두 테이블을 추가한다.

@@ -378,6 +378,7 @@ Table user_account [headercolor: #4E79A7] {
   updated_at timestamptz [not null, default: `clock_timestamp()`, note: '마지막으로 변경된 시각']
   version bigint [not null, default: 0, note: 'JPA 낙관적 잠금용 행 버전. 수정마다 증가하며 동시 수정 중 뒤늦은 요청을 거절한다. V4 migration에서 추가되었다.']
   deleted_at timestamptz [note: '삭제 처리된 시각']
+  age_over_14_confirmed_at timestamptz [note: 'V43(#449): 만 14세 이상이라고 확인한 가입 요청을 처리하기 시작한 서버 시각. 계정 INSERT에만 기록한다. 기존 계정은 소급하지 않고 NULL로 남긴다']
 
   indexes {
     (id, role) [unique, name: 'uq_user_account_id_role', note: 'id가 이미 PK지만 operator_credential의 (user_id, role) 복합 외래키가 참조하려면 그 컬럼 조합에 unique가 따로 있어야 한다. PostgreSQL의 요구사항이다. V5 migration에서 추가되었다']

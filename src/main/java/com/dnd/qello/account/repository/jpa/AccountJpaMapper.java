@@ -28,7 +28,8 @@ final class AccountJpaMapper {
 				account.getCoarseRegionCode(),
 				account.getLocale(),
 				account.getTimezone(),
-				account.getNickname());
+				account.getNickname(),
+				account.getAgeOver14ConfirmedAt());
 		// 가입과 동시에 프로필 이미지를 지정하는 경로가 있으므로 최초 INSERT에도 실어 보낸다.
 		// 계정만 먼저 저장하고 뒤이어 UPDATE 하면 같은 트랜잭션 안이어도 실패 지점이 늘어난다.
 		entity.updateProfileImage(account.getProfileImageMediaId());
@@ -46,7 +47,8 @@ final class AccountJpaMapper {
 				entity.getTimezone(),
 				entity.getNickname(),
 				entity.getDeletedAt(),
-				entity.getWithdrawalRequestedAt());
+				entity.getWithdrawalRequestedAt(),
+				entity.getAgeOver14ConfirmedAt());
 		Instant nicknameChangedAt = entity.getNicknameChangedAt();
 		Account withChangedAt = nicknameChangedAt == null
 				? restored

@@ -71,6 +71,9 @@ public class AccountJpaEntity extends JpaAuditableEntity {
 	@Column(name = "withdrawal_requested_at")
 	private Instant withdrawalRequestedAt;
 
+	@Column(name = "age_over_14_confirmed_at", updatable = false)
+	private Instant ageOver14ConfirmedAt;
+
 	// 같은 계정을 동시에 수정한 요청 중 뒤늦은 쪽을 거절한다. 값은 Hibernate가 관리하므로
 	// 도메인이나 Mapper가 읽거나 쓰지 않는다.
 	@Version
@@ -84,7 +87,8 @@ public class AccountJpaEntity extends JpaAuditableEntity {
 			String coarseRegionCode,
 			String locale,
 			String timezone,
-			String nickname) {
+			String nickname,
+			Instant ageOver14ConfirmedAt) {
 		this.role = role;
 		this.status = status;
 		this.countryCode = countryCode;
@@ -93,6 +97,7 @@ public class AccountJpaEntity extends JpaAuditableEntity {
 		this.timezone = timezone;
 		// TODO(#48): Nickname Null 허용 유무 논의
 		this.nickname = nickname;
+		this.ageOver14ConfirmedAt = ageOver14ConfirmedAt;
 	}
 
 	void updateProfile(

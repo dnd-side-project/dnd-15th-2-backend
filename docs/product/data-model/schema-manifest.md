@@ -4,7 +4,7 @@
 
 ## 권위와 범위
 
-[ADR-0001](../../adr/0001-database-schema-ownership.md)에 따라 실행 DB 변경의 권위는 [Flyway V1~V28 migration](../../../src/main/resources/db/migration/)이다. [DBML](direction_communication.dbml)은 현재 백엔드의 논리 설계이고 [ERD 설명](DIRECTION_COMMUNICATION_ERD.md)은 관계·동작의 해설이다. 과거 외부 vault/독립 DDL snapshot은 아래 접힌 이력에만 둔다. 이 manifest의 전체 집계는 `public`의 제품·백엔드 52개와 Spring Session 2개를 포함하고, PostGIS extension 소유 객체와 `flyway_schema_history`를 제외한다.
+[ADR-0001](../../adr/0001-database-schema-ownership.md)에 따라 실행 DB 변경의 권위는 [Flyway migration](../../../src/main/resources/db/migration/)이다. [DBML](direction_communication.dbml)은 현재 백엔드의 논리 설계이고 [ERD 설명](DIRECTION_COMMUNICATION_ERD.md)은 관계·동작의 해설이다. 과거 외부 vault/독립 DDL snapshot은 아래 접힌 이력에만 둔다. 이 manifest의 V1~V28 스냅샷 전체 집계는 `public`의 제품·백엔드 52개와 Spring Session 2개를 포함하고, PostGIS extension 소유 객체와 `flyway_schema_history`를 제외한다.
 
 ## V36 위치정보 동의 이력 추가 (#381)
 
@@ -380,6 +380,16 @@ V35가 위 인벤토리의 테이블에 더한 컬럼이다. 위 집계 수치�
   (`UPDATE`/`PREVIEW`/`SEND`/`MATCH`), `ck_location_usage_record_provided_to`(NULL 또는 비공백).
 - 계정 삭제 후에도 보관하기 위해 FK를 두지 않는다. `location_usage_record_used_at_id_idx (used_at, id)`로
   서버 처리 시각이 파기 기준보다 이른 행을 배치로 고른다. 위의 V28 카탈로그 스냅샷은 소급 갱신하지 않는다.
+
+## V43 계정의 만 14세 이상 확인 시각 (Issue #449)
+
+- `V43__add_user_account_age_over_14_confirmed_at.sql` (SHA-256 `325c37ffe5b68dafddf37852c4e3834b2eaf5ea2f7b7f7c04aac4507ca1a4531`).
+- `user_account.age_over_14_confirmed_at TIMESTAMPTZ NULL` 한 열을 추가한다. 기본값, 기존 행 소급 입력,
+  신규 인덱스나 테이블은 없다. 이 열을 모르던 이전 버전의 INSERT는 계속 가능하다.
+- 계정 INSERT 시 전달된 확인 시각을 저장하고 JPA UPDATE에서는 이 열을 제외한다.
+  위 V28 카탈로그 스냅샷의 집계와 과거 체크섬은 변경하지 않는다.
+- V43 반영 문서 SHA-256: DBML `d6b706c74f076810f481c894345615de4faf0091a75538cc689ea778c3e0117b`,
+  ERD `f82ca642028d66b250d8d2b18473efd2fe1ddd3d0391816c4431f4c5c11fd98f`.
 
 ## 2026-09-29 검증 근거와 한계
 
