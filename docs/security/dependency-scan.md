@@ -43,10 +43,16 @@ wildcard·중복·빈 필드·잘못된 타입은 실패하며 만료일 당일 
 | `spring-webmvc` 6.2.19 | GHSA-j9f9-w8pj-32f8, GHSA-pc63-qcmh-9cmg | 기존 예외(#409)를 유지한다. 공개 수정 버전은 7.0.9이며 #426에서 노출을 재평가하지 않았다. |
 | `spring-boot-actuator-autoconfigure`, `spring-boot-autoconfigure` 3.5.16 | GHSA-qrf8-rpgm-gx6r | `PathRequest`는 사용하지 않는다. 두 `EndpointRequest` 체인은 `health`와 observability 프로필의 `prometheus`에만 적용된다. 저장소 설정상 후행 슬래시가 붙은 관리 요청이 두 matcher 모두에 매칭되지 않으면 다른 API·운영자·문서 체인에도 속하지 않아 마지막 `fallbackSecurityFilterChain`의 `denyAll`이 처리한다. |
 | `spring-web` 6.2.19 | GHSA-53cv-4frm-9p27 | Servlet MVC와 내장 Tomcat을 사용한다. `runtimeClasspath`에 Spring WebFlux와 Jetty가 없어, Jetty reactive adapter가 응답 쿠키의 SameSite를 누락하는 경로는 사용하지 않는다. |
+| `spring-beans` 6.2.19 | GHSA-96vf-qc2m-7q49 (CVE-2026-59282) | 요청 입력은 `@RequestBody`의 JSON 객체 또는 개별 파라미터·경로 변수·헤더로 받는다. 명시적·암묵적 `@ModelAttribute`나 `DataBinder` 등으로 사용자 속성 경로를 직접 바인딩하는 사용은 찾지 못했다. |
+| `spring-webmvc` 6.2.19 | GHSA-cqhh-73qg-8434 (CVE-2026-59313) | `RouterFunction`, `ServerResponse` 또는 SSE 사용을 찾지 못했다. 따라서 권고에서 다루는 함수형 MVC의 평문 SSE 전송 경로는 저장소 코드에서 확인되지 않았다. |
 
 #426의 노출 판단은 저장소 코드·설정과 해석된 의존성에 한정하며, 배포 환경의 외부 설정
 오버라이드는 확인하지 않았다. Spring Boot 4 이전은 별도 작업이다. 예외 등록은 취약점
 수정이나 추가 완화책 적용을 의미하지 않으며, 위험 수용은 PR에서 사람이 검토한다.
+
+#443의 두 건은 2026-12-24에 저장소 코드와 해석된 `runtimeClasspath`를 기준으로
+확인했다. 배포 환경은 확인하지 않았다. 두 건의 공개 수정 버전은 7.0.9이며,
+6.2.20은 유료 지원 전용이다.
 
 ## 증거와 운영
 
