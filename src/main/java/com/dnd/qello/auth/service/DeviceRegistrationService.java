@@ -65,6 +65,7 @@ public class DeviceRegistrationService {
 			String locale,
 			String timezone,
 			String nickname,
+			Boolean ageOver14Confirmed,
 			List<TermsAgreement> agreements) {
 		Instant now = Instant.now(clock);
 		// 체크-후-삽입이라 경합 창이 남는다. 동시에 같은 installation_id로 등록되는
@@ -73,6 +74,9 @@ public class DeviceRegistrationService {
 		if (credentialRepository.findActiveByInstallationId(installationId).isPresent()) {
 			throw new AuthException(
 					AuthErrorCode.DEVICE_ALREADY_REGISTERED, "installationId", "이미 등록된 기기입니다");
+		}
+		if (!Boolean.TRUE.equals(ageOver14Confirmed)) {
+			throw new AuthException(AuthErrorCode.AGE_CONFIRMATION_REQUIRED, "ageOver14Confirmed");
 		}
 
 		CurrentVersions versions = signupTerms.validate(agreements, now);
@@ -89,7 +93,7 @@ public class DeviceRegistrationService {
 
 		// 지역코드는 받지 않고 국가 단위로만 저장한다(#312). coarse_region_code는 국가 COUNTRY 행을 가리킨다.
 		Account account = accountRepository.save(
-				Account.createUser(normalizedCountryCode, normalizedCountryCode, locale, timezone, nickname));
+				Account.createUser(normalizedCountryCode, normalizedCountryCode, locale, timezone, nickname, now));
 
 		DeviceSecret rawSecret = secretGenerator.generate();
 		SecretHash secretHash = secretHasher.hash(rawSecret);

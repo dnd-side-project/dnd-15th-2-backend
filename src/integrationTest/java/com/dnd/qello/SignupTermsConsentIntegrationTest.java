@@ -2,6 +2,7 @@
  * Created at: 2026-12-08T21:42:12+09:00
  * Source scenario: TEST-PLAN-GH-404-SIGNUP-TERMS-CONSENT-INT-001 through INT-004, INT-006
  * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-INT-004
+ * Source scenario: TEST-PLAN-GH-449-AGE-CONFIRMATION-INT-002 (added 2026-12-24T21:03:58+09:00)
  */
 package com.dnd.qello;
 
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -121,6 +123,27 @@ class SignupTermsConsentIntegrationTest extends PostgisContainerIntegrationTestS
 			}
 			var response = register(client, body);
 			assertError(response, 400, scenario.code());
+			assertThat(counts()).containsExactly(0, 0, 0, 0);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"missing", "null", "false"})
+	@DisplayName("만 14세 이상 확인 필드가 누락·null·false이면 400이고 계정·자격증명·동의 이력을 남기지 않는다")
+	void rejectsUnconfirmedAgeWithoutWrites(String value) throws Exception {
+		ObjectNode body = signupBody();
+		switch (value) {
+			case "missing" -> body.remove("ageOver14Confirmed");
+			case "null" -> body.putNull("ageOver14Confirmed");
+			default -> body.put("ageOver14Confirmed", false);
+		}
+
+		try (HttpClient client = HttpClient.newHttpClient()) {
+			var response = register(client, body);
+
+			assertError(response, 400, "AUT-VAL-009");
+			assertThat(mapper.readTree(response.body()).at("/errorDetail/field").asText())
+					.isEqualTo("ageOver14Confirmed");
 			assertThat(counts()).containsExactly(0, 0, 0, 0);
 		}
 	}
@@ -297,6 +320,7 @@ class SignupTermsConsentIntegrationTest extends PostgisContainerIntegrationTestS
 	static ObjectNode signupBody() {
 		return JsonNodeFactory.instance.objectNode().put("installationId", "terms-http-" + SEQUENCE.incrementAndGet())
 				.put("platform", "IOS").put("countryCode", "KR").put("locale", "ko-KR").put("timezone", "Asia/Seoul")
+				.put("ageOver14Confirmed", true)
 				.set("agreements", agreements());
 	}
 

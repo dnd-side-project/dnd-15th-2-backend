@@ -35,6 +35,7 @@ public final class Account {
 	private final Instant nicknameChangedAt;
 	private final Instant deletedAt;
 	private final Instant withdrawalRequestedAt;
+	private final Instant ageOver14ConfirmedAt;
 
 	private Account(
 			Long id,
@@ -48,7 +49,8 @@ public final class Account {
 			Long profileImageMediaId,
 			Instant nicknameChangedAt,
 			Instant deletedAt,
-			Instant withdrawalRequestedAt) {
+			Instant withdrawalRequestedAt,
+			Instant ageOver14ConfirmedAt) {
 		this.id = validateId(id);
 		this.role = requireValue(role, "role");
 		this.status = requireValue(status, "status");
@@ -62,12 +64,25 @@ public final class Account {
 		this.nicknameChangedAt = nicknameChangedAt;
 		this.deletedAt = deletedAt;
 		this.withdrawalRequestedAt = withdrawalRequestedAt;
+		this.ageOver14ConfirmedAt = ageOver14ConfirmedAt;
 		validateDeletionState(status, deletedAt);
 		validateWithdrawalState(status, withdrawalRequestedAt);
 	}
 
 	/**
-	 * 일반 사용자 생성. 비밀번호를 사용하지 않으며 role을 외부에서 지정할 수 없다.
+	 * 확인 기록이 없는 일반 사용자가 필요한 테스트에서 사용한다.
+	 */
+	public static Account createUser(
+			String countryCode,
+			String coarseRegionCode,
+			String locale,
+			String timezone,
+			String nickname) {
+		return createUser(countryCode, coarseRegionCode, locale, timezone, nickname, null);
+	}
+
+	/**
+	 * 일반 사용자 생성. 확인 시각이 주어지면 최초 저장에 포함한다.
 	 *
 	 * <p>
 	 * 프로필 이미지는 여기서 받지 않는다. 자산의 소유자와 상태를 검증한 뒤에만 붙일 수 있고 그 검증은 서비스 계층의 몫이므로, 생성은 항상
@@ -78,7 +93,8 @@ public final class Account {
 			String coarseRegionCode,
 			String locale,
 			String timezone,
-			String nickname) {
+			String nickname,
+			Instant ageOver14ConfirmedAt) {
 		return new Account(
 				null,
 				AccountRole.USER,
@@ -91,7 +107,8 @@ public final class Account {
 				null,
 				null,
 				null,
-				null);
+				null,
+				ageOver14ConfirmedAt);
 	}
 
 	/**
@@ -115,6 +132,7 @@ public final class Account {
 				locale,
 				timezone,
 				normalizeNewNickname(nickname),
+				null,
 				null,
 				null,
 				null,
@@ -163,6 +181,25 @@ public final class Account {
 			String nickname,
 			Instant deletedAt,
 			Instant withdrawalRequestedAt) {
+		return restore(id, role, status, countryCode, coarseRegionCode, locale, timezone, nickname, deletedAt,
+				withdrawalRequestedAt, null);
+	}
+
+	/**
+	 * 확인 시각을 포함해 영속 계정을 복원한다. 기록이 없는 계정의 시각은 null이다.
+	 */
+	public static Account restore(
+			Long id,
+			AccountRole role,
+			AccountStatus status,
+			String countryCode,
+			String coarseRegionCode,
+			String locale,
+			String timezone,
+			String nickname,
+			Instant deletedAt,
+			Instant withdrawalRequestedAt,
+			Instant ageOver14ConfirmedAt) {
 		if (id == null) {
 			throw new AccountException(
 					AccountErrorCode.INVALID_ID, "id", "restore는 유효한 기존 id가 필요합니다");
@@ -179,7 +216,8 @@ public final class Account {
 				null,
 				null,
 				deletedAt,
-				withdrawalRequestedAt);
+				withdrawalRequestedAt,
+				ageOver14ConfirmedAt);
 	}
 
 	public Account updateProfile(
@@ -199,7 +237,8 @@ public final class Account {
 				profileImageMediaId,
 				nicknameChangedAt,
 				deletedAt,
-				withdrawalRequestedAt);
+				withdrawalRequestedAt,
+				ageOver14ConfirmedAt);
 	}
 
 	/**
@@ -224,7 +263,7 @@ public final class Account {
 		requireValue(changedAt, "nicknameChangedAt");
 		return new Account(
 				id, role, status, countryCode, coarseRegionCode, locale, timezone, normalizeNewNickname(newNickname),
-				profileImageMediaId, changedAt, deletedAt, withdrawalRequestedAt);
+				profileImageMediaId, changedAt, deletedAt, withdrawalRequestedAt, ageOver14ConfirmedAt);
 	}
 
 	/**
@@ -252,7 +291,7 @@ public final class Account {
 	public Account withNicknameChangedAt(Instant changedAt) {
 		return new Account(
 				id, role, status, countryCode, coarseRegionCode, locale, timezone, nickname,
-				profileImageMediaId, changedAt, deletedAt, withdrawalRequestedAt);
+				profileImageMediaId, changedAt, deletedAt, withdrawalRequestedAt, ageOver14ConfirmedAt);
 	}
 
 	/**
@@ -276,7 +315,8 @@ public final class Account {
 				nextProfileImageMediaId,
 				nicknameChangedAt,
 				deletedAt,
-				withdrawalRequestedAt);
+				withdrawalRequestedAt,
+				ageOver14ConfirmedAt);
 	}
 
 	/**
@@ -294,7 +334,7 @@ public final class Account {
 		}
 		return new Account(
 				id, role, AccountStatus.BLOCKED, countryCode, coarseRegionCode, locale, timezone, nickname,
-				profileImageMediaId, nicknameChangedAt, deletedAt, null);
+				profileImageMediaId, nicknameChangedAt, deletedAt, null, ageOver14ConfirmedAt);
 	}
 
 	public Account unblock() {
@@ -304,7 +344,7 @@ public final class Account {
 		}
 		return new Account(
 				id, role, AccountStatus.ACTIVE, countryCode, coarseRegionCode, locale, timezone, nickname,
-				profileImageMediaId, nicknameChangedAt, deletedAt, null);
+				profileImageMediaId, nicknameChangedAt, deletedAt, null, ageOver14ConfirmedAt);
 	}
 
 	public Account delete(Instant deletedAt) {
@@ -315,7 +355,7 @@ public final class Account {
 		}
 		return new Account(
 				id, role, AccountStatus.DELETED, countryCode, coarseRegionCode, locale, timezone, nickname,
-				profileImageMediaId, nicknameChangedAt, deletedAt, null);
+				profileImageMediaId, nicknameChangedAt, deletedAt, null, ageOver14ConfirmedAt);
 	}
 
 	/**
@@ -333,7 +373,7 @@ public final class Account {
 		}
 		return new Account(
 				id, role, AccountStatus.WITHDRAWAL_PENDING, countryCode, coarseRegionCode, locale, timezone, nickname,
-				profileImageMediaId, nicknameChangedAt, null, requestedAt);
+				profileImageMediaId, nicknameChangedAt, null, requestedAt, ageOver14ConfirmedAt);
 	}
 
 	/**
@@ -354,7 +394,7 @@ public final class Account {
 		}
 		return new Account(
 				id, role, AccountStatus.ACTIVE, countryCode, coarseRegionCode, locale, timezone, nickname,
-				profileImageMediaId, nicknameChangedAt, null, null);
+				profileImageMediaId, nicknameChangedAt, null, null, ageOver14ConfirmedAt);
 	}
 
 	/**
@@ -368,7 +408,7 @@ public final class Account {
 		}
 		return new Account(
 				id, role, AccountStatus.DELETED, countryCode, coarseRegionCode, locale, timezone, null,
-				profileImageMediaId, nicknameChangedAt, completedAt, null);
+				profileImageMediaId, nicknameChangedAt, completedAt, null, ageOver14ConfirmedAt);
 	}
 
 	/** 유예 중이고 now가 삭제 예정 시각 이후(같은 시각 포함)이면 true다. */
@@ -432,6 +472,11 @@ public final class Account {
 	/** null이면 탈퇴 유예 중이 아니라는 뜻이다. */
 	public Instant getWithdrawalRequestedAt() {
 		return withdrawalRequestedAt;
+	}
+
+	/** null이면 만 14세 이상 확인 기록이 없다는 뜻이다. */
+	public Instant getAgeOver14ConfirmedAt() {
+		return ageOver14ConfirmedAt;
 	}
 
 	private static Long validateId(Long id) {

@@ -36,6 +36,9 @@ public enum AuthErrorCode implements ErrorCode {
 	INVALID_TERMS_VERSION(
 			HttpStatus.BAD_REQUEST, "AUT-VAL-008", ErrorCategory.VAL, "약관 버전은 앞뒤 공백 없는 1~100자여야 합니다."),
 
+	AGE_CONFIRMATION_REQUIRED(
+			HttpStatus.BAD_REQUEST, "AUT-VAL-009", ErrorCategory.VAL, "만 14세 이상임을 확인해야 합니다."),
+
 	// 잠금 상태와 잠금 해제 시각이 맞지 않는 등 자격증명 자체의 불변식 위반
 	INVALID_CREDENTIAL_STATE(HttpStatus.BAD_REQUEST, "AUT-DOM-001", ErrorCategory.DOM, "자격증명 상태가 올바르지 않습니다."),
 

@@ -2,6 +2,7 @@
  * Created at: 2026-08-04T12:00:00+09:00
  * Source scenario: TEST-PLAN-GH-48-ACCOUNT-PASSWORD-UNIT-004, TEST-PLAN-GH-88-COUNTRY-ONBOARDING-UNIT-001
  * Source scenario: TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-UNIT-026 (added 2026-10-09T18:14:46+09:00)
+ * Source scenario: TEST-PLAN-GH-449-AGE-CONFIRMATION-UNIT-003 (added 2026-12-24T20:48:51+09:00)
  */
 package com.dnd.qello.account.repository.jpa;
 
@@ -69,6 +70,26 @@ class AccountJpaMapperTest {
 		assertThat(restored.getId()).isEqualTo(7L);
 		assertThat(restored.getCoarseRegionCode()).isEqualTo("KR-TEST");
 		assertThat(restored.getNickname()).isEqualTo("nickname");
+		assertThat(restored.getAgeOver14ConfirmedAt()).isNull();
+	}
+
+	@Test
+	@DisplayName("신규 계정의 만 14세 이상 확인 시각을 INSERT 엔티티에 넣고 프로필 이미지와 닉네임 시각을 합성해도 복원한다")
+	void ageConfirmationRoundTrips() throws Exception {
+		Instant confirmedAt = Instant.parse("2026-12-24T10:00:00Z");
+		Instant changedAt = confirmedAt.plusSeconds(60);
+		Account source = Account.createUser("KR", "KR-TEST", "ko-KR", "Asia/Seoul", "nickname", confirmedAt)
+				.withProfileImage(11L);
+		AccountJpaEntity entity = AccountJpaMapper.toNewEntity(source);
+		assertThat(entity.getAgeOver14ConfirmedAt()).isEqualTo(confirmedAt);
+
+		setField(entity, "id", 7L);
+		AccountJpaMapper.updateProfile(entity, AccountJpaMapper.toDomain(entity).changeNickname("new-name", changedAt));
+		Account restored = AccountJpaMapper.toDomain(entity);
+
+		assertThat(restored.getAgeOver14ConfirmedAt()).isEqualTo(confirmedAt);
+		assertThat(restored.getProfileImageMediaId()).isEqualTo(11L);
+		assertThat(restored.getNicknameChangedAt()).isEqualTo(changedAt);
 	}
 
 	@Test
@@ -181,12 +202,9 @@ class AccountJpaMapperTest {
 			String nickname,
 			Instant deletedAt,
 			Long id) throws Exception {
-		var constructor = AccountJpaEntity.class.getDeclaredConstructor(
-				AccountRole.class, AccountStatus.class, String.class, String.class, String.class,
-				String.class, String.class);
-		constructor.setAccessible(true);
-		AccountJpaEntity entity = constructor.newInstance(
-				role, status, role == AccountRole.USER ? "KR" : null, coarseRegionCode, locale, timezone, nickname);
+		AccountJpaEntity entity = new AccountJpaEntity(
+				role, status, role == AccountRole.USER ? "KR" : null, coarseRegionCode, locale, timezone, nickname,
+				null);
 
 		setField(entity, "id", id);
 		if (deletedAt != null) {

@@ -76,6 +76,7 @@ class FlywayMigrationContractTest {
 			"V40__add_terms_consent_history.sql",
 			"V41__add_app_version_policy_and_notice.sql",
 			"V42__add_location_usage_record.sql",
+			"V43__add_user_account_age_over_14_confirmed_at.sql",
 			"V4__add_user_account_optimistic_lock.sql",
 			"V5__add_operator_credential.sql",
 			"V6__add_spring_session_tables.sql",
@@ -102,7 +103,7 @@ class FlywayMigrationContractTest {
 	}
 
 	@Test
-	@DisplayName("TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-UNIT-026: V42까지 존재하며 V33은 유예 상태 값, 요청 시각 CHECK, sweep 부분 인덱스를 함께 추가한다")
+	@DisplayName("TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-UNIT-026: V43까지 존재하며 V33은 유예 상태 값, 요청 시각 CHECK, sweep 부분 인덱스를 함께 추가한다")
 	void v33AddsWithdrawalStateContract() throws IOException {
 		List<Integer> versions = sqlMigrationNames().stream()
 				.map(name -> Integer.parseInt(name.substring(1, name.indexOf("__"))))
@@ -110,8 +111,8 @@ class FlywayMigrationContractTest {
 				.toList();
 		String v33 = Files.readString(Path.of("src/main/resources/db/migration/V33__add_user_account_withdrawal.sql"));
 
-		assertThat(versions).contains(33, 41, 42);
-		assertThat(versions.getLast()).isEqualTo(42);
+		assertThat(versions).contains(33, 41, 42, 43);
+		assertThat(versions.getLast()).isEqualTo(43);
 		assertThat(v33)
 				.contains("CHECK (status IN ('ACTIVE', 'WITHDRAWAL_PENDING', 'BLOCKED', 'DELETED'))")
 				.contains("ADD COLUMN withdrawal_requested_at TIMESTAMPTZ")
@@ -132,7 +133,7 @@ class FlywayMigrationContractTest {
 	}
 
 	@Test
-	@DisplayName("TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001: V42까지 존재하며 V35는 기존 행을 TRUE로 채우는 변경 필요 컬럼만 추가한다")
+	@DisplayName("TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001: V43까지 존재하며 V35는 기존 행을 TRUE로 채우는 변경 필요 컬럼만 추가한다")
 	void v35AddsPasswordChangeRequiredContract() throws IOException {
 		List<Integer> versions = sqlMigrationNames().stream()
 				.map(name -> Integer.parseInt(name.substring(1, name.indexOf("__"))))
@@ -141,8 +142,8 @@ class FlywayMigrationContractTest {
 		String v35 = Files.readString(
 				Path.of("src/main/resources/db/migration/V35__add_operator_password_change_required.sql"));
 
-		assertThat(versions).contains(35, 41, 42);
-		assertThat(versions.getLast()).isEqualTo(42);
+		assertThat(versions).contains(35, 41, 42, 43);
+		assertThat(versions.getLast()).isEqualTo(43);
 		assertThat(v35)
 				.contains("ALTER TABLE operator_credential")
 				.contains("ADD COLUMN password_change_required BOOLEAN NOT NULL DEFAULT TRUE")

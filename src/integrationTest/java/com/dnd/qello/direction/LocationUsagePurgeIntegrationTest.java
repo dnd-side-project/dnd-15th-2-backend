@@ -216,7 +216,7 @@ class LocationUsagePurgeIntegrationTest extends PostgisContainerIntegrationTestS
 		List<String> expected;
 		try (var database = CoordinateEncryptionTestFixture.database()) {
 			var fresh = database.flyway(null);
-			assertThat(fresh.migrate().migrationsExecuted).isEqualTo(42);
+			assertThat(fresh.migrate().migrationsExecuted).isEqualTo(43);
 			expected = catalog(database.jdbc());
 			assertThat(expected).hasSize(15);
 			assertThat(fresh.migrate().migrationsExecuted).isZero();
@@ -226,7 +226,7 @@ class LocationUsagePurgeIntegrationTest extends PostgisContainerIntegrationTestS
 			var upgraded = database.jdbc();
 			assertThat(database.flyway("41").migrate().migrationsExecuted).isEqualTo(41);
 			var latest = database.flyway(null);
-			assertThat(latest.migrate().migrationsExecuted).isOne();
+			assertThat(latest.migrate().migrationsExecuted).isEqualTo(2);
 			assertThat(catalog(upgraded)).isEqualTo(expected);
 			upgraded.update("""
 					INSERT INTO location_usage_record

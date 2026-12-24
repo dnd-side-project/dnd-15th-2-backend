@@ -2,6 +2,7 @@
  * Created at: 2026-10-06T14:26:52+09:00
  * Source scenario: TEST-PLAN-GH-315-AUTH-NICKNAME-RATE-LIMIT-INT-006 through INT-010,
  * TEST-PLAN-GH-317-NICKNAME-INVISIBLE-CHARS-INT-003
+ * Source scenario: TEST-PLAN-GH-449-AGE-CONFIRMATION-INT-001 (added 2026-12-24T21:03:58+09:00)
  */
 package com.dnd.qello;
 
@@ -134,6 +135,20 @@ class NicknameChangeLimitIntegrationTest extends PostgisContainerIntegrationTest
 	}
 
 	@Test
+	@DisplayName("가입 요청의 만 14세 이상 확인 시각은 계정에 저장되고 닉네임을 변경해도 그대로다")
+	void nicknameChangePreservesSignupAgeConfirmation() throws Exception {
+		Instant signupStartedAt = clock.instant();
+		Registered user = register(null);
+		assertThat(ageConfirmedAt(user.userId())).isEqualTo(Timestamp.from(signupStartedAt));
+
+		clock.advance(Duration.ofSeconds(1));
+		mockMvc.perform(changeNickname(user, "첫변경")).andExpect(status().isOk());
+
+		assertThat(nickname(user.userId())).isEqualTo("첫변경");
+		assertThat(ageConfirmedAt(user.userId())).isEqualTo(Timestamp.from(signupStartedAt));
+	}
+
+	@Test
 	@DisplayName("INT-007: 주기 안의 재변경은 429 ACC-APP-004이고 닉네임과 moderation 호출 수가 그대로이며, 주기가 지나면 다시 바뀐다")
 	void enforcesCooldownWithoutCallingModeration() throws Exception {
 		Registered user = register(null);
@@ -251,6 +266,7 @@ class NicknameChangeLimitIntegrationTest extends PostgisContainerIntegrationTest
 						  "countryCode": "%s",
 						  "locale": "ko-KR",
 						  "timezone": "Asia/Seoul",
+						  "ageOver14Confirmed": true,
 						  "agreements": %s%s
 						}
 						""".formatted(installationSequence, COUNTRY_CODE, TestTermsAgreements.JSON, nicknameField)))
@@ -274,6 +290,11 @@ class NicknameChangeLimitIntegrationTest extends PostgisContainerIntegrationTest
 	private Timestamp nicknameChangedAt(long userId) {
 		return jdbcTemplate.queryForObject(
 				"SELECT nickname_changed_at FROM user_account WHERE id = ?", Timestamp.class, userId);
+	}
+
+	private Timestamp ageConfirmedAt(long userId) {
+		return jdbcTemplate.queryForObject(
+				"SELECT age_over_14_confirmed_at FROM user_account WHERE id = ?", Timestamp.class, userId);
 	}
 
 	private static List<Attempt> race(Callable<Account> first, Callable<Account> second) throws Exception {

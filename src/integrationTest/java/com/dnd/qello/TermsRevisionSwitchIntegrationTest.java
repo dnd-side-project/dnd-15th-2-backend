@@ -148,7 +148,7 @@ class TermsRevisionSwitchIntegrationTest extends PostgisContainerIntegrationTest
 	private HttpResponse<String> signup(HttpClient client, String version) throws Exception {
 		String json = """
 				{"installationId":"terms-switch-installation","platform":"IOS","countryCode":"KR",
-				"locale":"ko-KR","timezone":"Asia/Seoul","agreements":[
+				"locale":"ko-KR","timezone":"Asia/Seoul","ageOver14Confirmed":true,"agreements":[
 				{"termsType":"SERVICE","termsVersion":"%s"},{"termsType":"PRIVACY","termsVersion":"%s"},
 				{"termsType":"LOCATION","termsVersion":"%s"}]}
 				""".formatted(version, version, version);

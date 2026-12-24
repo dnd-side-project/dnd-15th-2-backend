@@ -47,6 +47,7 @@ public class DeviceAuthController implements DeviceAuthApiSpec {
 				request.locale(),
 				request.timezone(),
 				request.nickname(),
+				request.ageOver14Confirmed(),
 				request.agreements());
 
 		DeviceRegistrationResponse body = new DeviceRegistrationResponse(

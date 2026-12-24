@@ -20,5 +20,7 @@ public record DeviceRegistrationRequest(
 		@Schema(description = "계정의 언어·지역 설정") @NotBlank(message = "locale은 필수입니다") String locale,
 		@Schema(description = "계정의 IANA 시간대 식별자") @NotBlank(message = "timezone은 필수입니다") String timezone,
 		@Schema(description = "선택할 수 있는 계정 닉네임. 닉네임 변경과 같은 규칙으로 보이지 않는 문자와 공백을 정규화한 뒤 저장합니다.") String nickname,
+		// 누락·null·false는 Bean Validation이 아니라 등록 서비스가 같은 오류 코드로 처리한다.
+		@Schema(description = "만 14세 이상임을 확인한 경우 true를 보냅니다.", requiredMode = Schema.RequiredMode.REQUIRED) Boolean ageOver14Confirmed,
 		@ArraySchema(arraySchema = @Schema(description = "서비스·개인정보·위치 약관의 현재 버전을 각 한 번씩 동의합니다.", requiredMode = Schema.RequiredMode.REQUIRED), minItems = 3, maxItems = 3) List<TermsAgreement> agreements) {
 }

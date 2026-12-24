@@ -347,10 +347,12 @@ class AccountWithdrawalIntegrationTest extends PostgisContainerIntegrationTestSu
 	private MockHttpServletRequestBuilder registerRequest(String installationId, String nickname) {
 		return post("/api/v1/auth/devices")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("""
-						{"installationId":"%s","platform":"IOS","countryCode":"%s",
-						 "locale":"ko-KR","timezone":"Asia/Seoul","nickname":"%s","agreements":%s}
-						""".formatted(installationId, COUNTRY_CODE, nickname, TestTermsAgreements.JSON));
+				.content(
+						"""
+								{"installationId":"%s","platform":"IOS","countryCode":"%s",
+								 "locale":"ko-KR","timezone":"Asia/Seoul","nickname":"%s","ageOver14Confirmed":true,"agreements":%s}
+								"""
+								.formatted(installationId, COUNTRY_CODE, nickname, TestTermsAgreements.JSON));
 	}
 
 	private MockHttpServletRequestBuilder reissue(Registered user) {
