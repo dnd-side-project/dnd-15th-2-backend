@@ -90,7 +90,7 @@ class DeviceRegistrationTransactionIntegrationTest extends PostgisContainerInteg
 
 	private DeviceRegistrationResult register() {
 		return registrationService.register("transaction-installation", DevicePlatform.IOS,
-				"KR", "ko-KR", "Asia/Seoul", null, TestTermsAgreements.CURRENT);
+				"KR", "ko-KR", "Asia/Seoul", null, true, TestTermsAgreements.CURRENT);
 	}
 
 	private int[] counts() {

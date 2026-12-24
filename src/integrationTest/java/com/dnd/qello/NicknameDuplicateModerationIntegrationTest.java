@@ -245,7 +245,7 @@ class NicknameDuplicateModerationIntegrationTest extends PostgisContainerIntegra
 
 	private DeviceRegistrationResult register(String installationId, DevicePlatform platform,
 			String country, String locale, String timezone, String nickname) {
-		return registrationService.register(installationId, platform, country, locale, timezone, nickname,
+		return registrationService.register(installationId, platform, country, locale, timezone, nickname, true,
 				TestTermsAgreements.CURRENT);
 	}
 

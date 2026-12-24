@@ -227,6 +227,7 @@ class ForwardedClientAddressIntegrationTest {
 					  "countryCode": "%s",
 					  "locale": "ko-KR",
 					  "timezone": "Asia/Seoul",
+					  "ageOver14Confirmed": true,
 					  "agreements": %s
 					}
 					""".formatted(installationId, COUNTRY_CODE, TestTermsAgreements.JSON);

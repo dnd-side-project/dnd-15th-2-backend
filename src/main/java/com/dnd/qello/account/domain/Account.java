@@ -70,7 +70,7 @@ public final class Account {
 	}
 
 	/**
-	 * 확인 기록을 제공하지 않는 기존 호출자의 일반 사용자 생성 경로.
+	 * 확인 기록이 없는 일반 사용자가 필요한 테스트에서 사용한다.
 	 */
 	public static Account createUser(
 			String countryCode,

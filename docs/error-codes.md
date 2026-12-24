@@ -277,6 +277,7 @@
 | `AUT-VAL-006` | INVALID_TOTP_SECRET | 400 | VAL | TOTP secret 형식이 올바르지 않습니다. |
 | `AUT-VAL-007` | INVALID_SIGNUP_AGREEMENTS | 400 | VAL | 가입 약관 세 종류에 각각 한 번 동의해야 합니다. |
 | `AUT-VAL-008` | INVALID_TERMS_VERSION | 400 | VAL | 약관 버전은 앞뒤 공백 없는 1~100자여야 합니다. |
+| `AUT-VAL-009` | AGE_CONFIRMATION_REQUIRED | 400 | VAL | 만 14세 이상임을 확인해야 합니다. |
 | `AUT-DOM-001` | INVALID_CREDENTIAL_STATE | 400 | DOM | 자격증명 상태가 올바르지 않습니다. |
 | `AUT-APP-001` | LOGIN_FAILED | 401 | APP | 로그인 정보가 올바르지 않습니다. |
 | `AUT-APP-002` | CREDENTIAL_LOCKED | 423 | APP | 잠긴 계정입니다. 잠시 후 다시 시도해 주세요. |
@@ -293,6 +294,9 @@
 | `AUT-APP-013` | OTP_NOT_ENROLLED | 403 | APP | 2차 인증이 등록되지 않은 계정입니다. |
 | `AUT-APP-014` | SIGNUP_TERMS_VERSION_MISMATCH | 400 | APP | 현재 약관 버전으로 동의해야 합니다. |
 | `AUT-APP-015` | SIGNUP_TERMS_UNAVAILABLE | 503 | APP | 현재 가입 약관을 사용할 수 없습니다. |
+
+`POST /api/v1/auth/devices`는 `ageOver14Confirmed: true`를 요구한다. 이미 등록된 기기를 먼저 확인한 뒤,
+이 필드가 누락되었거나 `null` 또는 `false`면 약관·닉네임 검사와 저장 전에 `AUT-VAL-009`로 거부한다.
 
 `POST /api/v1/auth/devices`는 `SERVICE`, `PRIVACY`, `LOCATION` 동의를 각각 한 건 요구한다.
 목록이나 종류 누락·중복은 `AUT-VAL-007`, 버전 형식 오류는 `AUT-VAL-008`, 형식은 맞지만

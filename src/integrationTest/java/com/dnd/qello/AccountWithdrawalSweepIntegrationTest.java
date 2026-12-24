@@ -308,10 +308,12 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 		String installationId = "gh337-sweep-" + SEQUENCE.incrementAndGet();
 		MvcResult result = mockMvc.perform(post("/api/v1/auth/devices")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("""
-						{"installationId":"%s","platform":"IOS","countryCode":"%s",
-						 "locale":"ko-KR","timezone":"Asia/Seoul","nickname":"%s","agreements":%s}
-						""".formatted(installationId, COUNTRY_CODE, nickname, TestTermsAgreements.JSON)))
+				.content(
+						"""
+								{"installationId":"%s","platform":"IOS","countryCode":"%s",
+								 "locale":"ko-KR","timezone":"Asia/Seoul","nickname":"%s","ageOver14Confirmed":true,"agreements":%s}
+								"""
+								.formatted(installationId, COUNTRY_CODE, nickname, TestTermsAgreements.JSON)))
 				.andExpect(status().isCreated())
 				.andReturn();
 		JsonNode data = objectMapper.readTree(result.getResponse().getContentAsString()).get("data");

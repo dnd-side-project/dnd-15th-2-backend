@@ -16,6 +16,7 @@
  * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-013
  * Source scenario: TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE-INT-010 (added 2026-12-08T21:53:21+09:00)
  * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-INT-006
+ * Source scenario: TEST-PLAN-GH-449-AGE-CONFIRMATION-INT-004 (added 2026-12-24T21:03:58+09:00)
  */
 package com.dnd.qello;
 
@@ -119,6 +120,19 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 		JsonNode version = item.path("properties").path("termsVersion");
 		assertThat(version.path("minLength").asInt()).isEqualTo(1);
 		assertThat(version.path("maxLength").asInt()).isEqualTo(100);
+	}
+
+	@Test
+	@DisplayName("공개 가입 스펙은 만 14세 이상 확인을 필수 boolean으로 선언하고 400 오류 코드를 설명한다")
+	void documentsSignupAgeConfirmation() throws Exception {
+		JsonNode specification = objectMapper.readTree(fetchSpecification());
+		JsonNode signup = operation(specification, "/api/v1/auth/devices", "post");
+		JsonNode registration = specification.at("/components/schemas/DeviceRegistrationRequest");
+
+		assertThat(registration.path("required").valueStream().map(JsonNode::asText))
+				.contains("ageOver14Confirmed");
+		assertThat(registration.at("/properties/ageOver14Confirmed/type").asText()).isEqualTo("boolean");
+		assertThat(signup.at("/responses/400/description").asText()).contains("AUT-VAL-009");
 	}
 
 	@Test

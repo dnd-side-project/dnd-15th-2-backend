@@ -7,6 +7,7 @@
  * Source scenario: TEST-PLAN-GH-404-SIGNUP-TERMS-CONSENT-UNIT-001 through UNIT-003
  * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-UNIT-004
  * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-UNIT-005
+ * Source scenario: TEST-PLAN-GH-449-AGE-CONFIRMATION-UNIT-001 through UNIT-002 (added 2026-12-24T21:03:58+09:00)
  *
  * import 수가 많아 클래스 선언 위에 두면 정책 검사 범위(첫 30줄)를 벗어나므로 여기에 배치.
  */
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.core.env.StandardEnvironment;
@@ -116,6 +118,11 @@ class DeviceRegistrationServiceTest {
 
 	private DeviceRegistrationService serviceFor(TermsProperties terms, Clock clock,
 			LocationConsentService locationService) {
+		return serviceFor(new SignupTerms(terms), clock, locationService);
+	}
+
+	private DeviceRegistrationService serviceFor(SignupTerms signupTerms, Clock clock,
+			LocationConsentService locationService) {
 		SecretKeySpec key = new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
 		JwtEncoder jwtEncoder = new NimbusJwtEncoder(new ImmutableSecret<>(key));
 		AccessTokenIssuer accessTokenIssuer = new AccessTokenIssuer(
@@ -137,12 +144,31 @@ class DeviceRegistrationServiceTest {
 				new DeviceSecretHasher(),
 				accessTokenIssuer,
 				clock,
-				new SignupTerms(terms),
+				signupTerms,
 				history, locationService);
 	}
 
 	private static List<TermsRevision> published(String version) {
 		return List.of(new TermsRevision(version, NOW.minusSeconds(60), null, false));
+	}
+
+	@ParameterizedTest
+	@NullSource
+	@ValueSource(booleans = false)
+	@DisplayName("만 14세 이상 확인이 null 또는 false면 약관·닉네임 검사와 저장 전에 거부한다")
+	void rejectsMissingAgeConfirmationBeforeSignupChecks(Boolean confirmed) {
+		SignupTerms signupTerms = mock(SignupTerms.class);
+		var registration = serviceFor(signupTerms, Clock.fixed(NOW, ZoneOffset.UTC), location);
+
+		assertThatThrownBy(() -> registration.register(
+				"age-unconfirmed", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "바람", confirmed, AGREEMENTS))
+				.isInstanceOfSatisfying(AuthException.class, failure -> {
+					assertThat(failure.getErrorCode().code()).isEqualTo("AUT-VAL-009");
+					assertThat(failure.getField()).isEqualTo("ageOver14Confirmed");
+				});
+		verifyNoInteractions(signupTerms);
+		assertThat(moderationChecker.callCount).isZero();
+		assertNoWrites();
 	}
 
 	@Test
@@ -156,7 +182,7 @@ class DeviceRegistrationServiceTest {
 	}
 
 	@Test
-	@DisplayName("UNIT-004: 검사 중 세 약관이 전환되어도 요청 시작 시각과 버전으로 등록한다")
+	@DisplayName("UNIT-004: 검사 중 세 약관이 전환되어도 동의와 만 14세 이상 확인을 요청 시작 시각으로 기록한다")
 	void keepsOneInstantAcrossSignup() {
 		Instant boundary = NOW.plusSeconds(1);
 		TermsProperties terms = new TermsProperties(revisions("service-v1", boundary),
@@ -176,6 +202,7 @@ class DeviceRegistrationServiceTest {
 		long user = register("terms-crossing", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "바람").userId();
 
 		assertThat(time.get()).isAfter(boundary);
+		assertThat(accountRepository.findById(user).orElseThrow().getAgeOver14ConfirmedAt()).isEqualTo(NOW);
 		assertThat(credentialRepository.findActiveByInstallationId("terms-crossing").orElseThrow().getCreatedAt())
 				.isEqualTo(NOW);
 		verify(history).append(user, Type.SERVICE, "service-v1", NOW);
@@ -197,7 +224,7 @@ class DeviceRegistrationServiceTest {
 	@DisplayName("UNIT-002: 누락·중복·형식 오류·구버전 동의는 어떤 저장도 수행하지 않는다")
 	void rejectsInvalidAgreements(RejectedAgreement scenario) {
 		assertThatThrownBy(() -> service.register(
-				"terms-rejected", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", null, scenario.agreements()))
+				"terms-rejected", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", null, true, scenario.agreements()))
 				.hasFieldOrPropertyWithValue("errorCode", scenario.code());
 		assertNoWrites();
 	}
@@ -208,7 +235,7 @@ class DeviceRegistrationServiceTest {
 	void acceptsVersionBoundaries(int length) {
 		String version = "v".repeat(length);
 		var result = serviceFor(version, version, version).register("terms-boundary", DevicePlatform.IOS,
-				"KR", "ko-KR", "Asia/Seoul", null,
+				"KR", "ko-KR", "Asia/Seoul", null, true,
 				Arrays.stream(Type.values()).map(type -> new TermsAgreement(type, version)).toList());
 		assertThat(result.userId()).isPositive();
 		verify(history).append(result.userId(), Type.SERVICE, version, NOW);
@@ -224,7 +251,7 @@ class DeviceRegistrationServiceTest {
 		var configured = serviceFor(terms, Clock.fixed(NOW, ZoneOffset.UTC), location);
 
 		assertThatThrownBy(() -> configured.register(
-				"terms-unavailable", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", null, AGREEMENTS))
+				"terms-unavailable", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", null, true, AGREEMENTS))
 				.hasFieldOrPropertyWithValue("errorCode", AuthErrorCode.SIGNUP_TERMS_UNAVAILABLE);
 		assertNoWrites();
 	}
@@ -273,7 +300,7 @@ class DeviceRegistrationServiceTest {
 
 	private DeviceRegistrationResult register(String installationId, DevicePlatform platform, String country,
 			String locale, String timezone, String nickname) {
-		return service.register(installationId, platform, country, locale, timezone, nickname, AGREEMENTS);
+		return service.register(installationId, platform, country, locale, timezone, nickname, true, AGREEMENTS);
 	}
 
 	private record RejectedAgreement(List<TermsAgreement> agreements, AuthErrorCode code) {
@@ -366,6 +393,10 @@ class DeviceRegistrationServiceTest {
 				() -> register("install-a", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", "다른닉네임"))
 				.isInstanceOf(AuthException.class)
 				.hasFieldOrPropertyWithValue("errorCode", AuthErrorCode.DEVICE_ALREADY_REGISTERED);
+		assertThatThrownBy(() -> service.register(
+				"install-a", DevicePlatform.IOS, "KR", "ko-KR", "Asia/Seoul", null, false, AGREEMENTS))
+				.isInstanceOf(AuthException.class)
+				.hasFieldOrPropertyWithValue("errorCode", AuthErrorCode.DEVICE_ALREADY_REGISTERED);
 	}
 
 	@Test
@@ -449,7 +480,9 @@ class DeviceRegistrationServiceTest {
 					account.getLocale(),
 					account.getTimezone(),
 					account.getNickname(),
-					account.getDeletedAt());
+					account.getDeletedAt(),
+					account.getWithdrawalRequestedAt(),
+					account.getAgeOver14ConfirmedAt());
 			accounts.put(saved.getId(), saved);
 			return saved;
 		}

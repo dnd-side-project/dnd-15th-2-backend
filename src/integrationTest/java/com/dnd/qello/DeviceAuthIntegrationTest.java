@@ -221,7 +221,8 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 		mockMvc.perform(post("/api/v1/auth/devices")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
-						{"platform":"IOS","countryCode":"%s","locale":"ko-KR","timezone":"Asia/Seoul","agreements":%s}
+						{"platform":"IOS","countryCode":"%s","locale":"ko-KR","timezone":"Asia/Seoul",
+						 "ageOver14Confirmed":true,"agreements":%s}
 						""".formatted(COUNTRY_CODE, TestTermsAgreements.JSON)))
 				.andExpect(status().isBadRequest());
 	}
@@ -233,7 +234,7 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"installationId":"missing-country","platform":"IOS",
-						 "locale":"ko-KR","timezone":"Asia/Seoul","agreements":%s}
+						 "locale":"ko-KR","timezone":"Asia/Seoul","ageOver14Confirmed":true,"agreements":%s}
 						""".formatted(TestTermsAgreements.JSON)))
 				.andExpect(status().isBadRequest());
 
@@ -261,7 +262,8 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"installationId":"legacy-app","platform":"IOS","countryCode":"%s",
-						 "coarseRegionCode":"XX-99","locale":"ko-KR","timezone":"Asia/Seoul","agreements":%s}
+						 "coarseRegionCode":"XX-99","locale":"ko-KR","timezone":"Asia/Seoul",
+						 "ageOver14Confirmed":true,"agreements":%s}
 						""".formatted(COUNTRY_CODE, TestTermsAgreements.JSON)))
 				.andExpect(status().isCreated());
 
@@ -276,7 +278,7 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"installationId":"unsupported-country","platform":"IOS","countryCode":"ZZ",
-						 "locale":"ko-KR","timezone":"Asia/Seoul","agreements":%s}
+						 "locale":"ko-KR","timezone":"Asia/Seoul","ageOver14Confirmed":true,"agreements":%s}
 						""".formatted(TestTermsAgreements.JSON)))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.errorDetail.code").value("AUT-VAL-004"));
@@ -296,6 +298,7 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 						  "locale": "ko-KR",
 						  "timezone": "Asia/Seoul",
 						  "nickname": "바람",
+						  "ageOver14Confirmed": true,
 						  "agreements": %s
 						}
 						""".formatted(installationId, COUNTRY_CODE, TestTermsAgreements.JSON));
