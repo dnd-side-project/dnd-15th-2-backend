@@ -6,6 +6,8 @@
  * Source scenario: TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-UNIT-025 (added 2026-10-09T18:14:46+09:00)
  * Source scenario: TEST-PLAN-GH-366-DEV-WORKER-FCM-UNIT-004, UNIT-006
  * Source scenario: TEST-PLAN-GH-395-COORDINATE-PURGE-UNIT-008 (dev 좌표 파기 adapter, added 2026-12-03T18:14:02Z)
+ * Extended at: 2026-12-24T04:39:05Z
+ * Source scenario: TEST-PLAN-GH-439-DEV-MODERATION-UNIT-004
  */
 package com.dnd.qello.scheduling;
 
@@ -32,6 +34,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.StandardEnvironment;
+import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 import com.dnd.qello.account.sweep.AccountWithdrawalSweepWorker;
@@ -40,6 +43,7 @@ import com.dnd.qello.direction.sweep.CoordinatePurgeSweepWorker;
 import com.dnd.qello.direction.sweep.LocationUsagePurgeSweepWorker;
 import com.dnd.qello.direction.sweep.RecipientExpirationSweepWorker;
 import com.dnd.qello.direction.sweep.SkipConfirmationSweepWorker;
+import com.dnd.qello.direction.sweep.SweepBatchResult;
 import com.dnd.qello.filtering.moderation.AnswerModerationDeadlineWorker;
 import com.dnd.qello.filtering.moderation.AnswerModerationExecutionWorker;
 import com.dnd.qello.filtering.moderation.AnswerModerationVerdictWorker;
@@ -73,6 +77,7 @@ import com.dnd.qello.scheduling.observability.WorkerMetrics;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -108,15 +113,23 @@ class WorkerSchedulingConfigurationTest {
 				.withUserConfiguration(PushConfiguration.class)
 				.withPropertyValues("qello.worker.scheduling.enabled=false")
 				.withPropertyValues(devRollbackCredentials())
+				.withBean(AnswerModerationExecutionWorker.class, () -> mock(AnswerModerationExecutionWorker.class))
+				.withBean(AnswerModerationDeadlineWorker.class, () -> mock(AnswerModerationDeadlineWorker.class))
+				.withBean(AnswerModerationVerdictWorker.class, () -> mock(AnswerModerationVerdictWorker.class))
+				.withBean(Clock.class, Clock::systemUTC)
 				.run(context -> {
 					assertThat(context).hasNotFailed();
 					assertThat(context.getEnvironment().getProperty("qello.worker.scheduling.enabled"))
 							.isEqualTo("false");
+					assertThat(
+							context.getEnvironment().getProperty("qello.worker.scheduling.answer-moderation.enabled"))
+							.isEqualTo("true");
 					assertThat(context.getEnvironment().getProperty(
 							"qello.worker.scheduling.push-delivery-dispatch.enabled")).isEqualTo("true");
 					assertThat(context.getEnvironment().getProperty("qello.notification.push.provider"))
 							.isEqualTo("fcm");
 					assertThat(context).doesNotHaveBean(ThreadPoolTaskScheduler.class);
+					assertThat(context).doesNotHaveBean(ScheduledAnnotationBeanPostProcessor.class);
 					assertThat(context).doesNotHaveBean(WorkerInstanceIdentity.class);
 					assertThat(context).doesNotHaveBean(WorkerMetrics.class);
 					assertThat(context).doesNotHaveBean(DirectionMatchingScheduledAdapter.class);
@@ -151,21 +164,15 @@ class WorkerSchedulingConfigurationTest {
 	}
 
 	@Test
-	@DisplayName("실제 dev scheduler는 좌표·원장 파기를 포함한 일곱 worker에 바인딩된 batch와 lease·retry를 전달한다")
+	@DisplayName("GH-439 UNIT-004: 실제 dev scheduler는 열두 worker에 바인딩된 명령을 전달하고 종료한다")
 	void devSchedulerInvokesEachWorkerWithBoundCommandsAndShutsDown() {
 		DevWorkers workers = new DevWorkers();
 		AtomicReference<ThreadPoolTaskScheduler> schedulerReference = new AtomicReference<>();
 
-		devConfigDataRunner()
-				.withBean(Clock.class, () -> Clock.fixed(DEV_WORKER_AT, ZoneOffset.UTC))
-				.withBean(DirectionMatchingWorker.class, () -> workers.matching)
-				.withBean(RecipientNotificationFanOutWorker.class, () -> workers.recipient)
-				.withBean(NotificationFanOutWorker.class, () -> workers.notification)
-				.withBean(ReportResolutionFanOutWorker.class, () -> workers.report)
-				.withBean(PushDeliveryDispatchWorker.class, () -> workers.push)
-				.withBean(CoordinatePurgeSweepWorker.class, () -> workers.purge)
-				.withBean(LocationUsagePurgeSweepWorker.class, () -> workers.usagePurge)
-				.withUserConfiguration(PurgePropertiesConfiguration.class)
+		devWorkersRunner(workers)
+				.withBean(AnswerModerationExecutionWorker.class, () -> workers.execution)
+				.withBean(AnswerModerationDeadlineWorker.class, () -> workers.deadline)
+				.withBean(AnswerModerationVerdictWorker.class, () -> workers.verdict)
 				.run(context -> {
 					assertThat(context).hasNotFailed();
 					ThreadPoolTaskScheduler scheduler = context.getBean(ThreadPoolTaskScheduler.class);
@@ -180,8 +187,11 @@ class WorkerSchedulingConfigurationTest {
 					assertThat(context).hasSingleBean(PushDeliveryDispatchScheduledAdapter.class);
 					assertThat(context).hasSingleBean(CoordinatePurgeSweepScheduledAdapter.class);
 					assertThat(context).hasSingleBean(LocationUsagePurgeSweepScheduledAdapter.class);
-					assertExcludedDevAdapters(context);
+					assertThat(context).doesNotHaveBean(AccountWithdrawalSweepScheduledAdapter.class);
+					assertThat(context.getBean(ScheduledAnnotationBeanPostProcessor.class).getScheduledTasks())
+							.hasSize(12);
 					assertDevWorkerCommands(workers, properties, context.getBean(WorkerInstanceIdentity.class).owner());
+					assertDevModerationAndSweepCommands(workers, context.getBean(WorkerInstanceIdentity.class).owner());
 					var purge = context.getBean(CoordinatePurgeSweepProperties.class);
 					assertThat(workers.purgeCall.await()).isEqualTo(new CoordinatePurgeSweepWorker.BatchCommand(
 							purge.batchSize(), purge.maxBatchesPerRun(), DEV_WORKER_AT));
@@ -191,6 +201,38 @@ class WorkerSchedulingConfigurationTest {
 
 		assertThat(schedulerReference).hasValueSatisfying(
 				scheduler -> assertThat(scheduler.getScheduledThreadPoolExecutor().isShutdown()).isTrue());
+	}
+
+	@Test
+	@DisplayName("GH-439 UNIT-004: dev 판정만 끄면 두 슬롯 sweep을 포함한 아홉 예약이 남는다")
+	void devRuleOffLeavesNineSchedulesIncludingBothSweeps() {
+		devWorkersRunner(new DevWorkers()).withPropertyValues("qello.filtering.dev-rule.enabled=false")
+				.run(context -> {
+					assertThat(context).hasNotFailed();
+					assertThat(context.getBean(ScheduledAnnotationBeanPostProcessor.class).getScheduledTasks())
+							.hasSize(9);
+					assertThat(context).hasSingleBean(RecipientExpirationSweepScheduledAdapter.class);
+					assertThat(context).hasSingleBean(SkipConfirmationSweepScheduledAdapter.class);
+					assertThat(context).doesNotHaveBean(AccountWithdrawalSweepScheduledAdapter.class);
+					assertThat(context).doesNotHaveBean(AnswerModerationExecutionScheduledAdapter.class);
+					assertThat(context).doesNotHaveBean(AnswerModerationDeadlineScheduledAdapter.class);
+					assertThat(context).doesNotHaveBean(AnswerModerationVerdictScheduledAdapter.class);
+				});
+	}
+
+	private ApplicationContextRunner devWorkersRunner(DevWorkers workers) {
+		return devConfigDataRunner()
+				.withBean(Clock.class, () -> Clock.fixed(DEV_WORKER_AT, ZoneOffset.UTC))
+				.withBean(DirectionMatchingWorker.class, () -> workers.matching)
+				.withBean(RecipientNotificationFanOutWorker.class, () -> workers.recipient)
+				.withBean(NotificationFanOutWorker.class, () -> workers.notification)
+				.withBean(ReportResolutionFanOutWorker.class, () -> workers.report)
+				.withBean(PushDeliveryDispatchWorker.class, () -> workers.push)
+				.withBean(CoordinatePurgeSweepWorker.class, () -> workers.purge)
+				.withBean(LocationUsagePurgeSweepWorker.class, () -> workers.usagePurge)
+				.withBean(RecipientExpirationSweepWorker.class, () -> workers.expiration)
+				.withBean(SkipConfirmationSweepWorker.class, () -> workers.skip)
+				.withUserConfiguration(PurgePropertiesConfiguration.class);
 	}
 
 	@Test
@@ -225,6 +267,19 @@ class WorkerSchedulingConfigurationTest {
 		assertThat(context).doesNotHaveBean(AnswerModerationExecutionScheduledAdapter.class);
 		assertThat(context).doesNotHaveBean(AnswerModerationDeadlineScheduledAdapter.class);
 		assertThat(context).doesNotHaveBean(AnswerModerationVerdictScheduledAdapter.class);
+	}
+
+	private static void assertDevModerationAndSweepCommands(DevWorkers workers, String owner)
+			throws InterruptedException {
+		Instant lease = DEV_WORKER_AT.plusSeconds(60);
+		assertThat(workers.executionCall.await())
+				.isEqualTo(new AnswerModerationExecutionWorker.BatchCommand(3, owner, DEV_WORKER_AT, lease));
+		assertThat(workers.verdictCall.await())
+				.isEqualTo(new AnswerModerationVerdictWorker.BatchCommand(3, owner, DEV_WORKER_AT, lease));
+		assertThat(workers.deadlineCall.await()).isEqualTo(new DeadlineCall(10, DEV_WORKER_AT));
+		assertThat(workers.expirationCall.await())
+				.isEqualTo(new RecipientExpirationSweepWorker.BatchCommand(20, DEV_WORKER_AT));
+		assertThat(workers.skipCall.await()).isEqualTo(new SkipConfirmationSweepWorker.BatchCommand(20, DEV_WORKER_AT));
 	}
 
 	private static void assertDevWorkerCommands(DevWorkers workers, WorkerSchedulingProperties properties,
@@ -271,6 +326,9 @@ class WorkerSchedulingConfigurationTest {
 		}
 	}
 
+	private record DeadlineCall(int batchSize, Instant at) {
+	}
+
 	private static final class DevWorkers {
 		private final DirectionMatchingWorker matching = mock(DirectionMatchingWorker.class);
 		private final RecipientNotificationFanOutWorker recipient = mock(RecipientNotificationFanOutWorker.class);
@@ -279,6 +337,11 @@ class WorkerSchedulingConfigurationTest {
 		private final PushDeliveryDispatchWorker push = mock(PushDeliveryDispatchWorker.class);
 		private final CoordinatePurgeSweepWorker purge = mock(CoordinatePurgeSweepWorker.class);
 		private final LocationUsagePurgeSweepWorker usagePurge = mock(LocationUsagePurgeSweepWorker.class);
+		private final RecipientExpirationSweepWorker expiration = mock(RecipientExpirationSweepWorker.class);
+		private final SkipConfirmationSweepWorker skip = mock(SkipConfirmationSweepWorker.class);
+		private final AnswerModerationExecutionWorker execution = mock(AnswerModerationExecutionWorker.class);
+		private final AnswerModerationDeadlineWorker deadline = mock(AnswerModerationDeadlineWorker.class);
+		private final AnswerModerationVerdictWorker verdict = mock(AnswerModerationVerdictWorker.class);
 		private final ObservedCommand<DirectionMatchingWorker.BatchCommand> matchingCall = new ObservedCommand<>();
 		private final ObservedCommand<RecipientNotificationFanOutWorker.BatchCommand> recipientCall = new ObservedCommand<>();
 		private final ObservedCommand<NotificationFanOutWorker.BatchCommand> notificationCall = new ObservedCommand<>();
@@ -286,6 +349,11 @@ class WorkerSchedulingConfigurationTest {
 		private final ObservedCommand<PushDeliveryDispatchWorker.BatchCommand> pushCall = new ObservedCommand<>();
 		private final ObservedCommand<CoordinatePurgeSweepWorker.BatchCommand> purgeCall = new ObservedCommand<>();
 		private final ObservedCommand<LocationUsagePurgeSweepWorker.BatchCommand> usagePurgeCall = new ObservedCommand<>();
+		private final ObservedCommand<RecipientExpirationSweepWorker.BatchCommand> expirationCall = new ObservedCommand<>();
+		private final ObservedCommand<SkipConfirmationSweepWorker.BatchCommand> skipCall = new ObservedCommand<>();
+		private final ObservedCommand<AnswerModerationExecutionWorker.BatchCommand> executionCall = new ObservedCommand<>();
+		private final ObservedCommand<DeadlineCall> deadlineCall = new ObservedCommand<>();
+		private final ObservedCommand<AnswerModerationVerdictWorker.BatchCommand> verdictCall = new ObservedCommand<>();
 
 		private DevWorkers() {
 			when(matching.processBatch(any())).thenAnswer(invocation -> matchingCall.record(
@@ -304,6 +372,22 @@ class WorkerSchedulingConfigurationTest {
 					new CoordinatePurgeSweepWorker.CoordinatePurgeResult(none, none)));
 			when(usagePurge.processBatch(any())).thenAnswer(invocation -> usagePurgeCall.record(invocation.getArgument(0),
 					new LocationUsagePurgeSweepWorker.BatchResult(0, 0, false, null)));
+			recordModerationAndSweeps();
+		}
+
+		private void recordModerationAndSweeps() {
+			var emptySweep = new SweepBatchResult(0, 0, 0, 0);
+			when(expiration.processBatch(any())).thenAnswer(invocation -> expirationCall.record(
+					invocation.getArgument(0), emptySweep));
+			when(skip.processBatch(any())).thenAnswer(invocation -> skipCall.record(
+					invocation.getArgument(0), emptySweep));
+			when(execution.processBatch(any())).thenAnswer(invocation -> executionCall.record(
+					invocation.getArgument(0), new AnswerModerationExecutionWorker.BatchResult(0, List.of())));
+			when(deadline.processBatch(anyInt(), any())).thenAnswer(invocation -> deadlineCall.record(
+					new DeadlineCall(invocation.getArgument(0), invocation.getArgument(1)),
+					new AnswerModerationDeadlineWorker.BatchResult(0, List.of())));
+			when(verdict.processBatch(any())).thenAnswer(invocation -> verdictCall.record(
+					invocation.getArgument(0), new AnswerModerationVerdictWorker.BatchResult(0, List.of())));
 		}
 	}
 
