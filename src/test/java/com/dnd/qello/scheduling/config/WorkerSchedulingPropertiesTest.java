@@ -6,6 +6,8 @@
  * TEST-PLAN-GH-204-ANSWER-MODERATION-PRODUCTION-WIRING-UNIT-006
  * Source scenario: TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-UNIT-025 (added 2026-10-09T18:14:46+09:00)
  * Source scenario: TEST-PLAN-GH-366-DEV-WORKER-FCM-UNIT-001
+ * Extended at: 2026-12-24T04:39:05Z
+ * Source scenario: TEST-PLAN-GH-439-DEV-MODERATION-UNIT-004
  */
 package com.dnd.qello.scheduling.config;
 
@@ -45,7 +47,7 @@ class WorkerSchedulingPropertiesTest {
 			.withUserConfiguration(WorkerSchedulingPropertiesConfiguration.class);
 
 	@Test
-	@DisplayName("GH-366 UNIT-001: 실제 dev 설정은 다섯 worker 수치를 바인딩하고 제외 worker는 끈다")
+	@DisplayName("GH-366 UNIT-001 / GH-439 UNIT-004: 실제 dev 설정은 매칭·판정·sweep의 수치와 범위를 바인딩한다")
 	void devConfigDataBindsApprovedWorkerSettingsAndExclusions() {
 		runner.withInitializer(context -> {
 			context.getEnvironment().getPropertySources()
@@ -61,10 +63,14 @@ class WorkerSchedulingPropertiesTest {
 					WorkerSchedulingProperties properties = context.getBean(WorkerSchedulingProperties.class);
 					assertThat(properties.enabled()).isTrue();
 					assertThat(properties.poolSize()).isEqualTo(5);
+					assertThat(properties.directionMatching()).isEqualTo(
+							new WorkerSchedulingProperties.OutboxSettings(true, Duration.ofSeconds(5), 20,
+									Duration.ofMinutes(1), new WorkerSchedulingProperties.OutboxRetrySettings(
+											10000, Duration.ofSeconds(5), Duration.ofMinutes(1))));
 					List<WorkerSchedulingProperties.OutboxSettings> outboxes = List.of(
-							properties.directionMatching(), properties.recipientNotificationFanOut(),
+							properties.recipientNotificationFanOut(),
 							properties.notificationFanOut(), properties.reportResolutionFanOut());
-					assertThat(properties.poolSize()).isGreaterThanOrEqualTo(outboxes.size() + 1);
+					assertThat(properties.poolSize()).isGreaterThanOrEqualTo(outboxes.size() + 2);
 					assertThat(outboxes).allSatisfy(settings -> assertThat(settings).isEqualTo(
 							new WorkerSchedulingProperties.OutboxSettings(true, Duration.ofSeconds(5), 20,
 									Duration.ofMinutes(1), new WorkerSchedulingProperties.OutboxRetrySettings(
@@ -73,18 +79,21 @@ class WorkerSchedulingPropertiesTest {
 							new WorkerSchedulingProperties.PushSettings(true, Duration.ofSeconds(5), 10,
 									Duration.ofMinutes(2), new WorkerSchedulingProperties.PushRetrySettings(
 											5, Duration.ofSeconds(10), Duration.ofMinutes(10))));
-					assertThat(properties.recipientExpirationSweep() == null
-							|| !properties.recipientExpirationSweep().enabled())
-							.as("recipient-expiration-sweep 제외").isTrue();
-					assertThat(properties.skipConfirmationSweep() == null
-							|| !properties.skipConfirmationSweep().enabled())
-							.as("skip-confirmation-sweep 제외").isTrue();
 					assertThat(properties.accountWithdrawalSweep() == null
 							|| !properties.accountWithdrawalSweep().enabled())
 							.as("account-withdrawal-sweep 제외").isTrue();
-					assertThat(properties.answerModeration() == null || !properties.answerModeration().enabled())
-							.as("answer-moderation 제외").isTrue();
+					assertDevModerationAndSweeps(properties);
 				});
+	}
+
+	private static void assertDevModerationAndSweeps(WorkerSchedulingProperties properties) {
+		var sweep = new WorkerSchedulingProperties.SweepSettings(true, Duration.ofSeconds(5), 20);
+		assertThat(properties.recipientExpirationSweep()).isEqualTo(sweep);
+		assertThat(properties.skipConfirmationSweep()).isEqualTo(sweep);
+		var claim = new WorkerSchedulingProperties.ClaimSettings(Duration.ofSeconds(5), 3, Duration.ofMinutes(1));
+		var scan = new WorkerSchedulingProperties.ScanSettings(Duration.ofSeconds(5), 10);
+		assertThat(properties.answerModeration())
+				.isEqualTo(new WorkerSchedulingProperties.AnswerModerationSettings(true, claim, scan, claim));
 	}
 
 	@Test
