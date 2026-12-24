@@ -13,12 +13,13 @@ import com.dnd.qello.scheduling.observability.WorkerMetrics;
 import com.dnd.qello.scheduling.observability.WorkerMetrics.Outcome;
 import com.dnd.qello.scheduling.observability.WorkerMetrics.WorkerName;
 
-// AnswerModerationExecutionScheduledAdapter와 같은 property 하나로만 켜진다
+// AnswerModerationExecutionScheduledAdapter와 같은 두 설정을 요구한다
 // (부분 활성화 금지, GitHub #204). 이 worker는 claim/lease가 없는 스캔이라
 // WorkerInstanceIdentity가 필요 없다 — 같은 job에 두 번 신호를 보내지 않는
 // 보장은 dedup_key 유일성 제약이 담당한다(AnswerModerationDeadlineWorker 참고).
 @Component
-@ConditionalOnProperty(prefix = "qello.worker.scheduling.answer-moderation", name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = "qello.worker.scheduling", name = {"enabled",
+		"answer-moderation.enabled"}, havingValue = "true")
 public class AnswerModerationDeadlineScheduledAdapter {
 	private final AnswerModerationDeadlineWorker worker;
 	private final WorkerSchedulingProperties.ScanSettings settings;

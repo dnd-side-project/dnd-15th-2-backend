@@ -14,12 +14,11 @@ import com.dnd.qello.scheduling.observability.WorkerMetrics;
 import com.dnd.qello.scheduling.observability.WorkerMetrics.Outcome;
 import com.dnd.qello.scheduling.observability.WorkerMetrics.WorkerName;
 
-// execution·deadline·verdict 세 adapter가 모두 이 하나의 property로만 활성화된다
-// (GitHub #204 완료 조건: 부분 활성화 금지). 세 worker 중 하나만 켜는 별도
-// 조건을 두지 않는다 — WorkerSchedulingProperties.AnswerModerationSettings도
-// 개별 enabled 없이 이 하나의 flag만 갖는 이유와 같다.
+// 전역 스케줄링이 켜져 있을 때 execution·deadline·verdict를 한 플래그로
+// 함께 활성화한다(부분 활성화 금지, #204).
 @Component
-@ConditionalOnProperty(prefix = "qello.worker.scheduling.answer-moderation", name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = "qello.worker.scheduling", name = {"enabled",
+		"answer-moderation.enabled"}, havingValue = "true")
 public class AnswerModerationExecutionScheduledAdapter {
 	private final AnswerModerationExecutionWorker worker;
 	private final WorkerSchedulingProperties.ClaimSettings settings;

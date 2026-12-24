@@ -14,10 +14,11 @@ import com.dnd.qello.scheduling.observability.WorkerMetrics;
 import com.dnd.qello.scheduling.observability.WorkerMetrics.Outcome;
 import com.dnd.qello.scheduling.observability.WorkerMetrics.WorkerName;
 
-// AnswerModerationExecutionScheduledAdapter와 같은 property 하나로만 켜진다
+// AnswerModerationExecutionScheduledAdapter와 같은 두 설정을 요구한다
 // (부분 활성화 금지, GitHub #204).
 @Component
-@ConditionalOnProperty(prefix = "qello.worker.scheduling.answer-moderation", name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = "qello.worker.scheduling", name = {"enabled",
+		"answer-moderation.enabled"}, havingValue = "true")
 public class AnswerModerationVerdictScheduledAdapter {
 	private final AnswerModerationVerdictWorker worker;
 	private final WorkerSchedulingProperties.ClaimSettings settings;
