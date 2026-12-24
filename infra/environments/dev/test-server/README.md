@@ -16,7 +16,7 @@ HTTPS(TLS 종단)는 승인된 `docs/reports/infrastructure/gh-394-D-7.md`(D-7, 
 | Elastic IP | 프론트엔드가 접근하는 고정 공인 IP |
 | 데이터 EBS 볼륨(gp3, 10 GiB) | PostGIS 데이터 전용. 인스턴스와 분리, `prevent_destroy` |
 | ECR 리포지토리 | 백엔드 이미지. 최근 `ecr_max_image_count`개만 보존 |
-| SSM SecureString 파라미터 15개 | 기존 DB·access token 2개, D-5 push 설정 5개, D-6 좌표 current 설정 2개, D-9 운영자 OTP key 2개·시드 비밀 3개, D-7 TLS 호스트명 1개. `value_wo`로 값을 전달한다 |
+| SSM SecureString 파라미터 12개 | 기존 DB·access token 2개, D-5 push 설정 5개, D-6 좌표 current 설정 2개, D-9 운영자 OTP key 2개, D-7 TLS 호스트명 1개. `value_wo`로 값을 전달한다. 시드 3종은 D-13 인수 후 삭제한다 |
 | EventBridge Scheduler | 매일 새벽 3시 EC2 자동 정지(H-1). 자동 시작은 없다 |
 | SSM 문서 + State Manager association | D-8 서버 백신. ClamAV 1.4를 설치·구성하고 매일 06:00 KST(State Manager cron을 UTC로 해석한다는 가정, apply 후 첫 정기 실행 시각으로 확인)에 다시 적용·판정한다. 모듈의 `enable_antivirus`(기본 true) |
 
@@ -112,14 +112,14 @@ key ID·AES·HMAC을 배포마다 재생성하지 않는다. 암호화·fingerpr
    명령으로 `.env`와 `compose.push.yaml`을 staging·검증·게시한다. 인스턴스를 교체하거나
    user_data 전체를 재실행하지 않는다.
 4. 새 다섯 설정의 존재·형식·JSON 파싱, app health, 기존 DB·access token과 데이터 볼륨 보존,
-   SSM Agent Run Command 배포 경로, 허용 목록(현재 15개) 밖 read/decrypt 거부 및 기존 S3 key 접근을
+   SSM Agent Run Command 배포 경로, 허용 목록(현재 12개) 밖 read/decrypt 거부 및 기존 S3 key 접근을
    승인된 환경에서 검증한다. 값·실제 식별자·전체 Compose config를 로그에 출력하지 않는다.
 5. #364의 apply와 기존 인스턴스 다섯 설정 주입 검증이 끝난 뒤에만 #365를 main에 병합한다.
    provider와 worker 활성화는 #366의 별도 범위다.
 
 `AmazonSSMManagedInstanceCore`는 유지한다. 그 정책의 광역 파라미터 read를 좁은 Allow만으로
-제한할 수 없어 runtime role에 허용 15개 밖 `GetParameter`·`GetParameters`의 명시적 Deny를
-둔다. 복호화 Deny는 SSM 기본 key와 그 15개 encryption context에만 적용하며 S3 key는
+제한할 수 없어 runtime role에 허용 12개 밖 `GetParameter`·`GetParameters`의 명시적 Deny를
+둔다. 복호화 Deny는 SSM 기본 key의 허용 12개 밖 encryption context에 적용하며 S3 key는
 건드리지 않는다. 실제 IAM·Run Command 동작은 정적 validate만으로 증명되지 않는다.
 
 부팅 정의는 EC2 user data의 16 KiB 제한 때문에 `base64gzip`으로 압축해
@@ -214,91 +214,207 @@ bytes의 SHA-256을 사용한다. 원본/복구본/SSM은 사람 로컬 메모�
 암호문과 백업이 요구하는 key는 보존하고, DB rollback은 #388 담당과 별도 승인한다.
 첫 회전은 previous 인프라·reader-first 배포·기술적 배포/부팅 동결을 별도 승인받은 뒤에만 한다.
 
-## 운영자 OTP key와 시드 활성화(D-9 2단계, D-11)
+## 운영자 OTP key와 시드 종료(D-13, #436)
 
-`docs/reports/infrastructure/gh-400-D-9.md`(D-9, #400)에 따라 운영자 TOTP secret 암호화 key 2개와 시드 비밀 3개를
-같은 SSM SecureString + `value_wo` 경로로 주입한다. 1단계는 시드를 꺼 둔 채 주입만 했다.
-`docs/reports/infrastructure/gh-428-D-11.md`(D-11, #428)는 초기 비밀번호와 TOTP secret을 재발급하고 배포 runtime
-상수 `QELLO_AUTH_OPERATOR_SEED_ENABLED`를 `true`로 바꾼다. 개정 1은 운영자와 OTP 암호문이 없을 때만 OTP 암호화
-key ID·key를 함께 바꾼다. 이번에만 previous 슬롯 없이 current를 교체하며, 다음 회전은 D-9 H-1의 별도 설계를 따른다.
-회전 재검토일은 `2027-06-04`다.
-발급·병합 동결·TOTP 등록 운영자·후속 이슈와 두 복구본(TOTP secret, OTP 암호화 key)의 보관은 모두 `@Byuntil`이 맡는다.
-복구본은 보호된 비밀번호 관리자에 보관하고 공유하지 않는다. DB 재등록도 `@Byuntil`이 맡되 실행할 때마다 별도 승인을 받는다.
+D-11은 최초 등록을 위해서만 시드를 켰다. D-13 배포 runtime은
+`QELLO_AUTH_OPERATOR_SEED_ENABLED=false`를 명시하고 시드 입력을 조회하거나 주입하지 않는다.
+기존 운영자 계정, 변경한 비밀번호, OTP 등록과 감사 기록은 그대로 둔다.
+운영자 OTP key의 다음 회전은 D-9 H-1의 별도 설계를 따른다. 재검토일은 `2027-06-04`다.
 
 | Terraform 입력 | infrastructure-apply Environment secret | app 환경변수 | 삭제 보호 |
 | --- | --- | --- | --- |
 | `operator_otp_current_key_id` | `TF_VAR_OPERATOR_OTP_CURRENT_KEY_ID` | `QELLO_OPERATOR_OTP_CURRENT_KEY_ID` | `prevent_destroy` |
 | `operator_otp_current_key_base64` | `TF_VAR_OPERATOR_OTP_CURRENT_KEY_BASE64` | `QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64` | `prevent_destroy` |
-| `operator_seed_login_id` | `TF_VAR_OPERATOR_SEED_LOGIN_ID` | `QELLO_AUTH_OPERATOR_SEED_LOGIN_ID` | 없음 |
-| `operator_seed_password` | `TF_VAR_OPERATOR_SEED_PASSWORD` | `QELLO_AUTH_OPERATOR_SEED_PASSWORD` | 없음 |
-| `operator_seed_totp_secret` | `TF_VAR_OPERATOR_SEED_TOTP_SECRET` | `QELLO_AUTH_OPERATOR_SEED_TOTP_SECRET` | 없음 |
 
-위 다섯 secret은 repository/organization 수준에 등록하지 않고 `infrastructure-apply` Environment secret에만 등록한다.
-값 변수는 sensitive/ephemeral이며 `value_wo`로만 전달한다. SSM 파라미터는 Terraform이 만들므로 수동 선생성하지 않는다.
-시드 초기 비밀번호·TOTP secret과 OTP 암호화 key ID·key의 `_version`은 D-11 개정 1에서 각각 2로 고정한다.
-login ID를 포함한 나머지 입력과 version은 그대로다.
-다음 교체도 보호 입력의 교체와 승인된 코드의 version 상향을 같은 작업 창에서 진행한다.
+두 입력은 보호된 `infrastructure-apply` Environment에만 두고 `value_wo`로만 전달한다.
+두 쓰기 버전은 D-11 개정 1의 `2`를 유지한다. OTP 암호화 key와 등록된 OTP 원본은 서로 다르다.
+휴대폰만 분실했고 노출 우려가 없으면 Mac 암호 앱의 원본으로 인증 앱을 다시 등록한다.
+둘 다 분실하면 현재 절차로 로그인할 수 없다. 노출이 의심되면 접근·세션을 먼저 통제하고 같은 원본을 재사용하지 않는다.
+시드나 DB 초기화로 복구하지 않는다. 시드 없는 재등록은 #440 범위다.
 
-준비할 값의 형식은 배포 runtime이 staging 전에 검사하고, 어긋나면 기존 `.env`·`compose.push.yaml`·실행 중 app을
-보존한 채 배포를 멈춘다. 원문은 출력하지 않는다.
+### OPS-001 · 첫 공란 배포 인수(사람 전용)
 
-- OTP key ID: 비공백, NUL 없음, UTF-8 255 bytes 이하. 좌표·push key ID와 겹치지 않는 값으로 정한다.
-- OTP key: 신뢰한 로컬 CSPRNG로 만든 32 bytes를 canonical standard Base64 한 줄로 만든다. push AES/HMAC key, 좌표 key와 같으면 거부한다.
-- 시드 login ID: 앞뒤 공백 없음, 소문자, 50자 이하.
-- 시드 초기 비밀번호: #376 규칙(출력 가능 ASCII, 72자 이하, login ID와 대소문자 무시 동일 금지, 영문 대문자·소문자·숫자·특수문자 중
-  2종이면 10자 이상, 3종 이상이면 8자 이상). 첫 로그인 뒤 변경이 강제된다.
-- 시드 TOTP secret: 20 bytes 이상 CSPRNG 값을 RFC 4648 Base32로 만든다. 같은 값을 운영자가 인증 앱에 직접 입력하며
-  QR 이미지·메신저·에이전트에 보내지 않는다.
+1. 작업 창, 중단 담당자, 종료 시각을 정한다.
+2. 다른 병합·배포·옛 run 재실행·rollback·apply·재시작·새 부팅을 동결한다.
+3. Actions와 SSM Run Command에서 진행·대기·UNKNOWN 명령이 없는지 확인한다.
+4. 아래 `slots` 검사로 잠금, `previous.json`·`pending.json`과 잔여 stage 부재를 확인한다.
+5. 기존 운영자가 새 HTTPS 세션에서 변경한 비밀번호와 OTP로 로그인한다.
+6. D-6 §7/D-11 방식으로 OTP key ID와 key의 원본·SSM·실행 앱을 비공개 대조한다. `MATCH` 여부만 남긴다.
+7. 독립 검증, Ruleset, 작성자 아닌 지정 리뷰어의 최종 head 승인을 확인한다.
+8. 승인된 PR을 병합한다.
+9. 해당 `main`에서 `image_sha`를 비워 `deploy-test-server`를 수동 실행한다.
+10. 아래 `clean` 검사로 게시 파일, effective Compose, 실행 이미지와 환경, 구 슬롯과 stage를 확인한다.
+11. 기존 운영자가 새 HTTPS 세션에서 변경한 비밀번호와 OTP로 다시 로그인한다.
+12. 기존 계정과 감사 이력이 보존됐는지 확인한다. 실제 식별자 없이 판정만 기록한다.
 
-닉네임·지역 코드·locale·timezone은 비밀이 아니므로 SSM에 두지 않고 runtime 상수로 둔다. 바꾸려면 코드 리뷰를 거친다.
+### OPS-002 · 삭제 범위와 승인 확인(사람 전용)
 
-### 활성화 순서(사람 전용)
+1. OPS-001이 통과했는지 확인한다.
+2. 인수한 병합 커밋의 plan을 보호된 환경에서 실행한다.
+3. 생성/변경/삭제/교체가 `0/1/3/0`인지 대조한다. 제자리 변경은 `module.app_server.aws_iam_role_policy.instance`
+   축소만, 삭제는 `aws_ssm_parameter`의 `operator_seed_login_id`, `operator_seed_password`, `operator_seed_totp_secret`만 허용한다.
+   이름 output 3개 삭제는 자원 수에 넣지 않는다. OTP key ID와 key는 모두 무변경이어야 한다.
+4. 검토한 정규화 plan 해시를 확인한다. 이 해시는 실제 OTP key 일치의 증거가 아니다.
+5. plan 이후 State가 변경되지 않았는지 확인한다.
+6. plan의 PR 번호·병합 SHA가 인수 및 지정 리뷰어 승인에 대응하는지 확인한다. 수정 PR이면 새 PR로 배포·인수·plan부터 다시 한다.
+7. 승인된 실행 동안만 `INFRA_APPLY_ENABLED`를 `true`로 둔다.
+8. `main`에서 PR 번호, 병합 SHA, 정규화 plan 해시, `infra/environments/dev/test-server`,
+   정확한 확인 문구 `APPLY PR-<번호>`로 보호 workflow를 실행한다.
+9. guard 성공 뒤 대기 중인 `infrastructure-apply` job의 별도 Environment 승인을 받는다. 적용에는 workflow의 OIDC만 사용한다.
+10. 성공·실패·취소와 무관하게 종료 즉시 `INFRA_APPLY_ENABLED`를 `false`로 복원한다.
 
-1. `@Byuntil`이 시드를 끈 상태의 #427 정상 배포와 안전하게 복구할 이미지·구성 세트를 확인한다. #397 배포, HTTPS(#394),
-   평문 운영자 경로 차단(#424), 지정 login ID의 기존 credential 부재도 확인한다. 병합 전 진행·대기 중인 배포가
-   없는 것을 확인하고 자동 배포를 유발하는 main 병합, 임의 dispatch, 병렬 인프라 적용과 새 부팅을 동결한다. 동결할 수 없으면 병합하지 않는다.
-2. 새 OTP 암호화 key ID·key의 원본과 복구본을 서로 다른 보호 저장소에 보관하고 D-6 §7 방식으로 대조한다.
-   MATCH 여부만 남기고 불일치하거나 비교할 수 없으면 중단한다. 이 두 값과 재발급한 초기 비밀번호·TOTP secret을
-   기존 보호 Environment 입력에 준비한다. login ID는 바꾸지 않는다.
-3. 사람의 plan에서 시드 비밀번호·TOTP secret, OTP 암호화 key ID·key의 SecureString 네 개만 제자리 갱신되는지 확인한다. 생성·교체·삭제나
-   다른 diff가 하나라도 있으면 중단한다. `@Byuntil`·`@tkv00`에게 리뷰를 요청하고, 둘 중 PR 작성자가 아닌 최소 한 명의
-   최종 head 승인과 Ruleset을 확인한다. 병합 commit·검토된 plan 해시·State 최신성 일치, 별도의 `infrastructure-apply`
-   Environment 승인과 확인 문구를 거친 보호 workflow만 적용한다.
-4. 적용 직전 사람이 `operator_credential` 전체 행 수와 `otp_secret_ciphertext`가 NULL이 아닌 행 수가 모두 0인지
-   확인하고 건수만 기록한다. 하나라도 있거나 확인할 수 없으면 적용을 중단하고 previous 슬롯 설계로 돌아간다.
-   `INFRA_APPLY_ENABLED`는 보호된 적용 실행 중에만 `true`로 둔다. 성공·실패·취소와 무관하게 실행 종료 즉시 `false`로
-   복원하고 재확인한다. 복원 상태가 불명확하면 중단한다. 이 스위치는 승인 절차를 대체하지 않는다.
-5. 적용 성공·수렴 확인 후 `@Byuntil`이 네 새 원본을 각각 SSM 값과 보호된 환경의 메모리에서 비교한다. OTP 암호화 key ID·key는
-   복구본까지 포함해 D-6 §7 방식으로 대조한다. MATCH 여부만 기록하고 불일치하거나 비교할 수 없으면 배포하지 않는다.
-   값·해시·비교 입력 또는 전체 config/inspect는 남기지 않는다.
-6. `main`에서 `image_sha`를 비운 정상 `workflow_dispatch`로 배포한다. 기존 호스트의 적용 자체는 앱을 재기동하지 않는다.
-   #390의 최종 설정 비교 방식으로 새 OTP 암호화 key ID·key가 반영됐는지 값 노출 없이 확인한다.
-   health와 최초 시드의 `created=true`, `otpEnrolled=true`를 확인하고, `@Byuntil`이 HTTPS에서 초기 비밀번호 → 새 OTP →
-   비밀번호 변경 → 로그아웃 → 새 비밀번호와 새 OTP 재로그인을 확인한다. 세션 쿠키는 `Secure` 유무만 확인한다.
-7. 인수와 후속 이슈를 기록한 다음 동결을 해제한다. `@Byuntil`은 #428 완료 후 14일 이내로 3단계 기한을 잡는다.
-   별도 이슈에서 시드를 비활성화하고, 비밀 입력·SSM 조회/IAM·실행 환경과 보관 세트의 사본 제거 순서를 승인받는다.
-   계정·OTP 암호화 key·감사 기록을 보존한다.
+불일치나 부분 적용이면 동결을 유지한다. 남은 차이만 재검토·재승인하고 구 시드 값을 재생성하지 않는다.
 
-게시 전 검증 실패는 기존 실행 앱과 게시 파일을 보존한다. 게시 뒤 파일 복원이나 TLS 실패가 실행 앱·DB 복구를 뜻하지 않는다.
-수동 rollback은 검증된 이미지와 일치하는 보관 세트가 있을 때만 가능하다(pending 우선). rollback은 새 SSM 값을 읽지 않으며
-이미 생성된 계정·등록·세션을 취소하지 않는다. 운영자가 등록된 뒤에는 OTP 암호문을 읽지 못하게 하는 교체 전 key 세트로
-rollback하지 않는다. 새 key가 든 안전한 세트가 없으면 중단하고 새 key로 정상 배포하는 복구 경로를 검토한다.
+### OPS-003 · 수렴과 두 번째 공란 배포(사람 전용)
 
-### TOTP secret 분실·노출 시 재등록(사람 전용)
+1. 보호 apply가 종결되고 `INFRA_APPLY_ENABLED=false`인지 확인한다.
+2. 아래 메타데이터 명령으로 `operator-seed-login-id`, `operator-seed-password`, `operator-seed-totp-secret`의 정확한 이름을 각각 확인한다.
+3. 인스턴스 역할의 SSM 조회 허용·Deny 예외와 KMS 복호화 허용·Deny 예외에서 동일한 승인 파라미터 12개를 확인한다.
+4. 아래 권한 평가 명령으로 실제 역할 정책의 범위 밖 `GetParameter`, `GetParameters`, 지정 SSM key의 범위 밖
+   context에 대한 `kms:Decrypt`가 `explicitDeny`인지 확인한다. 이름 부재(`NotFound`)만으로는 통과가 아니다.
+5. D-6 §7/D-11 방식으로 OTP key ID와 key가 적용 전과 `MATCH`인지 대조한다.
+6. 동일한 승인 기준의 `main`에서 `image_sha` 공란으로 확인 배포한다.
+7. 아래 `steady` 검사로 실행 앱과 보관 세트에 시드가 없는지 확인한다.
+8. 기존 운영자가 새 HTTPS 세션에서 변경한 비밀번호와 OTP로 로그인한다.
+9. 기존 감사 이력이 보존됐는지 확인한다.
+10. 워크플로 변경이 시드 입력 연결 3줄 제거뿐인지 확인한다.
+11. Environment·repository·organization에서 동명 secret의 scope와 다른 소비자 유무를 확인한다.
+12. `infrastructure-apply` Environment의 `TF_VAR_OPERATOR_SEED_LOGIN_ID`, `TF_VAR_OPERATOR_SEED_PASSWORD`,
+    `TF_VAR_OPERATOR_SEED_TOTP_SECRET`만 삭제한다.
+13. 삭제된 이름과 동명 fallback의 부재를 확인한다.
+14. 동결을 해제한다.
 
-1. `@Byuntil`이 대상 계정 하나와 등록 운영자의 신원을 확인하고 접근·배포·재기동을 통제한다. 로그인을 포함한 기존 인증·
-   OTP 대기 세션을 차단하거나 만료시킬 수 없으면 DB를 바꾸지 않는다. 이 절차는 시드가 켜진 2단계만 해당하며 OTP 암호화
-   key 유실·회전에는 적용하지 않는다.
-2. 새 TOTP 입력과 다음 버전의 별도 승인을 받아 보호 적용한 뒤 `image_sha` 공란으로 정상 재배포한다. 새 입력·시드 활성 상태를
-   실행 세트와 비공개 대조하고 기존 DB 등록이 유지되는지 확인한다. 옛 세트로 부팅하거나 rollback하는 경로를 차단한다.
-3. DB 변경 건별 승인과 보호된 백업·복구 가능성을 확인한다. 단일 트랜잭션에서 대상 credential을 잠그고 ID와 등록 상태를
-   확인한 뒤 그 행의 `otp_secret_ciphertext`, `otp_last_used_step`만 NULL로 한다. 정확히 1행일 때만 커밋한다.
-   상태 불일치나 0행·복수면 취소한다. credential 삭제, 다른 계정·비밀번호 해시·감사 기록 변경은 하지 않는다.
-4. 새 설정으로 통제된 재기동 후 `created=false`, `otpEnrolled=true`, 새 OTP 로그인과 다음 기동의 `false/false`를 확인한
-   뒤 접근을 복원한다. 실패 시 접근을 차단한 채 새 입력과 대상을 다시 확인한다. DB부터 비우거나 옛 세트·옛 등록을 복원하지 않는다.
+아래 명령은 승인된 사람의 비공개 세션에서만 쓴다. 셸 추적을 끄고 `PARAMETER_NAME`은 확인할 전체 이름,
+`ROLE_ARN`은 실제 인스턴스 역할, `OUTSIDE_PARAMETER_ARN`은 승인 목록 밖 SSM 파라미터 ARN,
+`SSM_KEY_ARN`은 정책이 지정한 SSM key, `REGION`은 대상 리전으로 세션에 넣는다.
+메타데이터는 이름마다 `0`, 조회 평가는 모두 `explicitDeny`, 복호화 평가도 `explicitDeny`여야 한다.
+다른 결과나 오류가 나오면 중단한다. 이 평가로 실제 파라미터 조회나 복호화를 호출하지 않는다.
 
-롤백은 위 Push 배포 롤백과 같은 경로를 쓴다. #397 병합 뒤에는 OTP key 설정을 제거하지 않는다.
-OTP key 파라미터를 삭제하려면 `prevent_destroy` 해제를 별도로 승인받는다.
+```bash
+aws ssm describe-parameters --region "$REGION" \
+  --parameter-filters "Key=Name,Option=Equals,Values=$PARAMETER_NAME" \
+  --query 'length(Parameters)' --output json --no-cli-pager 2>/dev/null || printf 'FAIL\n'
+
+aws iam simulate-principal-policy --policy-source-arn "$ROLE_ARN" \
+  --action-names ssm:GetParameter ssm:GetParameters --resource-arns "$OUTSIDE_PARAMETER_ARN" \
+  --query 'EvaluationResults[].EvalDecision' --output text --no-cli-pager 2>/dev/null || printf 'FAIL\n'
+
+aws iam simulate-principal-policy --policy-source-arn "$ROLE_ARN" \
+  --action-names kms:Decrypt --resource-arns "$SSM_KEY_ARN" \
+  --context-entries \
+    "ContextKeyName=kms:EncryptionContext:PARAMETER_ARN,ContextKeyType=string,ContextKeyValues=$OUTSIDE_PARAMETER_ARN" \
+    "ContextKeyName=kms:ViaService,ContextKeyType=string,ContextKeyValues=ssm.$REGION.amazonaws.com" \
+  --query 'EvaluationResults[].EvalDecision' --output text --no-cli-pager 2>/dev/null || printf 'FAIL\n'
+```
+
+### 상태 검사 명령(사람 전용)
+
+SSM 세션에서 `sudo`로 실행한다. 아래 명령의 `clean`을 지시에 따라 `slots`, `steady`, `cleanup`으로 바꾼다.
+`slots`는 잠금과 두 슬롯·stage 부재만, `clean`은 첫 인수에서 현재 앱과 슬롯 부재까지 검사한다.
+`steady`는 깨끗한 `previous`를 허용하고, `cleanup`은 슬롯을 판정하지 않고 현재 앱과 stage만 확인한다.
+오류 원문, 이미지, ID, 전체 Compose config나 컨테이너 환경을 출력하지 않는다.
+
+```bash
+sudo python3 - clean <<'PY'
+import fcntl
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+root = Path("/opt/qello")
+state = root / ".runtime"
+mode = sys.argv[1]
+prefix = "QELLO_AUTH_OPERATOR_SEED_"
+enabled = prefix + "ENABLED"
+retired = {
+    prefix + suffix for suffix in (
+        "LOGIN_ID", "PASSWORD", "TOTP_SECRET", "NICKNAME", "COARSE_REGION_CODE", "LOCALE", "TIMEZONE"
+    )
+}
+assignment = re.compile(
+    r"""^[ \t]*(?:export[ \t]+)?([\w.\[\]]+)[ \t]*[=:][ \t]*"""
+    r"""('(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|[^\r\n]*)[^\r\n]*(?:\r?\n|$)""",
+    re.MULTILINE,
+)
+
+def run(args, **kwargs):
+    return subprocess.run(args, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          check=True, **kwargs).stdout
+
+def require(condition):
+    if not condition:
+        raise ValueError()
+
+def check_pair(env, override):
+    assignments = [(m[1], m[2].strip()) for m in assignment.finditer(env)]
+    require(not retired.intersection(key for key, _ in assignments))
+    require([value for key, value in assignments if key == enabled] == ["'false'"])
+    require(not any(key in override for key in retired))
+    require("${" + enabled + ":?required}" in override)
+
+try:
+    require(mode in {"slots", "clean", "steady", "cleanup"})
+    with (state / "lock").open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        require(not any(state.glob("stage-*")))
+        previous, pending = state / "previous.json", state / "pending.json"
+        if mode != "cleanup":
+            require(not pending.exists() and not pending.is_symlink())
+        if mode in {"slots", "clean"}:
+            require(not previous.exists() and not previous.is_symlink())
+        if mode == "steady" and (previous.exists() or previous.is_symlink()):
+            require(not previous.is_symlink())
+            pair = json.loads(previous.read_bytes())
+            check_pair(pair[".env"], pair["compose.push.yaml"])
+        if mode != "slots":
+            check_pair((root / ".env").read_text(), (root / "compose.push.yaml").read_text())
+            compose = ["docker", "compose", "--env-file", ".env", "-f", "compose.yaml", "-f",
+                       "compose.push.yaml", "-f", "compose.tls.yaml"]
+            env = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root"}
+            app = json.loads(run(compose + ["config", "--format", "json"], env=env)
+                             .decode().replace("$$", "$"))["services"]["app"]
+            container = run(compose + ["ps", "-q", "app"], env=env).decode().strip()
+            live, = json.loads(run(["docker", "inspect", container], env=env))
+            effective = app["environment"]
+            running = dict(item.split("=", 1) for item in live["Config"]["Env"])
+            require(live["State"]["Running"] and app["image"] == live["Config"]["Image"])
+            require(effective[enabled] == running[enabled] == "false")
+            require(not retired.intersection(effective) and not retired.intersection(running))
+            require(all(running.get(key) == value for key, value in effective.items()))
+            run(["curl", "-fsS", "--max-time", "5", "http://localhost:8080/actuator/health"], env=env)
+except Exception:
+    print("FAIL")
+    sys.exit(1)
+print("PASS")
+PY
+```
+
+### 장애 시 확인과 복구(사람 전용)
+
+1. apply·배포·rollback을 동결한다.
+2. 기존 Run Command가 종결됐는지 확인한다. `UNKNOWN`이거나 잠금 사용 중이면 재전송·정리하지 않는다.
+3. 값이 포함되지 않는 고정 단계 메시지로 실패 지점을 식별한다. `secrets`·`validate`·`pull` 실패는
+   게시 전이므로 현 앱을 유지한다. 게시 중단·start·health 실패의 pending은 정리하지 않는다.
+4. **health 성공 뒤 `rotation cleanup`의 unlink만 실패했다는 증거**가 있으면 위 `cleanup` 검사를 실행한다.
+   성공으로 보고돼도 `clean` 검사가 실패하거나 다른 pending이면 인수하지 않는다.
+5. 현재 파일·effective 환경·실행 이미지와 앱이 일치하고, health가 통과하며 정리 외 미완료 작업이 없을 때만 건별 삭제 승인을 받는다.
+6. 승인 근거가 남아 있을 때 `sudo flock -n /opt/qello/.runtime/lock rm -f -- /opt/qello/.runtime/previous.json`을 실행한다.
+7. 앞 명령이 성공했을 때만 `sudo flock -n /opt/qello/.runtime/lock rm -f -- /opt/qello/.runtime/pending.json`을 실행한다.
+8. `slots` 검사로 슬롯 부재를 확인한다.
+9. 승인된 `main`에서 `image_sha` 공란으로 다시 배포한다.
+10. OPS-001 사후 검사를 다시 인수한다.
+
+게시 중단·start·health 실패에서 pending이 남으면 공란 배포가 거부된다. 인수 전의 통제된 비상 복구에만
+승인된 `main`의 `image_sha`에 게시 전 SHA를 지정한다. SSM 재조회 없이 pending이 우선 복원되며,
+pending이 없으면 이전→현재 중 맞는 이미지의 세트를 사용한다. 구 시드가 복원될 수 있으므로 복구 뒤
+다시 공란 배포하고 OPS-001을 수행한다. 인수 뒤에는 시드가 없다고 확인된 이미지·구성 쌍만 사용한다.
+그런 쌍이 없다면 현 runtime을 유지하고 수정 PR로 전진한다.
+
+TLS 실패는 앱 커밋 뒤일 수 있다. HTTPS·기존 인증 경로·OTP key 일치를 확인하고 로그인 인수 전에는
+SSM 삭제를 진행하지 않는다. 옛 ref·옛 run·백업을 그대로 재실행하거나 복원하지 않는다.
+과거 State·백업·스냅샷의 접근자와 만료는 기존 보존 정책에 따라 확인하고, 복원 사본을 그대로 서비스하지 않는다.
 
 ## 앱 서명 키와 dev FCM 자격 증명 교체 (D-12 A, 사람 전용)
 

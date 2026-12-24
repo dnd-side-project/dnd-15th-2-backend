@@ -37,11 +37,8 @@ variables {
   push_fcm_credential_json                 = "{\"fixture\":\"FIXTURE_D12_FCM_INPUT\"}"
   coordinate_current_key_id                = "example"
   coordinate_current_key_base64            = "example"
-  operator_otp_current_key_id              = "example"
-  operator_otp_current_key_base64          = "example"
-  operator_seed_login_id                   = "example"
-  operator_seed_password                   = "example"
-  operator_seed_totp_secret                = "example"
+  operator_otp_current_key_id              = "FIXTURE_D13_OTP_KEY_ID_INPUT"
+  operator_otp_current_key_base64          = "FIXTURE_D13_OTP_KEY_INPUT"
   tls_domain                               = "example.invalid"
 }
 
@@ -57,6 +54,17 @@ run "default_rotation_versions" {
       aws_ssm_parameter.push_fcm_credential_json.value_wo_version == 2
     )
     error_message = "기본값으로 두 대상에 쓰기 버전 2가 전달돼야 한다."
+  }
+
+  # TEST-PLAN-GH-436-SEED-OFF-TF-001: 시드 입력 제거가 OTP 암호화 key 두 자원을 바꾸지 않아야 한다.
+  assert {
+    condition = (
+      aws_ssm_parameter.operator_otp_current_key_id.type == "SecureString" &&
+      aws_ssm_parameter.operator_otp_current_key.type == "SecureString" &&
+      aws_ssm_parameter.operator_otp_current_key_id.value_wo_version == 2 &&
+      aws_ssm_parameter.operator_otp_current_key.value_wo_version == 2
+    )
+    error_message = "OTP current key ID와 key는 SecureString과 쓰기 버전 2를 유지해야 한다."
   }
 }
 

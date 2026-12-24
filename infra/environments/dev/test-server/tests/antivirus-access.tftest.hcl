@@ -40,9 +40,6 @@ variables {
   coordinate_current_key_base64            = "example"
   operator_otp_current_key_id              = "example"
   operator_otp_current_key_base64          = "example"
-  operator_seed_login_id                   = "example"
-  operator_seed_password                   = "example"
-  operator_seed_totp_secret                = "example"
   tls_domain                               = "example.invalid"
 }
 

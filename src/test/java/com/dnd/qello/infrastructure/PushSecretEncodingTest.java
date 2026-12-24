@@ -51,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * D-12 A scenarios added at: 2026-12-23T13:01:42Z
  * Source scenario: TEST-PLAN-GH-429-AUTH-FCM-ROTATION-UNIT-001
  * Source scenario: TEST-PLAN-GH-429-AUTH-FCM-ROTATION-UNIT-002
+ * Source scenario: TEST-PLAN-GH-436-SEED-OFF-UNIT-001 (added 2026-12-24T01:52:45+09:00)
  * </pre>
  */
 class PushSecretEncodingTest {
@@ -106,25 +107,14 @@ class PushSecretEncodingTest {
 			            "QELLO_AUTH_ACCESS_TOKEN_SECRET=fixture-auth\\n")
 			""";
 
-	// 운영자 환경변수 이름과 1단계 시드 상수는 앱 계약(D-9)에서 독립적으로 정한 기대값이다.
+	// 운영자 환경변수 이름과 시드 비활성 상수는 앱 계약(D-9, D-13)에서 독립적으로 정한 기대값이다.
 	// runtime 목록을 기대값으로 쓰면 목록에서 하나가 빠져도 테스트가 통과하므로 여기서 다시 적는다.
 	private static final String OPERATOR = """
 			otp_id = "QELLO_OPERATOR_OTP_CURRENT_KEY_ID"
 			otp_key = "QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64"
-			login = "QELLO_AUTH_OPERATOR_SEED_LOGIN_ID"
-			phrase = "QELLO_AUTH_OPERATOR_SEED_PASSWORD"
-			totp = "QELLO_AUTH_OPERATOR_SEED_TOTP_SECRET"
-			constants = {
-			    "QELLO_AUTH_OPERATOR_SEED_ENABLED": "true",
-			    "QELLO_AUTH_OPERATOR_SEED_NICKNAME": "qello-operator",
-			    "QELLO_AUTH_OPERATOR_SEED_COARSE_REGION_CODE": "KR",
-			    "QELLO_AUTH_OPERATOR_SEED_LOCALE": "ko-KR",
-			    "QELLO_AUTH_OPERATOR_SEED_TIMEZONE": "Asia/Seoul",
-			}
+			constants = {"QELLO_AUTH_OPERATOR_SEED_ENABLED": "false"}
 			otp = {otp_id: "fixture-operator-otp",
 			       otp_key: base64.b64encode(bytes(range(128, 160))).decode()}
-			seed = {login: "fixture.operator", phrase: "Fixture-Pass1!",
-			        totp: base64.b32encode(bytes(range(160, 180))).decode()}
 			keys_in_use = {**values, **coordinate}
 			LF, CRLF, TAB = chr(10), chr(13) + chr(10), chr(9)
 			HANGUL, EMOJI = chr(0xAC00), chr(0x1F600)
@@ -145,10 +135,6 @@ class PushSecretEncodingTest {
 			def check_otp(field, cases, accepted):
 			    for label, value in cases:
 			        check("validate_operator_otp", {**keys_in_use, **otp, field: value}, label, accepted)
-
-			def check_seed(field, cases, accepted):
-			    for label, value in cases:
-			        check("validate_operator_seed", {**seed, field: value}, label, accepted)
 			""";
 
 	@Test
@@ -375,80 +361,34 @@ class PushSecretEncodingTest {
 	}
 
 	@Test
-	@DisplayName("D9 UNIT004: 시드 login ID는 앞뒤 공백 없는 소문자 50자(UTF-16 단위) 이하만 허용한다")
-	void operatorSeedLoginId() throws Exception {
-		run(OPERATOR + """
-				check_seed(login, [("lower-50", "a" * 50), ("dotted", "fixture.operator"),
-				                   ("hangul-50", HANGUL * 50), ("emoji-50-units", EMOJI * 25)], True)
-				check_seed(login, [("upper", "Fixture.operator"), ("leading-space", " fixture.operator"),
-				                   ("trailing-space", "fixture.operator "), ("leading-tab", TAB + "fixture.operator"),
-				                   ("lower-51", "a" * 51), ("emoji-52-units", EMOJI * 26),
-				                   ("empty", ""), ("blank", " ")], False)
-				""");
-	}
-
-	@Test
-	@DisplayName("D9 UNIT005: 시드 비밀번호를 OperatorPasswordPolicy와 같은 문자·길이·종류 경계로 검증한다")
-	void operatorSeedPasswordPolicy() throws Exception {
-		run(OPERATOR + """
-				check_seed(phrase, [("three-types-8", "Abcdefg1"), ("two-types-10", "abcdefghi1"),
-				                    ("ascii-72", "Aa1!" + "a" * 68), ("space-special-10", "abcd efghi"),
-				                    ("contains-login", "FIXTURE.OPERATOR1")], True)
-				check_seed(phrase, [("non-ascii", "Abcdefg1" + HANGUL), ("control", "Abcdefg1" + TAB),
-				                    ("ascii-73", "Aa1!" + "a" * 69), ("login-ignoring-case", "FIXTURE.OPERATOR"),
-				                    ("one-type-lower", "abcdefghijklmnop"), ("one-type-special", "!" * 12),
-				                    ("two-types-9", "abcdefgh1"), ("three-types-7", "Abcdef1"),
-				                    ("four-types-7", "Abcde1!")], False)
-				""");
-	}
-
-	@Test
-	@DisplayName("D9 UNIT006: 시드 TOTP secret은 20 bytes 이상 Base32만 허용하고 끝 padding과 대소문자는 무시한다")
-	void operatorSeedTotpSecret() throws Exception {
-		run(OPERATOR + """
-				t19, t20, t21 = (base64.b32encode(bytes(range(160, 160 + size))).decode() for size in (19, 20, 21))
-				assert t19.endswith("=") and not t20.endswith("=") and t21.endswith("=")
-				check_seed(totp, [("bytes-20", t20), ("lower-20", t20.lower()), ("padded-21", t21),
-				                  ("unpadded-21", t21.rstrip("=")), ("lower-21", t21.lower())], True)
-				check_seed(totp, [("padded-19", t19), ("unpadded-19", t19.rstrip("=")), ("lower-19", t19.lower()),
-				                  ("digit-0", t20[:5] + "0" + t20[6:]), ("digit-1", t20[:5] + "1" + t20[6:]),
-				                  ("digit-8", t20[:5] + "8" + t20[6:]), ("inner-space", t20[:5] + " " + t20[6:]),
-				                  ("leading-space", " " + t20), ("trailing-space", t20 + " "),
-				                  ("inner-pad", t20[:16] + "=" + t20[16:]), ("pad-only", "=" * 8)], False)
-				""");
-	}
-
-	@Test
-	@DisplayName("D9 UNIT007: 운영자 비밀·시드 상수의 중복 할당만 교체하고 CRLF·무관한 multiline을 보존하며 멱등 갱신한다")
+	@DisplayName("GH436-UNIT001: 폐기 시드 할당 7종만 지우고 multiline·비관리 값을 보존하며 시드를 false 하나로 멱등 갱신한다")
 	void operatorEnvironmentUpdate() throws Exception {
 		run(OPERATOR + """
-				assert runtime["OPERATOR_SEED_CONSTANTS"] == constants, "seed constants differ from D-11"
-				assert set(otp) | set(seed) | set(constants) <= set(runtime["RUNTIME_KEYS"]), "runtime key missing"
-				first = {**otp, **seed, phrase: "Fixture$Pass'1" + chr(92), **constants}
+				retired = tuple("QELLO_AUTH_OPERATOR_SEED_" + name for name in (
+				    "LOGIN_ID", "PASSWORD", "TOTP_SECRET", "NICKNAME", "COARSE_REGION_CODE", "LOCALE", "TIMEZONE"))
+				assert set(otp) | set(constants) <= set(runtime["RUNTIME_KEYS"]), "runtime key missing"
+				assert not set(retired) & set(runtime["RUNTIME_KEYS"]), "retired runtime key"
+				first = {**otp, **constants}
 				second = {**first, otp_id: "fixture-operator-otp-next",
-				          otp_key: base64.b64encode(bytes(range(192, 224))).decode(),
-				          login: "fixture.operator.next", phrase: "Next-Pass2'$$",
-				          totp: base64.b32encode(bytes(range(200, 225))).decode()}
+				          otp_key: base64.b64encode(bytes(range(192, 224))).decode()}
 				for candidate in (first, second):
 				    check("validate_operator_otp", {**keys_in_use, **candidate}, "update-otp", True)
-				    check("validate_operator_seed", candidate, "update-seed", True)
-				unrelated = ("# fixture" + CRLF + "OTHER_OPERATOR='first" + CRLF + phrase + "=inside-unrelated" +
-				             CRLF + totp + "=inside-unrelated" + CRLF + "last'" + CRLF)
-				preserved = unrelated + base_env.replace(LF, CRLF)
+				unrelated = ("# fixture" + CRLF + "OTHER_OPERATOR='first" + CRLF +
+				             "".join(key + "=inside-unrelated" + CRLF for key in retired) + "last'" + CRLF)
+				preserved = unrelated + base_env.replace(LF, CRLF) + "UNMANAGED_SETTING='keep$value'" + CRLF
 				original = preserved
-				for key in first:
+				for key in retired + tuple(first):
 				    original += (key + "=obsolete" + CRLF + "export " + key + "='duplicate'" + CRLF +
 				                 "  " + key + " = stale" + CRLF)
 
 				def rendered(update):
-				    return "".join(key + "=" + runtime["dotenv"](value) + LF for key, value in update.items())
+				    return "".join(key + "='" + value + "'" + LF for key, value in update.items())
 
 				updated = runtime["update_env"](original, first)
 				assert updated == preserved + rendered(first), "first update changed unrelated content"
 				assert runtime["update_env"](updated, first) == updated, "first update is not idempotent"
-				for key in first:
-				    expected_count = 2 if key in (phrase, totp) else 1
-				    assert updated.count(LF + key + "=") == expected_count, key + " assignment count"
+				for key in retired + tuple(first):
+				    assert updated.count(LF + key + "=") == 1, key + " assignment count"
 				assert all(stale not in updated for stale in ("obsolete", "duplicate", "stale"))
 				refreshed = runtime["update_env"](updated, second)
 				assert refreshed == preserved + rendered(second), "second update changed unrelated content"
@@ -525,11 +465,8 @@ class PushSecretEncodingTest {
 			    "QELLO_COORDINATE_CURRENT_KEY_BASE64",
 			    "QELLO_OPERATOR_OTP_CURRENT_KEY_ID",
 			    "QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64",
-			    "QELLO_AUTH_OPERATOR_SEED_LOGIN_ID",
-			    "QELLO_AUTH_OPERATOR_SEED_PASSWORD",
-			    "QELLO_AUTH_OPERATOR_SEED_TOTP_SECRET",
 			)
-			# app override에는 SSM 값 뒤에 D-9 시드 상수가 붙는다. constants는 OPERATOR 픽스처의 독립 기대값이다.
+			# app override에는 SSM 값 뒤에 시드 비활성 상수가 붙는다. constants는 OPERATOR 픽스처의 독립 기대값이다.
 			runtime_keys = parameter_keys + tuple(constants)
 			signing_key = "QELLO_AUTH_ACCESS_TOKEN_SECRET"
 			lookup_keys = parameter_keys + (signing_key,)
@@ -541,7 +478,7 @@ class PushSecretEncodingTest {
 			os.fchown = lambda *args, **kwargs: None
 			class Stop(Exception):
 			    pass
-			secrets = {**values, **coordinate, **otp, **seed, signing_key: "fixture-auth-" + "a" * 32}
+			secrets = {**values, **coordinate, **otp, signing_key: "fixture-auth-" + "a" * 32}
 			def exercise(settings, store):
 			    sandbox = Path(tempfile.mkdtemp(dir=os.environ["HOME"]))
 			    runtime["ROOT"] = sandbox / "root"
@@ -566,6 +503,7 @@ class PushSecretEncodingTest {
 			    env, override = captured[".env"], captured["compose.push.yaml"]
 			    env_keys = re.findall(r"^([A-Z0-9_]+)=", env, re.M)
 			    assert env_keys == expected_keys, "env keys " + ",".join(env_keys)
+			    assert all(key + "=" + runtime["dotenv"](value) + LF in env for key, value in constants.items())
 			    override_keys = re.findall(r"^      ([A-Z0-9_]+): ", override, re.M)
 			    assert override_keys == list(runtime_keys), "override keys " + ",".join(override_keys)
 			    assert all(domain not in text and "QELLO_TLS_DOMAIN" not in text for text in (env, override))
@@ -582,7 +520,6 @@ class PushSecretEncodingTest {
 						    "push-token-fingerprint-key", "push-fcm-project-id", "push-fcm-credential-json",
 						    "coordinate-current-key-id", "coordinate-current-key",
 						    "operator-otp-current-key-id", "operator-otp-current-key",
-						    "operator-seed-login-id", "operator-seed-password", "operator-seed-totp-secret",
 						    "auth-token-secret",
 						)
 						assert all("tls" not in name.lower() and "domain" not in name.lower()

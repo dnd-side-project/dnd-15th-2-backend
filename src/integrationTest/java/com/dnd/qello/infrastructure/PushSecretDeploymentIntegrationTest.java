@@ -49,6 +49,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * Source scenario: TEST-PLAN-GH-428-OPERATOR-SEED-ACTIVATION-INT-001 through INT-003
  * D-12 A scenarios added at: 2026-12-23T13:01:42Z
  * Source scenario: TEST-PLAN-GH-429-AUTH-FCM-ROTATION-INT-001 through INT-008
+ * D-13 scenarios added at: 2026-12-24T01:53:17+09:00
+ * Source scenario: TEST-PLAN-GH-436-SEED-OFF-INT-001 through INT-008
+ * Source scenario: TEST-PLAN-GH-436-SEED-OFF-TF-002 (I)
  * </pre>
  */
 class PushSecretDeploymentIntegrationTest {
@@ -77,17 +80,19 @@ class PushSecretDeploymentIntegrationTest {
 			coordinate_id = "QELLO_COORDINATE_CURRENT_KEY_ID"
 			coordinate_key = "QELLO_COORDINATE_CURRENT_KEY_BASE64"
 			# 운영자 이름은 앱 계약에서 독립적으로 정의한다. runtime 목록에서 하나가 빠져도 통과하지 않게 한다.
-			operator_keys = (
-			    "QELLO_OPERATOR_OTP_CURRENT_KEY_ID", "QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64",
-			    "QELLO_AUTH_OPERATOR_SEED_LOGIN_ID", "QELLO_AUTH_OPERATOR_SEED_PASSWORD",
-			    "QELLO_AUTH_OPERATOR_SEED_TOTP_SECRET")
-			operator_suffixes = (
-			    "operator-otp-current-key-id", "operator-otp-current-key", "operator-seed-login-id",
-			    "operator-seed-password", "operator-seed-totp-secret")
-			seed_constants = {
-			    "QELLO_AUTH_OPERATOR_SEED_ENABLED": "true", "QELLO_AUTH_OPERATOR_SEED_NICKNAME": "qello-operator",
-			    "QELLO_AUTH_OPERATOR_SEED_COARSE_REGION_CODE": "KR", "QELLO_AUTH_OPERATOR_SEED_LOCALE": "ko-KR",
+			operator_keys = ("QELLO_OPERATOR_OTP_CURRENT_KEY_ID", "QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64")
+			operator_suffixes = ("operator-otp-current-key-id", "operator-otp-current-key")
+			seed_suffixes = ("operator-seed-login-id", "operator-seed-password", "operator-seed-totp-secret")
+			enabled = "QELLO_AUTH_OPERATOR_SEED_ENABLED"
+			retired = {
+			    "QELLO_AUTH_OPERATOR_SEED_LOGIN_ID": "fixture-436-legacy",
+			    "QELLO_AUTH_OPERATOR_SEED_PASSWORD": "FIXTURE_LEAK_436_PW_a9!",
+			    "QELLO_AUTH_OPERATOR_SEED_TOTP_SECRET": base64.b32encode(bytes(range(20))).decode(),
+			    "QELLO_AUTH_OPERATOR_SEED_NICKNAME": "fixture-436-nickname",
+			    "QELLO_AUTH_OPERATOR_SEED_COARSE_REGION_CODE": "KR",
+			    "QELLO_AUTH_OPERATOR_SEED_LOCALE": "ko-KR",
 			    "QELLO_AUTH_OPERATOR_SEED_TIMEZONE": "Asia/Seoul"}
+			seed_markers = tuple(retired.values())[:4]
 			override = os.environ.get("QELLO_TEST_COMPOSE")
 			docker = shutil.which("docker")
 			if not override and docker is None:
@@ -300,6 +305,11 @@ class PushSecretDeploymentIntegrationTest {
 			            sys.exit(19)
 			        result = subprocess.run([*json.loads(os.environ["QELLO_FIXTURE_COMPOSE_COMMAND"]), *args[1:]],
 			                                capture_output=True, timeout=20)
+			        if location.name == "next" and "--format" in args and control.get("observe_stage"):
+			            app = json.loads(result.stdout.decode().replace("$$", "$"))["services"]["app"]
+			            digests = [hashlib.sha256((location / name).read_bytes()).hexdigest()
+			                       for name in (".env", "compose.push.yaml")]
+			            (root / "staged.json").write_text(json.dumps([digests, sorted(app["environment"])]))
 			        sys.stdout.buffer.write(result.stdout)
 			        sys.stderr.buffer.write(result.stderr)
 			        sys.exit(result.returncode)
@@ -397,8 +407,8 @@ class PushSecretDeploymentIntegrationTest {
 			            **{key: "polluted-parent" for key in keys},
 			            coordinate_id: "FIXTURE_COORDINATE_PARENT_ID",
 			            coordinate_key: base64.b64encode(bytes(range(192, 224))).decode(),
-			            **{key: "polluted-parent" for key in (*operator_keys, *seed_constants)},
-			            "QELLO_AUTH_OPERATOR_SEED_ENABLED": "false",
+			            **{key: "polluted-parent" for key in (*operator_keys, *retired)},
+			            enabled: "true",
 			        }
 
 			    def secrets(self, label, credential_id="initial"):
@@ -423,11 +433,9 @@ class PushSecretDeploymentIntegrationTest {
 			        # OTP key는 push AES·HMAC·좌표 key(모두 오름차순 연속 바이트)와 다른 고정 합성 32바이트다.
 			        self.values.update(zip(operator_keys, (
 			            "FIXTURE_OPERATOR_OTP_400_ID_" + label,
-			            base64.b64encode(hashlib.sha256(("otp-" + label).encode()).digest()).decode(),
-			            "fixture-operator-" + label.lower(), "FIXTURE_LEAK_400_PW_" + label + "_a9$'x",
-			            base64.b32encode(hashlib.sha256(("totp-" + label).encode()).digest()[:20]).decode())))
+			            base64.b64encode(hashlib.sha256(("otp-" + label).encode()).digest()).decode())))
 			        self.control["parameters"].update(zip(operator_suffixes, (self.values[key] for key in operator_keys)))
-			        self.secret_sentinels.extend(self.values[operator_keys[index]] for index in (1, 3, 4))
+			        self.secret_sentinels.append(self.values[operator_keys[1]])
 			        self.control["secret_sentinels"] = self.secret_sentinels
 			        self.values[signing_key] = signing_old
 			        self.secret_sentinels.extend([signing_old, fcm_old_marker])
@@ -558,14 +566,20 @@ class PushSecretDeploymentIntegrationTest {
 			            assert actual.get(key) == self.values[key], "coordinate effective value mismatch: " + key
 			            assert self.pair()[".env"].count(key + "=") == 1, "duplicate coordinate assignment"
 			            assert overlay["services"]["app"]["environment"][key] == "${" + key + ":?required}"
-			        expected = {**{key: self.values[key] for key in operator_keys}, **seed_constants}
+			        expected = {**{key: self.values[key] for key in operator_keys}, enabled: "false"}
 			        for key, value in expected.items():
 			            assert actual.get(key) == value, "operator effective value mismatch: " + key
 			            assert self.pair()[".env"].count(key + "=") == 1, "duplicate operator assignment: " + key
 			            assert overlay["services"]["app"]["environment"][key] == "${" + key + ":?required}"
-			        assert actual["QELLO_AUTH_OPERATOR_SEED_ENABLED"] == "true"
+			        assert_clean_pair(self.pair())
+			        assert not retired.keys() & actual.keys()
 			        assert set(overlay["services"]["app"]["environment"]) == {
 			            *keys, coordinate_id, coordinate_key, *expected}, "unexpected override keys"
+
+			def assert_clean_pair(pair):
+			    for content in pair.values():
+			        assert all(key not in content for key in retired), "retired seed input in file"
+			        assert all(marker not in content for marker in seed_markers), "legacy seed value in file"
 
 			def success(result):
 			    assert result.returncode == 0, result.stdout + result.stderr
@@ -573,6 +587,13 @@ class PushSecretDeploymentIntegrationTest {
 			def failure(result, stage):
 			    assert result.returncode == 1, result.stdout + result.stderr
 			    assert "[qello] runtime " + stage + " FAILED" in result.stderr, result.stderr
+
+			def assert_delivery_reads(events, boot):
+			    reads = [event[event.index("--name") + 1] for event in events if "get-parameter" in event]
+			    assert not any("/fixture/" + suffix in reads for suffix in seed_suffixes), "attempted seed lookup"
+			    for suffix in operator_suffixes:
+			        assert reads.count("/fixture/" + suffix) == 1, suffix
+			    assert reads.count("/fixture/db-password") == int(boot)
 
 			def boot_source(sandbox):
 			    variables = {
@@ -592,9 +613,7 @@ class PushSecretDeploymentIntegrationTest {
 			            "push_fcm_project_id_parameter_name", "push_fcm_credential_json_parameter_name"), suffixes):
 			        variables[name] = "/fixture/" + suffix
 			    for name, suffix in zip((
-			            "operator_otp_current_key_id_parameter_name", "operator_otp_current_key_parameter_name",
-			            "operator_seed_login_id_parameter_name", "operator_seed_password_parameter_name",
-			            "operator_seed_totp_secret_parameter_name"), operator_suffixes):
+			            "operator_otp_current_key_id_parameter_name", "operator_otp_current_key_parameter_name"), operator_suffixes):
 			        variables[name] = "/fixture/" + suffix
 			    expression = ("base64gzip(templatefile(" + json.dumps(str(template_path)) +
 			                  ", jsondecode(" + json.dumps(json.dumps(variables)) + ")))")
@@ -654,7 +673,7 @@ class PushSecretDeploymentIntegrationTest {
 			    return [(port.get("target"), str(port.get("published")), port.get("protocol"), port.get("host_ip"))
 			            for port in config["services"]["app"].get("ports", [])]
 
-			def write_stage1_tls(host, domain=fixture_domain):
+			def write_stage1_tls(host, domain=fixture_domain, loopback=False):
 			    # 1단계 runtime(origin/main 29872678, user_data.sh.tftpl tls_files)이 호스트에 남긴 형식 그대로다.
 			    # compose.tls.yaml에 app ports override가 없어 base의 전체 주소 8080 게시가 남는다.
 			    # Caddyfile과 이미지·edge 상수는 그 뒤 바뀌지 않았다.
@@ -674,6 +693,8 @@ class PushSecretDeploymentIntegrationTest {
 			        "networks:", "  edge:", "    driver: bridge", "    ipam:", "      config:",
 			        "        - subnet: 10.255.250.0/29", "          ip_range: 10.255.250.4/30",
 			    )) + "\\n"
+			    if loopback:
+			        compose_tls = compose_tls.replace("  app:\\n", '  app:\\n    ports: !override\\n      - "127.0.0.1:8080:8080/tcp"\\n')
 			    files = {"tls.env": "QELLO_TLS_DOMAIN=" + domain + "\\n", "Caddyfile": namespace["CADDYFILE"],
 			             "compose.tls.yaml": compose_tls}
 			    for name, data in files.items():
@@ -685,9 +706,49 @@ class PushSecretDeploymentIntegrationTest {
 			    containers["caddy"]["fingerprint"] = hashlib.sha256(
 			        (files["tls.env"] + compose_tls).encode()).hexdigest()
 			    (host.root / "containers.json").write_text(json.dumps(containers))
-			    assert "!override" not in compose_tls and "127.0.0.1" not in compose_tls
-			    assert app_publish(host.effective(tls=True)) == [(8080, "8080", "tcp", None)], "not a stage-1 host"
+			    if not loopback:
+			        assert "!override" not in compose_tls and "127.0.0.1" not in compose_tls
+			        assert app_publish(host.effective(tls=True)) == [(8080, "8080", "tcp", None)], "not a stage-1 host"
 			    return {name: data.encode() for name, data in files.items()}
+
+			# D-13: 새 배포 코드나 dotenv 인코더를 거치지 않고 시드가 켜진 파일 쌍을 만든다.
+			def legacy_host(name, selected=retired, previous=True, preserve=True, image=image_b):
+			    host = Sandbox(name, existing=False)
+			    host.control["track_app"] = True
+			    host.secret_sentinels.extend(seed_markers)
+			    values = {key: host.values[key] for key in (*keys, coordinate_id, coordinate_key, *operator_keys)}
+			    values[keys[4]] = json.dumps(json.loads(values[keys[4]]), separators=(",", ":"))
+			    values.update({enabled: "true", **{key: retired[key] for key in selected}})
+			    env = base_env.replace(image_a, image) + "FIXTURE_UNMANAGED=preserved\\n"
+			    env += "".join(key + "=" + json.dumps(value).replace("$", "$$") + "\\n"
+			                   for key, value in values.items())
+			    unmanaged = "      FIXTURE_UNMANAGED: ${FIXTURE_UNMANAGED:?required}\\n"
+			    overlay = "services:\\n  app:\\n    environment:\\n" + "".join(
+			        "      " + key + ": ${" + key + ":?required}\\n" for key in values)
+			    if preserve:
+			        base = host.root / "compose.yaml"
+			        base.write_text(base.read_text().replace("      " + signing_key + ":", unmanaged + "      " + signing_key + ":"))
+			    else:
+			        overlay += unmanaged
+			    for filename, content in ((".env", env), ("compose.push.yaml", overlay)):
+			        (host.root / filename).write_text(content)
+			        (host.root / filename).chmod(0o600)
+			    if previous:
+			        state = host.root / ".runtime"
+			        state.mkdir(mode=0o700)
+			        backup = {**host.pair(), ".env": env.replace("FIXTURE_UNMANAGED=preserved", "FIXTURE_UNMANAGED=older")}
+			        (state / "previous.json").write_text(json.dumps(backup))
+			        (state / "previous.json").chmod(0o600)
+			    (host.root / "containers.json").write_text(json.dumps({"caddy": {"id": "legacy"}}))
+			    write_stage1_tls(host, loopback=True)
+			    app = host.effective(tls=True)["services"]["app"]
+			    actual = app["environment"]
+			    assert actual["FIXTURE_UNMANAGED"] == "preserved" and actual[signing_key] == signing_old
+			    assert actual.keys() & retired.keys() == set(selected)
+			    assert all(actual[key] == value for key, value in values.items()), "invalid legacy generation"
+			    (host.root / "app-fingerprint").write_text(hashlib.sha256(json.dumps(app, sort_keys=True).encode()).hexdigest())
+			    host.save()
+			    return host
 
 			def tls_view(config, root):
 			    # 위치별 절대 경로만 다른 두 호스트의 TLS 구성을 비교하려고 sandbox 경로를 지운다.
@@ -747,17 +808,42 @@ class PushSecretDeploymentIntegrationTest {
 			""";
 
 	@Test
-	@DisplayName("INT001: 기존 설정과 DB를 보존하고 push·좌표·운영자 값과 시드 상수 및 파일 권한을 게시한다")
+	@DisplayName("GH436-INT001: 구 시드만 제거하고 기존 설정·DB·권한을 보존한 후보와 실행 앱이 일치한다")
 	void existingHostDeployment() throws Exception {
-		run("""
+		run(ROTATION + """
+				legacy = legacy_host("seed-enabled", previous=False, image=image_a)
+				before = legacy.effective(tls=True)
+				legacy.control["observe_stage"] = True
+				success(legacy.workflow())
+				legacy.assert_push()
+				assert_running_pair(legacy)
+				current = legacy.effective(tls=True)
+				app = current["services"]["app"]
+				old = before["services"]["app"]["environment"]
+				assert app["image"] == image_b and current["services"]["db"] == before["services"]["db"]
+				assert app["environment"] == {**{k: v for k, v in old.items() if k not in retired}, enabled: "false"}
+				digests, staged_keys = json.loads((legacy.root / "staged.json").read_text())
+				assert digests == [hashlib.sha256(text.encode()).hexdigest() for text in legacy.pair().values()]
+				assert staged_keys == sorted(app["environment"])
+				assert not any(path.exists() for path in slots(legacy))
+				assert not list((legacy.root / ".runtime").glob("stage-*"))
+				for path in (legacy.root, legacy.root / ".runtime"):
+				    assert stat.S_IMODE(path.stat().st_mode) == 0o700
+				for name in (".env", "compose.push.yaml", ".runtime/lock"):
+				    assert stat.S_IMODE((legacy.root / name).stat().st_mode) == 0o600
+				""" + initialDeployment());
+	}
+
+	private String initialDeployment() {
+		return """
 				host = Sandbox("existing")
 				before = host.effective()
 				original = host.pair()
 				success(host.deploy())
 				host.assert_push()
 				actual = host.effective()
-				assert host.env["QELLO_AUTH_OPERATOR_SEED_ENABLED"] == "false"
-				for key in (*operator_keys, *seed_constants):
+				assert host.env[enabled] == "true"
+				for key in (*operator_keys, enabled):
 				    assert host.env[key] != actual["services"]["app"]["environment"][key], "parent value used: " + key
 				    assert key not in before["services"]["app"]["environment"], key
 				assert actual["services"]["db"] == before["services"]["db"]
@@ -781,13 +867,33 @@ class PushSecretDeploymentIntegrationTest {
 				    "/fixture/push-token-fingerprint-key", "/fixture/push-fcm-project-id",
 				    "/fixture/push-fcm-credential-json", "/fixture/coordinate-current-key-id",
 				    "/fixture/coordinate-current-key", "/fixture/operator-otp-current-key-id",
-				    "/fixture/operator-otp-current-key", "/fixture/operator-seed-login-id",
-				    "/fixture/operator-seed-password", "/fixture/operator-seed-totp-secret",
+				    "/fixture/operator-otp-current-key",
 				    "/fixture/tls-domain", "/fixture/auth-token-secret",
 				])
 				assert not list((host.root / ".runtime").glob("stage-*"))
 				assert not (host.root / ".runtime/pending.json").exists()
 				host.safe_files()
+				""";
+	}
+
+	@Test
+	@DisplayName("GH436-INT002: 폐기 대상이 아닌 override 전용 설정이 사라지면 게시 전에 거부한다")
+	void unmanagedOverrideLossStopsBeforePull() throws Exception {
+		run(ROTATION + """
+				host = legacy_host("override-only", preserve=False)
+				before, backup, running = host.pair(), host.backup(), running_app(host)
+				inodes = [(host.root / name).stat().st_ino for name in before]
+				failure(host.deploy(image_c), "validate")
+				assert not host.docker_tail("pull") and not host.docker_tail("up")
+				assert host.pair() == before and host.backup() == backup and not slots(host)[1].exists()
+				assert [(host.root / name).stat().st_ino for name in before] == inodes
+				assert running_app(host) == running
+				host.safe_files()
+				control = legacy_host("base-preserved")
+				success(control.deploy(image_c))
+				assert control.effective()["services"]["app"]["environment"]["FIXTURE_UNMANAGED"] == "preserved"
+				control.assert_push()
+				assert_running_pair(control)
 				""");
 	}
 
@@ -856,46 +962,22 @@ class PushSecretDeploymentIntegrationTest {
 	@Test
 	@DisplayName("INT014: 운영자 OTP key ID·key의 조회 누락·빈 값·NUL·형식·key 재사용 오류는 게시 전에 실패하고 기존 세트를 보존한다")
 	void operatorOtpFailuresPreservePublishedPair() throws Exception {
-		run("fields = (0, 1)\n" + operatorFailureScenario());
-	}
-
-	@Test
-	@DisplayName("INT015: 운영자 시드 login ID·비밀번호의 조회 누락·빈 값·NUL·규칙 위반은 게시 전에 실패하고 기존 세트를 보존한다")
-	void operatorSeedCredentialFailuresPreservePublishedPair() throws Exception {
-		run("fields = (2, 3)\n" + operatorFailureScenario());
-	}
-
-	@Test
-	@DisplayName("INT016: 운영자 TOTP secret의 조회 누락·빈 값·NUL·Base32 형식·길이 오류는 게시 전에 실패하고 기존 세트를 보존한다")
-	void operatorTotpFailuresPreservePublishedPair() throws Exception {
-		run("fields = (4,)\n" + operatorFailureScenario());
-	}
-
-	// 한 호스트에서 실패를 누적해 같은 게시 세트가 매 실패 뒤에도 보존되는지 본다. 필드별로 나눠 시간 제한 안에 둔다.
-	private String operatorFailureScenario() {
-		return """
+		run("""
 				host = Sandbox("operator-failure")
 				success(host.deploy())
 				before, backup = host.pair(), host.backup()
 				starts = len([event for event in host.events() if "up" in event])
 				host.secrets("changed")
 				valid = copy.deepcopy(host.values)
-				totp = valid[operator_keys[4]]
 				cases = []
-				for field in fields:
+				for field in (0, 1):
 				    cases.append({"parameter_errors": {operator_suffixes[field]: "ParameterNotFound"}})
 				    for value in ("", "\\0"):
 				        cases.append({"responses": {operator_suffixes[field]: {"Parameter": {"Value": value}}}})
 				for field, value in (
 				        (0, "한" * 85 + "a"), (1, "invalid-base64"), (1, base64.b64encode(bytes(range(31))).decode()),
-				        (1, valid[keys[1]]), (1, valid[keys[2]]), (1, valid[coordinate_key]),
-				        (2, "Fixture-operator"), (2, " fixture-operator"), (2, "a" * 51),
-				        (3, "abcdefghijkl"), (3, "Abcde1!"), (3, "Pässwort-123"), (3, "Aa1!" * 18 + "A"),
-				        (3, valid[operator_keys[2]].upper()),
-				        (4, base64.b32encode(bytes(range(19))).decode()), (4, "0" + totp[1:]),
-				        (4, totp[:16] + "=" + totp[16:])):
-				    if field in fields:
-				        cases.append({"responses": {operator_suffixes[field]: {"Parameter": {"Value": value}}}})
+				        (1, valid[keys[1]]), (1, valid[keys[2]]), (1, valid[coordinate_key])):
+				    cases.append({"responses": {operator_suffixes[field]: {"Parameter": {"Value": value}}}})
 				for index, controls in enumerate(cases):
 				    for name in ("parameter_errors", "responses"):
 				        host.control.pop(name, None)
@@ -912,7 +994,7 @@ class PushSecretDeploymentIntegrationTest {
 				host.assert_push()
 				assert host.backup() == before
 				assert host.effective()["services"]["app"]["image"] == image_c
-				""";
+				""");
 	}
 
 	// 한 메서드에 모든 실패 케이스를 두면 자식 프로세스 180초 한도를 넘을 수 있어(#394) 실행 시간이 비슷하도록 나눈다.
@@ -1009,29 +1091,27 @@ class PushSecretDeploymentIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("INT005: 실제 부팅과 workflow SSM 전달이 같은 push·좌표·운영자 환경 값과 시드 상수를 생성하고 누출하지 않는다")
+	@DisplayName("GH436-INT003: 시드 파라미터 없이 부팅과 workflow가 같은 앱 구성으로 수렴하고 OTP 재발급을 반영한다")
 	void bootAndWorkflowConverge() throws Exception {
 		run("""
 				boot = Sandbox("boot", existing=False)
-				existing = Sandbox("workflow")
+				existing = legacy_host("workflow", previous=False)
 				source, compressed = boot_source(boot)
 				success(boot.host(source))
 				success(existing.workflow())
+				assert_delivery_reads(boot.events(), True)
+				assert_delivery_reads(existing.events(), False)
 				boot.assert_push()
 				existing.assert_push()
 				boot_environment = boot.effective()["services"]["app"]["environment"]
 				host_environment = existing.effective()["services"]["app"]["environment"]
-				compared = (signing_key, *keys, coordinate_id, coordinate_key, *operator_keys, *seed_constants)
-				assert {key: boot_environment[key] for key in compared} == {
-				    key: host_environment[key] for key in compared}
-				assert {key: boot_environment[key] for key in seed_constants} == seed_constants
+				assert host_environment == {**boot_environment, "FIXTURE_UNMANAGED": "preserved"}
+				assert boot_environment[enabled] == "false"
 				assert len(compressed) <= 16384
 				assert boot.effective()["services"]["app"]["image"] == image_b
 				rotated = {
 				    operator_keys[0]: "FIXTURE_OPERATOR_OTP_428_REISSUED_ID",
 				    operator_keys[1]: base64.b64encode(hashlib.sha256(b"fixture-otp-key-428-reissue").digest()).decode(),
-				    operator_keys[3]: "FIXTURE_LEAK_428_REISSUED_PW_a9$'x",
-				    operator_keys[4]: base64.b32encode(bytes(range(20))).decode(),
 				}
 				for host, deploy in ((boot, lambda: boot.host(source)), (existing, existing.workflow)):
 				    prior = host.effective(tls=True)
@@ -1044,7 +1124,9 @@ class PushSecretDeploymentIntegrationTest {
 				                                       if key in rotated})
 				    host.secret_sentinels.extend(rotated.values())
 				    host.save()
+				    offset = len(host.events())
 				    success(deploy())
+				    assert_delivery_reads(host.events()[offset:], host is boot)
 				    host.assert_push()
 				    current = host.effective(tls=True)
 				    assert current["services"]["app"]["environment"] == {
@@ -1067,11 +1149,11 @@ class PushSecretDeploymentIntegrationTest {
 				        {"malformed_parameters": ["coordinate-current-key-id"]},
 				        {"malformed_parameters": ["coordinate-current-key"]},
 				        {"parameter_errors": {"operator-otp-current-key": "AccessDenied"}},
-				        {"parameter_errors": {"operator-seed-password": "AccessDenied"}},
-				        {"malformed_parameters": ["operator-seed-totp-secret"]},
-				        {"responses": {"operator-seed-password": {"Parameter": {"Value": "Abcde1!"}}}},
+				        {"parameter_errors": {"operator-otp-current-key-id": "AccessDenied"}},
+				        {"malformed_parameters": ["operator-otp-current-key"]},
+				        {"responses": {"operator-otp-current-key": {"Parameter": {"Value": "invalid"}}}},
 				        {"published_config_failure": True})):
-				    host = Sandbox("redaction-" + str(index))
+				    host = legacy_host("redaction-" + str(index))
 				    before = host.pair()
 				    host.control.update(controls)
 				    result = host.workflow()
@@ -1150,7 +1232,7 @@ class PushSecretDeploymentIntegrationTest {
 				assert legacy.pair() == original
 				assert not (legacy.root / "compose.push.yaml").exists()
 				restored = legacy.effective()["services"]["app"]["environment"]
-				assert not any(key in restored for key in (*operator_keys, *seed_constants))
+				assert not any(key in restored for key in (*operator_keys, enabled, *retired))
 				assert len([event for event in legacy.events() if "get-parameter" in event]) == reads
 				""";
 	}
@@ -1246,14 +1328,18 @@ class PushSecretDeploymentIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("INT008: 실제 Terraform gzip 부팅 payload와 workflow 호스트 payload가 동일 런타임을 전달한다")
+	@DisplayName("GH436-INT003: 실제 gzip 부팅과 workflow가 시드 접근 거부 상태에서 조회 시도 없이 같은 런타임을 전달한다")
 	void terraformGzipAndBothDeliveryPaths() throws Exception {
 		run(ROTATION
 				+ """
 						boot = Sandbox("rendered-boot", existing=False)
 						existing = Sandbox("delivered-host", existing=False)
+						for host in (boot, existing):
+						    host.control["parameter_errors"] = dict.fromkeys(seed_suffixes, "AccessDenied")
+						    host.save()
 						existing_source, _ = boot_source(existing)
 						success(existing.host(existing_source))
+						assert_delivery_reads(existing.events(), True)
 						old_config = existing.effective(tls=True)
 						old_tls = existing.tls_files()
 						event_offset = len(existing.events())
@@ -1264,6 +1350,8 @@ class PushSecretDeploymentIntegrationTest {
 						assert sentinel.encode() not in gzip.decompress(compressed)
 						success(boot.host(source))
 						success(existing.workflow())
+						assert_delivery_reads(boot.events(), True)
+						assert_delivery_reads(existing.events()[event_offset:], False)
 						command = json.loads((existing.root / "payload.json").read_text())["commands"][0]
 						delivered = command.split("<<'PY_HOST'\\n", 1)[1].rsplit("PY_HOST", 1)[0]
 						tree = ast.parse(delivered)
@@ -1324,12 +1412,20 @@ class PushSecretDeploymentIntegrationTest {
 			    assert host.backup() != host.pair(), "setup did not create independent previous"
 			    return host
 
+			def rotation_hosts(name):
+			    yield prepared_rotation(name), False
+			    yield legacy_host("seed-" + name), True
+
 			def assert_rotation(host, original, image):
 			    observed = host.effective(tls=True)
 			    app = observed["services"]["app"]
 			    old_app = original["services"]["app"]["environment"]
 			    expected_fcm = json.dumps(json.loads(host.values[keys[4]]), ensure_ascii=False, separators=(",", ":"))
 			    expected = {**old_app, signing_key: host.values[signing_key], keys[4]: expected_fcm}
+			    if old_app.get(enabled) == "true":
+			        assert expected_fcm == old_app[keys[4]] and expected[signing_key] == old_app[signing_key]
+			        expected = {**{k: v for k, v in old_app.items() if k not in retired}, enabled: "false"}
+			        assert_clean_pair(host.pair())
 			    assert app["image"] == image and app["environment"] == expected, "wrong effective app or image"
 			    assert observed["services"]["db"] == original["services"]["db"], "DB configuration changed"
 
@@ -1358,9 +1454,21 @@ class PushSecretDeploymentIntegrationTest {
 			""";
 
 	@Test
-	@DisplayName("GH429-INT002: 서명 키와 FCM 자격 증명 중 하나라도 바뀌면 health 후 보관 세트를 제거한다")
+	@DisplayName("GH436-INT004: 폐기 키 하나 또는 서명·FCM 변경만으로도 health 후 previous와 pending을 순서대로 지운다")
 	void rotationClearsBothSlotsAfterHealth() throws Exception {
 		run(ROTATION + """
+				for index, key in enumerate(retired):
+				    host = legacy_host("single-" + key, selected=(key,), previous=index != 0)
+				    before = host.effective(tls=True)
+				    assert slots(host)[0].exists() == (index != 0) and not slots(host)[1].exists()
+				    success(host.deploy(image_b))
+				    assert_rotation(host, before, image_b)
+				    assert_running_pair(host)
+				    assert not any(path.exists() for path in slots(host)), key
+				    ordered = [event[1] if event[0] == "unlink" else "health" for event in host.events()
+				               if event[0] == "unlink" or (event[0] == "curl" and "--resolve" not in event)]
+				    assert ordered == ["health", "previous.json", "pending.json"], key
+				    host.safe_files()
 				for sign, fcm in ((True, False), (False, True), (True, True), (False, False)):
 				    host = prepared_rotation("rotation-" + str(sign) + "-" + str(fcm))
 				    previous, pending = slots(host)
@@ -1386,38 +1494,38 @@ class PushSecretDeploymentIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("GH429-INT003: 조회·검증·pull 실패는 게시나 실행 앱 재생성 전에 멈춘다")
+	@DisplayName("GH436-INT006: 시드 종료·서명 회전 중 조회·검증·pull 실패는 게시나 실행 앱 재생성 전에 멈춘다")
 	void rotationPrepublishFailuresKeepPublishedState() throws Exception {
 		run(ROTATION + """
-				for index, (controls, stage) in enumerate((
-				        ({"parameter_errors": {signing_suffix: "AccessDenied"}}, "secrets"),
-				        ({"responses": {signing_suffix: {"Parameter": {"Value": "too-short"}}}}, "secrets"),
-				        ({"docker_failure": "pull"}, "pull"))):
-				    host = prepared_rotation("prepublish-" + str(index))
+				def reject(host, seed, controls, stage):
 				    before, backup, config = host.pair(), host.backup(), host.effective(tls=True)
 				    starts, running = host.docker_tail("up"), running_app(host)
-				    set_rotation(host)
+				    if not seed:
+				        set_rotation(host)
 				    host.control.update(controls)
 				    failure(host.deploy(image_c), stage)
 				    assert host.pair() == before and host.backup() == backup and not slots(host)[1].exists()
 				    assert host.effective(tls=True) == config and running_app(host) == running
 				    assert host.docker_tail("up") == starts
 				    host.safe_files()
+				for index, (controls, stage) in enumerate((
+				        ({"parameter_errors": {signing_suffix: "AccessDenied"}}, "secrets"),
+				        ({"responses": {signing_suffix: {"Parameter": {"Value": "too-short"}}}}, "secrets"),
+				        ({"docker_failure": "pull"}, "pull"))):
+				    for host, seed in rotation_hosts("prepublish-" + str(index)):
+				        reject(host, seed, controls, stage)
 				""");
 	}
 
 	@Test
-	@DisplayName("GH429-INT004: 게시 중단과 start·health 실패는 공란 재시도를 막고 pending의 게시 전 앱을 복구한다")
+	@DisplayName("GH436-INT006: 게시 중단과 start·health 실패는 공란 재시도를 막고 pending의 게시 전 앱을 복구한다")
 	void rotationBeforeHealthRecoversPendingPair() throws Exception {
 		run(ROTATION + """
-				for controls, stage in (
-				        ({"crash_after_rename": "next/.env"}, "interrupted"),
-				        ({"docker_failure": "up"}, "start"),
-				        ({"health_failure": True}, "health")):
-				    host = prepared_rotation("recovery-" + stage)
+				def interrupt(host, seed, controls, stage):
 				    original, config = host.pair(), host.effective(tls=True)
 				    before_app, backup = running_app(host), host.backup()
-				    set_rotation(host)
+				    if not seed:
+				        set_rotation(host)
 				    host.control.update(controls)
 				    result = host.deploy(image_c)
 				    if stage == "interrupted":
@@ -1430,25 +1538,33 @@ class PushSecretDeploymentIntegrationTest {
 				    for key in controls:
 				        del host.control[key]
 				    offset, starts = len(host.events()), host.docker_tail("up")
+				    assert json.loads(slots(host)[1].read_text()) == original != backup
 				    failure(host.deploy(image_c), "recovery")
 				    assert not parameter_reads(host.events()[offset:]) and host.docker_tail("up") == starts
+				    assert host.backup() == backup
 				    recover_rotation(host, original, config)
+				for controls, stage in (
+				        ({"crash_after_rename": "next/.env"}, "interrupted"),
+				        ({"docker_failure": "up"}, "start"),
+				        ({"health_failure": True}, "health")):
+				    for host, seed in rotation_hosts("recovery-" + stage):
+				        interrupt(host, seed, controls, stage)
 				""");
 	}
 
 	@Test
-	@DisplayName("GH429-INT005: previous·pending 삭제 실패나 삭제 사이 중단은 회전 성공을 반환하지 않는다")
+	@DisplayName("GH436-INT007: 시드 종료·서명 회전 후 슬롯 삭제 실패나 중단은 새 앱과 복구용 pending을 남긴다")
 	void rotationCleanupFailuresKeepPendingRecovery() throws Exception {
 		run(ROTATION + """
-				for control, name in (("unlink_failure", "previous.json"), ("crash_after_unlink", "previous.json"),
-				                      ("unlink_failure", "pending.json")):
-				    host = prepared_rotation(control + "-" + name)
+				def interrupt_cleanup(host, seed, control, name):
 				    previous, pending = slots(host)
 				    original, config, backup = host.pair(), host.effective(tls=True), previous.read_bytes()
 				    offset = len(host.events())
-				    set_rotation(host)
+				    if not seed:
+				        set_rotation(host)
 				    host.control[control] = name
-				    result = host.deploy(image_c)
+				    target = image_b if seed else image_c
+				    result = host.deploy(target)
 				    if control == "crash_after_unlink":
 				        assert result.returncode == 91, "cleanup was not interrupted"
 				    else:
@@ -1462,62 +1578,71 @@ class PushSecretDeploymentIntegrationTest {
 				    previous_kept = (control, name) == ("unlink_failure", "previous.json")
 				    assert (previous.read_bytes() if previous.exists() else None) == (backup if previous_kept else None)
 				    assert pending.is_file()
-				    assert_rotation(host, config, image_c)
+				    assert_rotation(host, config, target)
 				    assert_running_pair(host)
 				    del host.control[control]
 				    recover_rotation(host, original, config)
+				for control, name in (("unlink_failure", "previous.json"), ("crash_after_unlink", "previous.json"),
+				                      ("unlink_failure", "pending.json")):
+				    for host, seed in rotation_hosts(control + "-" + name):
+				        interrupt_cleanup(host, seed, control, name)
 				""");
 	}
 
 	@Test
-	@DisplayName("GH429-INT006: 회전 뒤 같은 SHA는 새 구성만 쓰며 구 이미지가 없으면 새 값으로 전진 복구한다")
+	@DisplayName("GH436-INT005: 시드 종료·서명 회전 뒤 같은 SHA는 새 쌍만 쓰며 다음 이미지의 백업도 깨끗하다")
 	void completedRotationOnlyAllowsNewPair() throws Exception {
 		run(ROTATION + """
-				host = prepared_rotation("forward")
-				before = host.effective(tls=True)
-				set_rotation(host)
-				success(host.deploy(image_b))
-				rotated = host.pair()
-				assert_rotation(host, before, image_b)
-				assert not any(path.exists() for path in slots(host))
-				host.control["aws_failure"] = True
-				offset = len(host.events())
-				success(host.deploy(image_b, rollback=True))
-				assert host.pair() == rotated
-				assert_running_pair(host)
-				assert not any(path.exists() for path in slots(host))
-				starts = host.docker_tail("up")
-				failure(host.deploy(image_a, rollback=True), "secrets")
-				assert not parameter_reads(host.events()[offset:])
-				assert host.docker_tail("up") == starts and host.pair() == rotated
-				host.control["aws_failure"] = False
-				success(host.deploy(image_b))
-				assert host.pair() == rotated and not any(path.exists() for path in slots(host))
-				success(host.deploy(image_d))
-				assert_rotation(host, before, image_d)
-				assert_running_pair(host)
-				assert host.backup() == rotated
-				assert all(marker not in slots(host)[0].read_text() for marker in (signing_old, fcm_old_marker))
+				for host, seed in rotation_hosts("forward"):
+				    before = host.effective(tls=True)
+				    if not seed:
+				        set_rotation(host)
+				    success(host.deploy(image_b))
+				    rotated = host.pair()
+				    assert_rotation(host, before, image_b)
+				    assert not any(path.exists() for path in slots(host))
+				    host.control["aws_failure"] = True
+				    offset = len(host.events())
+				    success(host.deploy(image_b, rollback=True))
+				    assert host.pair() == rotated
+				    assert_running_pair(host)
+				    assert not any(path.exists() for path in slots(host))
+				    starts = host.docker_tail("up")
+				    failure(host.deploy(image_a, rollback=True), "secrets")
+				    assert not parameter_reads(host.events()[offset:])
+				    assert host.docker_tail("up") == starts and host.pair() == rotated
+				    host.control["aws_failure"] = False
+				    success(host.deploy(image_b))
+				    assert host.pair() == rotated and not any(path.exists() for path in slots(host))
+				    success(host.deploy(image_d))
+				    assert_rotation(host, before, image_d)
+				    assert_running_pair(host)
+				    assert host.backup() == rotated
+				    assert_clean_pair(host.backup())
+				    if not seed:
+				        assert all(marker not in slots(host)[0].read_text() for marker in (signing_old, fcm_old_marker))
 				""");
 	}
 
 	@Test
-	@DisplayName("GH429-INT007: TLS만 실패하면 새 앱을 유지하고, runtime 잠금 경합은 게시 전에 거절한다")
+	@DisplayName("GH436-INT008: TLS만 실패하면 시드 없는 새 앱을 유지하고, runtime 잠금 경합은 게시 전에 거절한다")
 	void rotationTlsFailureAndLockContention() throws Exception {
 		run(ROTATION + """
-				host = prepared_rotation("rotation-tls")
-				before = host.effective(tls=True)
-				set_rotation(host)
-				host.plan_probes(default="fail")
-				result = host.deploy(image_c)
-				failure(result, "tls")
-				assert "runtime complete OK" not in result.stdout and not any(path.exists() for path in slots(host))
-				assert_rotation(host, before, image_c)
-				assert_running_pair(host)
-				rotated = host.pair()
-				host.plan_probes()
-				success(host.deploy(image_c))
-				assert host.pair() == rotated and not any(path.exists() for path in slots(host))
+				for host, seed in rotation_hosts("rotation-tls"):
+				    before = host.effective(tls=True)
+				    if not seed:
+				        set_rotation(host)
+				    host.plan_probes(default="fail")
+				    result = host.deploy(image_c)
+				    failure(result, "tls")
+				    assert "runtime complete OK" not in result.stdout and not any(path.exists() for path in slots(host))
+				    assert_rotation(host, before, image_c)
+				    assert_running_pair(host)
+				    host.safe_files()
+				    rotated = host.pair()
+				    host.plan_probes()
+				    success(host.deploy(image_c))
+				    assert host.pair() == rotated and not any(path.exists() for path in slots(host))
 
 				locked = prepared_rotation("rotation-lock")
 				old_pair, old_backup, old_config = locked.pair(), locked.backup(), locked.effective(tls=True)
@@ -1536,24 +1661,30 @@ class PushSecretDeploymentIntegrationTest {
 	}
 
 	@Test
-	@DisplayName("GH429-INT008: 정상·실패·비상 복구의 진단과 전달 payload에 구·신 값이 남지 않는다")
+	@DisplayName("GH436-INT008: 정상·실패·비상 복구의 진단과 전달 payload에 구 시드와 서명·FCM 값이 남지 않는다")
 	void rotationInputsDoNotLeakAcrossDeliveryAndRecovery() throws Exception {
-		run(ROTATION + """
-				host = prepared_rotation("redacted-rotation")
-				set_rotation(host)
-				_, compressed = boot_source(host)
-				markers = (signing_old, signing_new, fcm_old_marker, fcm_new_marker)
-				assert all(marker.encode() not in gzip.decompress(compressed) for marker in markers), "boot leak"
-				host.control["health_failure"] = True
-				result = host.workflow(image_c)
-				assert result.returncode == 1 and "runtime health FAILED" in (host.root / "remote-output").read_text()
-				host.control["health_failure"] = False
-				saved_reads = parameter_reads(host.events())
-				success(host.workflow(image_b, inputs={"REQUESTED_IMAGE_SHA": "b" * 40}))
-				assert parameter_reads(host.events()) == saved_reads
-				success(host.workflow(image_c))
-				assert not any(path.exists() for path in slots(host))
-				""");
+		run(ROTATION
+				+ """
+						for host, seed in rotation_hosts("redacted-rotation"):
+						    if not seed:
+						        set_rotation(host)
+						    _, compressed = boot_source(host)
+						    markers = (signing_old, signing_new, fcm_old_marker, fcm_new_marker, *seed_markers)
+						    assert all(marker.encode() not in gzip.decompress(compressed) for marker in markers), "boot leak"
+						    original = host.pair()
+						    host.control["health_failure"] = True
+						    result = host.workflow(image_c)
+						    assert result.returncode == 1 and "runtime health FAILED" in (host.root / "remote-output").read_text()
+						    host.control["health_failure"] = False
+						    saved_reads = parameter_reads(host.events())
+						    success(host.workflow(image_b, inputs={"REQUESTED_IMAGE_SHA": "b" * 40}))
+						    assert parameter_reads(host.events()) == saved_reads and host.pair() == original
+						    assert_running_pair(host)
+						    success(host.workflow(image_c))
+						    assert not any(path.exists() for path in slots(host))
+						    host.assert_push()
+						    assert_running_pair(host)
+						""");
 	}
 
 	@Test
@@ -2143,9 +2274,86 @@ class PushSecretDeploymentIntegrationTest {
 				""");
 	}
 
+	// TF-002: 인용 문자열과 주석을 먼저 구분하고, 괄호 안의 자식은 부모의 직접 선언에서 분리한다.
+	private static final String HCL_BLOCKS = """
+			import re
+			from pathlib import Path
+
+			token = re.compile(r'"(?:\\\\.|[^"\\\\\\n])*"|#[^\\n]*|//[^\\n]*|/\\*.*?\\*/|/\\*|\\*/|[\\w.-]+|.', re.S)
+			closing = {"{": "}", "[": "]", "(": ")"}
+			def statements(text):
+			    stack = []
+			    rows, row = [], []
+			    for part in token.findall(text + "\\n"):
+			        assert part not in ('"', '/*', '*/'), "unterminated HCL string or comment"
+			        if part.startswith(("#", "//", "/*")) or part in " \\t\\r":
+			            continue
+			        if part in closing:
+			            stack.append((part, rows, row))
+			            rows, row = [], []
+			        elif part in closing.values():
+			            assert stack and closing[stack[-1][0]] == part, "unbalanced HCL"
+			            children = rows + ([row] if row else [])
+			            opener, rows, row = stack.pop()
+			            row.append((opener, children))
+			        elif part == "\\n":
+			            if row:
+			                rows.append(row)
+			                row = []
+			        else:
+			            row.append(part)
+			    assert not stack, "unclosed HCL block"
+			    return rows
+
+			def block(rows, *header):
+			    matches = [row[len(header):] for row in rows if row[:len(header)] == list(header)]
+			    assert len(matches) == 1, header
+			    group, = matches[0]
+			    assert isinstance(group, tuple) and group[0] == "{", header
+			    return group[1]
+
+			def value(rows, key):
+			    matches = [row[1:] for row in rows if row[0] == key]
+			    assert len(matches) == 1 and matches[0][:1] == ["="], key
+			    return matches[0][1:]
+			""";
+
+	@Test
+	@DisplayName("GH436-TF002: 실제 root의 SSM ARN 12개·두 OTP 삭제 보호와 instance 정책 부착을 검증한다")
+	void terraformParameterWiringAndOtpProtection() throws Exception {
+		runPython(HCL_BLOCKS + """
+				root = statements(Path("infra/environments/dev/test-server/main.tf").read_text())
+				module = statements(Path("infra/modules/app-server/main.tf").read_text())
+				for label in ('"operator_otp_current_key_id"', '"operator_otp_current_key"'):
+				    resource = block(root, "resource", '"aws_ssm_parameter"', label)
+				    assert value(block(resource, "lifecycle"), "prevent_destroy") == ["true"], label
+
+				server = block(root, "module", '"app_server"')
+				assert value(server, "source") == ['"../../../modules/app-server"'], "app_server source"
+				group, = value(server, "ssm_parameter_arns")
+				assert isinstance(group, tuple) and group[0] == "[", "expected direct ARN list"
+				items = [part for row in group[1] for part in row]
+				assert all(part == "," for part in items[1::2]), "expected comma-separated references"
+				expected = {
+				    "db_password", "auth_token_secret", "push_token_current_key_id",
+				    "push_token_current_encryption_key", "push_token_fingerprint_key", "push_fcm_project_id",
+				    "push_fcm_credential_json", "coordinate_current_key_id", "coordinate_current_key",
+				    "operator_otp_current_key_id", "operator_otp_current_key", "tls_domain"}
+				assert len(items[::2]) == 12 and set(items[::2]) == {
+				    "aws_ssm_parameter." + name + ".arn" for name in expected}, "root SSM references"
+				policy = block(module, "resource", '"aws_iam_role_policy"', '"instance"')
+				assert value(policy, "role") == ["aws_iam_role.instance.id"], "instance role"
+				assert value(policy, "policy") == ["data.aws_iam_policy_document.instance_permissions.json"], "policy"
+				""");
+	}
+
 	private void run(String scenario) throws Exception {
+		runPython(SANDBOX + scenario);
+	}
+
+	private void runPython(String script) throws Exception {
 		Path output = temporary.resolve("python-output");
-		ProcessBuilder builder = new ProcessBuilder("python3", "-c", SANDBOX + scenario, temporary.toString());
+		ProcessBuilder builder = new ProcessBuilder("python3", "-c", script, temporary.toString());
 		String path = builder.environment().get("PATH");
 		String compose = builder.environment().get("QELLO_TEST_COMPOSE");
 		builder.environment().clear();

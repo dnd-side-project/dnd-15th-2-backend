@@ -157,28 +157,21 @@ COORDINATE_KEYS = ("QELLO_COORDINATE_CURRENT_KEY_ID", "QELLO_COORDINATE_CURRENT_
 COORDINATE_SUFFIXES = ("coordinate-current-key-id", "coordinate-current-key")
 OPERATOR_OTP_KEYS = ("QELLO_OPERATOR_OTP_CURRENT_KEY_ID", "QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64")
 OPERATOR_OTP_SUFFIXES = ("operator-otp-current-key-id", "operator-otp-current-key")
-OPERATOR_SEED_KEYS = (
+RETIRED_SEED_KEYS = frozenset((
     "QELLO_AUTH_OPERATOR_SEED_LOGIN_ID",
     "QELLO_AUTH_OPERATOR_SEED_PASSWORD",
     "QELLO_AUTH_OPERATOR_SEED_TOTP_SECRET",
-)
-OPERATOR_SEED_SUFFIXES = ("operator-seed-login-id", "operator-seed-password", "operator-seed-totp-secret")
-# 비밀이 아닌 시드 값은 SSM이 아니라 runtime이 직접 넣는다. 신규 부팅과 기존 호스트 배포가 같은 구간을 쓰고
-# 배포 경로의 settings에는 defaults가 없기 때문이다. D-11에서는 #427 정상 배포와 교체한 네 입력의
-# SSM 반영·대조가 끝날 때까지 배포와 새 부팅을 동결한다. 시드 비활성화는 D-9 3단계에서 별도 승인한다.
-OPERATOR_SEED_CONSTANTS = {
-    "QELLO_AUTH_OPERATOR_SEED_ENABLED": "true",
-    "QELLO_AUTH_OPERATOR_SEED_NICKNAME": "qello-operator",
-    "QELLO_AUTH_OPERATOR_SEED_COARSE_REGION_CODE": "KR",
-    "QELLO_AUTH_OPERATOR_SEED_LOCALE": "ko-KR",
-    "QELLO_AUTH_OPERATOR_SEED_TIMEZONE": "Asia/Seoul",
-}
+    "QELLO_AUTH_OPERATOR_SEED_NICKNAME",
+    "QELLO_AUTH_OPERATOR_SEED_COARSE_REGION_CODE",
+    "QELLO_AUTH_OPERATOR_SEED_LOCALE",
+    "QELLO_AUTH_OPERATOR_SEED_TIMEZONE",
+))
+SEED_ENABLED_KEY = "QELLO_AUTH_OPERATOR_SEED_ENABLED"
 AUTH_KEY = "QELLO_AUTH_ACCESS_TOKEN_SECRET"
-OVERRIDE_KEYS = PUSH_KEYS + COORDINATE_KEYS + OPERATOR_OTP_KEYS + OPERATOR_SEED_KEYS
+OVERRIDE_KEYS = PUSH_KEYS + COORDINATE_KEYS + OPERATOR_OTP_KEYS
 PARAMETER_KEYS = OVERRIDE_KEYS + (AUTH_KEY,)
-PARAMETER_SUFFIXES = SUFFIXES + COORDINATE_SUFFIXES + OPERATOR_OTP_SUFFIXES + OPERATOR_SEED_SUFFIXES + ("auth-token-secret",)
-RUNTIME_KEYS = OVERRIDE_KEYS + tuple(OPERATOR_SEED_CONSTANTS)
-BASE32_ALPHABET = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz234567")
+PARAMETER_SUFFIXES = SUFFIXES + COORDINATE_SUFFIXES + OPERATOR_OTP_SUFFIXES + ("auth-token-secret",)
+RUNTIME_KEYS = OVERRIDE_KEYS + (SEED_ENABLED_KEY,)
 # TLS 종단 Caddy(D-7). app의 RUNTIME_KEYS와 섞지 않고 별도 파일 세트로 다룬다.
 # 태그와 linux/amd64를 포함한 매니페스트 리스트 digest를 함께 고정한다.
 CADDY_IMAGE = "public.ecr.aws/docker/library/caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b"
@@ -263,14 +256,17 @@ def dotenv(value):
     return "'" + value.replace("'", "\\'") + "'"
 
 
+# 무관한 multiline 값 내부의 KEY= 행까지 지우지 않도록 전체 할당을 읽는다.
+DOTENV_ASSIGNMENT = re.compile(
+    r"""^[ \t]*(?:export[ \t]+)?([\w.\[\]]+)[ \t]*[=:][ \t]*"""
+    r"""(?:'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|[^\r\n]*)[^\r\n]*(?:\r?\n|$)""",
+    re.MULTILINE,
+)
+
+
 def update_env(original, values):
-    # 무관한 multiline 값 내부의 KEY= 행까지 지우지 않도록 전체 할당을 읽는다.
-    assignment = re.compile(
-        r"""^[ \t]*(?:export[ \t]+)?([\w.\[\]]+)[ \t]*[=:][ \t]*"""
-        r"""(?:'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|[^\r\n]*)[^\r\n]*(?:\r?\n|$)""",
-        re.MULTILINE,
-    )
-    preserved = assignment.sub(lambda match: "" if match[1] in values else match[0], original)
+    removed = values.keys() | RETIRED_SEED_KEYS
+    preserved = DOTENV_ASSIGNMENT.sub(lambda match: "" if match[1] in removed else match[0], original)
     return preserved + ("\n" if preserved and not preserved.endswith("\n") else "") + "".join(
         key + "=" + dotenv(value) + "\n" for key, value in values.items()
     )
@@ -331,35 +327,6 @@ def validate_operator_otp(values):
         raise ValueError()
     if any(raw == base64.b64decode(values[key], validate=True)
            for key in PUSH_KEYS[1:3] + COORDINATE_KEYS[1:]):
-        raise ValueError()
-
-
-def validate_operator_seed(values):
-    if any(not isinstance(values.get(key), str) or not values[key].strip() or "\0" in values[key]
-           for key in OPERATOR_SEED_KEYS):
-        raise ValueError()
-    login_id, password, secret = (values[key] for key in OPERATOR_SEED_KEYS)
-    # LoginId 규칙. Java String.length는 UTF-16 code unit 수이므로 같은 단위로 센다.
-    if login_id != login_id.strip() or login_id != login_id.lower() or len(login_id.encode("utf-16-le")) > 100:
-        raise ValueError()
-    # OperatorPasswordPolicy 규칙. 출력 가능 ASCII만 허용해 글자 수가 곧 바이트 수다.
-    if any(not " " <= char <= "~" for char in password) or len(password) > 72:
-        raise ValueError()
-    if password.lower() == login_id.lower():
-        raise ValueError()
-    types = sum((
-        any("A" <= char <= "Z" for char in password),
-        any("a" <= char <= "z" for char in password),
-        any("0" <= char <= "9" for char in password),
-        any(not char.isalnum() for char in password),
-    ))
-    if types < 2 or (types >= 3 and len(password) < 8) or (types == 2 and len(password) < 10):
-        raise ValueError()
-    # TotpSecret.fromBase32 규칙. RFC 4648 Base32, 대소문자 무시, 끝 padding 선택, 20바이트 이상.
-    body = secret.rstrip("=")
-    if not body or any(char not in BASE32_ALPHABET for char in body):
-        raise ValueError()
-    if len(base64.b32decode(body.upper() + "=" * (-len(body) % 8))) < 20:
         raise ValueError()
 
 
@@ -595,12 +562,11 @@ def deploy(settings):
                                                  for suffix in PARAMETER_SUFFIXES]))
             for key, name in names.items():
                 values[key] = ssm_value(settings["region"], name)
-            values.update(OPERATOR_SEED_CONSTANTS)
+            values[SEED_ENABLED_KEY] = "false"
             validate_auth(values)
             validate_push(values)
             validate_coordinate(values)
             validate_operator_otp(values)
-            validate_operator_seed(values)
             values["APP_IMAGE"] = image
             override = "services:\n  app:\n    environment:\n" + "".join(
                 "      " + key + ": $" + "{" + key + ":?required}\n" for key in RUNTIME_KEYS
@@ -621,16 +587,21 @@ def deploy(settings):
                 raise ValueError()
         else:
             app_env = app["environment"]
-            managed_keys = RUNTIME_KEYS + (AUTH_KEY,)
-            if any(app_env.get(key) != values[key] for key in managed_keys):
+            managed_keys = set(RUNTIME_KEYS) | {AUTH_KEY}
+            staged_env = (work / "next" / ".env").read_bytes().decode("utf-8")
+            if (any(app_env.get(key) != values[key] for key in managed_keys)
+                    or RETIRED_SEED_KEYS.intersection(app_env)
+                    or any(match[1] in RETIRED_SEED_KEYS for match in DOTENV_ASSIGNMENT.finditer(staged_env))):
                 raise ValueError()
             if old_config is not None:
                 old_app = old_config["services"]["app"]["environment"]
-                if any(app_env.get(key) != value for key, value in old_app.items() if key not in managed_keys):
+                replaced_keys = managed_keys | RETIRED_SEED_KEYS
+                if any(app_env.get(key) != value for key, value in old_app.items() if key not in replaced_keys):
                     raise ValueError()
                 if candidate_config["services"]["db"] != old_config["services"]["db"]:
                     raise ValueError()
-                rotating = any(old_app.get(key) != app_env[key] for key in (AUTH_KEY, PUSH_KEYS[4]))
+                rotating = bool(RETIRED_SEED_KEYS.intersection(old_app)) or any(
+                    old_app.get(key) != app_env[key] for key in (AUTH_KEY, PUSH_KEYS[4]))
             elif app_env.get("QELLO_DB_PASSWORD") != values["QELLO_DB_PASSWORD"]:
                 raise ValueError()
         stage = "pull"
@@ -667,7 +638,7 @@ def deploy(settings):
             raise ValueError()
         stage = "backup"
         if rotating:
-            # D-12 A: 새 앱은 이미 건강하다. 구 previous부터 지우고, 실패하면 pending만으로 복구한다.
+            # D-12/D-13: 건강한 새 앱을 유지하고 구 previous부터 지운다. 실패하면 pending이 복구 원본이다.
             stage = "rotation cleanup"
             app_committed = True
             previous.unlink(missing_ok=True)
@@ -735,9 +706,6 @@ sys.exit(deploy({
         "QELLO_COORDINATE_CURRENT_KEY_BASE64": ${jsonencode(coordinate_current_key_parameter_name)},
         "QELLO_OPERATOR_OTP_CURRENT_KEY_ID": ${jsonencode(operator_otp_current_key_id_parameter_name)},
         "QELLO_OPERATOR_OTP_CURRENT_KEY_BASE64": ${jsonencode(operator_otp_current_key_parameter_name)},
-        "QELLO_AUTH_OPERATOR_SEED_LOGIN_ID": ${jsonencode(operator_seed_login_id_parameter_name)},
-        "QELLO_AUTH_OPERATOR_SEED_PASSWORD": ${jsonencode(operator_seed_password_parameter_name)},
-        "QELLO_AUTH_OPERATOR_SEED_TOTP_SECRET": ${jsonencode(operator_seed_totp_secret_parameter_name)},
     },
 }))
 PY_RUNTIME

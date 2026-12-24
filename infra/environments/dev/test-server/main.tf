@@ -13,9 +13,6 @@ locals {
   coordinate_current_key_parameter_name            = "${local.ssm_parameter_path_prefix}/coordinate-current-key"
   operator_otp_current_key_id_parameter_name       = "${local.ssm_parameter_path_prefix}/operator-otp-current-key-id"
   operator_otp_current_key_parameter_name          = "${local.ssm_parameter_path_prefix}/operator-otp-current-key"
-  operator_seed_login_id_parameter_name            = "${local.ssm_parameter_path_prefix}/operator-seed-login-id"
-  operator_seed_password_parameter_name            = "${local.ssm_parameter_path_prefix}/operator-seed-password"
-  operator_seed_totp_secret_parameter_name         = "${local.ssm_parameter_path_prefix}/operator-seed-totp-secret"
   tls_domain_parameter_name                        = "${local.ssm_parameter_path_prefix}/tls-domain"
 }
 
@@ -195,7 +192,7 @@ resource "aws_ssm_parameter" "coordinate_current_key" {
   }
 }
 
-# D-9(#400): 운영자 OTP key는 prevent_destroy로 보호하고, 시드 비밀 3개는 최초 등록에만 쓰여 삭제 보호를 두지 않는다.
+# D-9(#400): 기존 운영자의 인증을 유지하려면 운영자 OTP key와 ID를 함께 보호해야 한다.
 resource "aws_ssm_parameter" "operator_otp_current_key_id" {
   name             = local.operator_otp_current_key_id_parameter_name
   type             = "SecureString"
@@ -226,39 +223,6 @@ resource "aws_ssm_parameter" "operator_otp_current_key" {
   lifecycle {
     prevent_destroy = true
   }
-}
-
-resource "aws_ssm_parameter" "operator_seed_login_id" {
-  name             = local.operator_seed_login_id_parameter_name
-  type             = "SecureString"
-  tier             = "Standard"
-  key_id           = "alias/aws/ssm"
-  value_wo         = var.operator_seed_login_id
-  value_wo_version = var.operator_seed_login_id_version
-
-  tags = var.tags
-}
-
-resource "aws_ssm_parameter" "operator_seed_password" {
-  name             = local.operator_seed_password_parameter_name
-  type             = "SecureString"
-  tier             = "Standard"
-  key_id           = "alias/aws/ssm"
-  value_wo         = var.operator_seed_password
-  value_wo_version = var.operator_seed_password_version
-
-  tags = var.tags
-}
-
-resource "aws_ssm_parameter" "operator_seed_totp_secret" {
-  name             = local.operator_seed_totp_secret_parameter_name
-  type             = "SecureString"
-  tier             = "Standard"
-  key_id           = "alias/aws/ssm"
-  value_wo         = var.operator_seed_totp_secret
-  value_wo_version = var.operator_seed_totp_secret_version
-
-  tags = var.tags
 }
 
 # D-7: TLS 종단 Caddy가 쓰는 호스트명이다. 비밀값은 아니지만 repository variable은 로그에서
@@ -309,9 +273,6 @@ module "app_server" {
     aws_ssm_parameter.coordinate_current_key.arn,
     aws_ssm_parameter.operator_otp_current_key_id.arn,
     aws_ssm_parameter.operator_otp_current_key.arn,
-    aws_ssm_parameter.operator_seed_login_id.arn,
-    aws_ssm_parameter.operator_seed_password.arn,
-    aws_ssm_parameter.operator_seed_totp_secret.arn,
     aws_ssm_parameter.tls_domain.arn,
   ]
   ssm_kms_key_arn                                  = data.aws_kms_alias.ssm_default.target_key_arn
@@ -326,9 +287,6 @@ module "app_server" {
   coordinate_current_key_parameter_name            = local.coordinate_current_key_parameter_name
   operator_otp_current_key_id_parameter_name       = local.operator_otp_current_key_id_parameter_name
   operator_otp_current_key_parameter_name          = local.operator_otp_current_key_parameter_name
-  operator_seed_login_id_parameter_name            = local.operator_seed_login_id_parameter_name
-  operator_seed_password_parameter_name            = local.operator_seed_password_parameter_name
-  operator_seed_totp_secret_parameter_name         = local.operator_seed_totp_secret_parameter_name
   tls_domain_parameter_name                        = local.tls_domain_parameter_name
 
   image_bucket_arn         = local.media_bucket_arn
