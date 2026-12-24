@@ -6,14 +6,15 @@ import java.util.Optional;
 
 import com.dnd.qello.app.domain.Notice;
 import com.dnd.qello.app.domain.VersionPolicy;
+import com.dnd.qello.terms.TermsRevision;
 
-public record BootstrapSnapshot(VersionPolicy versionPolicy, List<Notice> notices, TermsVersions termsVersions,
-		Optional<Instant> nextPopupBoundary) {
+public record BootstrapSnapshot(VersionPolicy versionPolicy, List<Notice> notices, CurrentTerms terms,
+		Optional<Instant> nextBoundary) {
 
 	public BootstrapSnapshot {
 		notices = List.copyOf(notices);
 	}
 
-	public record TermsVersions(String service, String privacy, String location) {
+	public record CurrentTerms(TermsRevision service, TermsRevision privacy, TermsRevision location) {
 	}
 }

@@ -18,9 +18,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 public interface AppBootstrapApiSpec {
 
 	@Operation(summary = "앱 시작 정보 조회", description = """
-			앱이 시작할 때 버전 정책, 지금 보여 줄 팝업 공지, 현재 약관 버전을 한 번에 조회합니다.
+			앱이 시작할 때 버전 정책, 지금 보여 줄 팝업 공지, 시행 중인 약관의 버전·시행 시각·본문 주소를 한 번에 조회합니다.
 
-			인증이 필요하지 않습니다. 플랫폼 정책이나 약관 버전이 설정되지 않았으면 해당 값은 null입니다.
+			인증이 필요하지 않습니다. 플랫폼 정책이 없거나 해당 약관이 아직 시행되지 않았으면 해당 값은 null입니다.
 			팝업은 시작 시각을 포함하고 종료 시각은 포함하지 않습니다.""")
 	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "앱 시작 정보를 조회했습니다.")
 	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "플랫폼을 지정하지 않았거나 IOS, ANDROID 중 하나가 아닙니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))

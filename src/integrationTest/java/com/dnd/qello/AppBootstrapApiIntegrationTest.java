@@ -3,6 +3,7 @@
  * Source scenario: TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE-INT-001
  * Source scenario: TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE-INT-003
  * Source scenario: TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE-INT-009
+ * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-INT-003
  */
 package com.dnd.qello;
 
@@ -48,8 +49,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import com.dnd.qello.app.repository.VersionPolicyRepository;
 import com.dnd.qello.app.service.BootstrapCache;
-import com.dnd.qello.auth.terms.TermsProperties;
-import com.dnd.qello.direction.consent.LocationConsentProperties;
+import com.dnd.qello.terms.TermsProperties;
+import com.dnd.qello.terms.TermsRevision;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -58,9 +59,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-		"qello.terms.service-current-version=service-405",
-		"qello.terms.privacy-current-version=privacy-405",
-		"qello.location.consent.current-terms-version=location-405",
+		"qello.terms.service[0].version=service-405",
+		"qello.terms.service[0].effective-at=2026-12-07T00:00:00Z",
+		"qello.terms.privacy[0].version=privacy-405",
+		"qello.terms.privacy[0].effective-at=2026-12-07T00:00:00Z",
+		"qello.terms.location[0].version=location-405",
+		"qello.terms.location[0].effective-at=2026-12-07T00:00:00Z",
+		"qello.terms.location[1].version=location-405-v2",
+		"qello.terms.location[1].effective-at=2026-12-08T09:00:30+09:00",
+		"qello.terms.location[1].url=https://terms.example/location/v2",
 		"qello.location.collection.enabled=false"
 })
 @ActiveProfiles("test")
@@ -69,10 +76,12 @@ class AppBootstrapApiIntegrationTest extends PostgisContainerIntegrationTestSupp
 
 	static final String PATH = "/api/v1/app/bootstrap";
 	private static final Instant NOW = Instant.parse("2026-12-08T00:00:00Z");
-	private static final Map<String, String> TERMS_KEYS = Map.of(
-			"SERVICE", "qello.terms.service-current-version",
-			"PRIVACY", "qello.terms.privacy-current-version",
-			"LOCATION", "qello.location.consent.current-terms-version");
+	private static final Instant FIRST_EFFECTIVE_AT = NOW.minusSeconds(86_400);
+	private static final Instant V2_AT = NOW.plusSeconds(30);
+	private static final Map<String, String> TERMS_PREFIXES = Map.of(
+			"SERVICE", "qello.terms.service[",
+			"PRIVACY", "qello.terms.privacy[",
+			"LOCATION", "qello.terms.location[");
 	private static final Map<String, String> EXPECTED_TERMS = Map.of(
 			"SERVICE", "service-405", "PRIVACY", "privacy-405", "LOCATION", "location-405");
 
@@ -144,7 +153,7 @@ class AppBootstrapApiIntegrationTest extends PostgisContainerIntegrationTestSupp
 		var body = response.getBody();
 		assertThat(body.at("/data/versionPolicy/minimumSupportedVersion").textValue()).isEqualTo("1.9.0");
 		assertThat(body.at("/data/notices/0/id").asLong()).isEqualTo(popup);
-		assertTerms(body.at("/data/termsVersions"), null);
+		assertTerms(body.path("data"), null);
 		System.out.printf("INT-001 GET %s?platform=IOS → %s%nContent-Type: %s%n%s%n", PATH, response.getStatusCode(),
 				response.getHeaders().getContentType(), body);
 	}
@@ -179,17 +188,34 @@ class AppBootstrapApiIntegrationTest extends PostgisContainerIntegrationTestSupp
 	}
 
 	@Test
-	@DisplayName("INT-009: 세 약관 설정값을 서로 바꾸지 않고 그대로 보낸다")
-	void publishesConfiguredTermsVersions(@Autowired TermsProperties terms,
-			@Autowired LocationConsentProperties location) {
-		assertThat(terms.serviceCurrentVersion()).isEqualTo("service-405");
-		assertThat(terms.privacyCurrentVersion()).isEqualTo("privacy-405");
-		assertThat(location.currentTermsVersion()).isEqualTo("location-405");
-		assertTerms(bootstrap("IOS").path("termsVersions"), null);
+	@DisplayName("INT-003: TTL과 다음 팝업 경계보다 먼저 시행되면 캐시된 두 약관 필드가 정각에 함께 바뀐다")
+	void switchesTermsAtEffectiveInstant() {
+		insertNotice(45, 55, true, true);
+		clock.set(V2_AT.minusSeconds(1));
+		JsonNode before = bootstrap("IOS");
+		assertThat(before.at("/terms/LOCATION/version").asText()).isEqualTo("location-405");
+		assertThat(before.at("/terms/LOCATION/url").isNull()).isTrue();
+		assertThat(before.at("/termsVersions/LOCATION").asText()).isEqualTo("location-405");
+
+		clock.set(V2_AT);
+		JsonNode after = bootstrap("IOS");
+		assertThat(after.at("/terms/LOCATION/version").asText()).isEqualTo("location-405-v2");
+		assertThat(after.at("/terms/LOCATION/effectiveAt").asText()).isEqualTo(V2_AT.toString());
+		assertThat(after.at("/terms/LOCATION/url").asText()).isEqualTo("https://terms.example/location/v2");
+		assertThat(after.at("/termsVersions/LOCATION").asText()).isEqualTo("location-405-v2");
 	}
 
 	@Test
-	@DisplayName("INT-009: 기본 프로필의 실제 YAML은 세 약관 빈 버전을 모두 null로 바인딩한다")
+	@DisplayName("INT-009: 세 약관 설정값을 서로 바꾸지 않고 그대로 보낸다")
+	void publishesConfiguredTermsVersions(@Autowired TermsProperties terms) {
+		assertThat(terms.serviceSchedule().currentAt(NOW)).map(TermsRevision::version).contains("service-405");
+		assertThat(terms.privacySchedule().currentAt(NOW)).map(TermsRevision::version).contains("privacy-405");
+		assertThat(terms.locationSchedule().currentAt(NOW)).map(TermsRevision::version).contains("location-405");
+		assertTerms(bootstrap("IOS"), null);
+	}
+
+	@Test
+	@DisplayName("INT-009: 기본 프로필의 실제 YAML은 세 약관 모두 빈 일정으로 바인딩한다")
 	void bindsUnpublishedDefaults() {
 		new ApplicationContextRunner()
 				.withInitializer(new ConfigDataApplicationContextInitializer())
@@ -197,13 +223,13 @@ class AppBootstrapApiIntegrationTest extends PostgisContainerIntegrationTestSupp
 				.withUserConfiguration(DefaultTermsBinding.class)
 				.run(context -> {
 					var terms = context.getBean(TermsProperties.class);
-					assertThat(terms.serviceCurrentVersion()).isNull();
-					assertThat(terms.privacyCurrentVersion()).isNull();
-					assertThat(context.getBean(LocationConsentProperties.class).currentTermsVersion()).isNull();
+					assertThat(terms.serviceSchedule().revisions()).isEmpty();
+					assertThat(terms.privacySchedule().revisions()).isEmpty();
+					assertThat(terms.locationSchedule().revisions()).isEmpty();
 				});
 	}
 
-	@EnableConfigurationProperties({TermsProperties.class, LocationConsentProperties.class})
+	@EnableConfigurationProperties(TermsProperties.class)
 	static class DefaultTermsBinding {
 	}
 
@@ -213,8 +239,8 @@ class AppBootstrapApiIntegrationTest extends PostgisContainerIntegrationTestSupp
 		@Test
 		@DisplayName("INT-009: 서비스 설정 없이 시작한 앱은 SERVICE만 null로 보낸다")
 		void serviceIsNull(@Autowired TestRestTemplate client, @Autowired TermsProperties terms) {
-			assertThat(terms.serviceCurrentVersion()).isNull();
-			assertTerms(bootstrap(client, "IOS").path("termsVersions"), "SERVICE");
+			assertThat(terms.serviceSchedule().revisions()).isEmpty();
+			assertTerms(bootstrap(client, "IOS"), "SERVICE");
 		}
 	}
 
@@ -224,8 +250,8 @@ class AppBootstrapApiIntegrationTest extends PostgisContainerIntegrationTestSupp
 		@Test
 		@DisplayName("INT-009: 개인정보 설정 없이 시작한 앱은 PRIVACY만 null로 보낸다")
 		void privacyIsNull(@Autowired TestRestTemplate client, @Autowired TermsProperties terms) {
-			assertThat(terms.privacyCurrentVersion()).isNull();
-			assertTerms(bootstrap(client, "IOS").path("termsVersions"), "PRIVACY");
+			assertThat(terms.privacySchedule().revisions()).isEmpty();
+			assertTerms(bootstrap(client, "IOS"), "PRIVACY");
 		}
 	}
 
@@ -234,64 +260,73 @@ class AppBootstrapApiIntegrationTest extends PostgisContainerIntegrationTestSupp
 	class MissingLocationTerms {
 		@Test
 		@DisplayName("INT-009: 위치 설정과 프로필 기본값 없이 시작한 앱은 LOCATION만 null로 보낸다")
-		void locationIsNull(@Autowired TestRestTemplate client, @Autowired LocationConsentProperties location) {
-			assertThat(location.currentTermsVersion()).isNull();
-			assertTerms(bootstrap(client, "IOS").path("termsVersions"), "LOCATION");
+		void locationIsNull(@Autowired TestRestTemplate client, @Autowired TermsProperties terms) {
+			assertThat(terms.locationSchedule().revisions()).isEmpty();
+			assertTerms(bootstrap(client, "IOS"), "LOCATION");
 		}
 	}
 
-	static class WithoutService extends OmitTermsVersion {
+	static class WithoutService extends OmitTermsList {
 		WithoutService() {
 			super("SERVICE");
 		}
 	}
 
-	static class WithoutPrivacy extends OmitTermsVersion {
+	static class WithoutPrivacy extends OmitTermsList {
 		WithoutPrivacy() {
 			super("PRIVACY");
 		}
 	}
 
-	static class WithoutLocation extends OmitTermsVersion {
+	static class WithoutLocation extends OmitTermsList {
 		WithoutLocation() {
 			super("LOCATION");
 		}
 	}
 
-	private abstract static class OmitTermsVersion
+	private abstract static class OmitTermsList
 			implements
 				ApplicationContextInitializer<ConfigurableApplicationContext> {
-		private final String property;
+		private final String prefix;
 
-		OmitTermsVersion(String key) {
-			this.property = TERMS_KEYS.get(key);
+		OmitTermsList(String key) {
+			this.prefix = TERMS_PREFIXES.get(key);
 		}
 
 		@Override
 		public void initialize(ConfigurableApplicationContext context) {
 			var sources = context.getEnvironment().getPropertySources();
 			for (PropertySource<?> source : sources) {
-				if (source instanceof MapPropertySource map && map.getSource().containsKey(property)) {
+				if (source instanceof MapPropertySource map) {
 					var replacement = new LinkedHashMap<String, Object>();
 					for (String key : map.getPropertyNames()) {
-						if (!property.equals(key)) {
+						if (!key.startsWith(prefix)) {
 							replacement.put(key, map.getProperty(key));
 						}
 					}
-					sources.replace(source.getName(), new MapPropertySource(source.getName(), replacement));
+					if (replacement.size() != map.getSource().size()) {
+						sources.replace(source.getName(), new MapPropertySource(source.getName(), replacement));
+					}
 				}
 			}
 		}
 	}
 
 	private static void assertTerms(JsonNode result, String missingKey) {
-		assertThat(result.size()).isEqualTo(3);
+		JsonNode versions = result.path("termsVersions");
+		JsonNode terms = result.path("terms");
+		assertThat(versions.size()).isEqualTo(3);
+		assertThat(terms.size()).isEqualTo(3);
 		EXPECTED_TERMS.forEach((key, value) -> {
-			JsonNode node = result.path(key);
+			JsonNode entry = terms.path(key);
 			if (key.equals(missingKey)) {
-				assertThat(node.isNull()).as(key).isTrue();
+				assertThat(versions.path(key).isNull()).as(key).isTrue();
+				assertThat(entry.isNull()).as(key).isTrue();
 			} else {
-				assertThat(node.textValue()).as(key).isEqualTo(value);
+				assertThat(versions.path(key).textValue()).as(key).isEqualTo(value);
+				assertThat(entry.path("version").textValue()).as(key).isEqualTo(value);
+				assertThat(entry.path("effectiveAt").textValue()).as(key).isEqualTo(FIRST_EFFECTIVE_AT.toString());
+				assertThat(entry.path("url").isNull()).as(key).isTrue();
 			}
 		});
 	}
@@ -349,7 +384,7 @@ class AppBootstrapApiIntegrationTest extends PostgisContainerIntegrationTestSupp
 	}
 
 	static final class AdjustableClock extends Clock {
-		private final AtomicReference<Instant> current = new AtomicReference<>(Instant.now());
+		private final AtomicReference<Instant> current = new AtomicReference<>(NOW);
 
 		void set(Instant value) {
 			current.set(value);

@@ -15,6 +15,7 @@
  * Extended at: 2026-12-04T03:10:25+09:00
  * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-INT-013
  * Source scenario: TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE-INT-010 (added 2026-12-08T21:53:21+09:00)
+ * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-INT-006
  */
 package com.dnd.qello;
 
@@ -153,7 +154,7 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 				.endsWith("/ApiErrorResponse");
 		JsonNode envelope = resolveSchema(spec, bootstrap.at("/responses/200/content/application~1json/schema"));
 		JsonNode data = resolveSchema(spec, envelope.at("/properties/data"));
-		assertThat(fieldNames(data)).containsExactlyInAnyOrder("versionPolicy", "notices", "termsVersions");
+		assertThat(fieldNames(data)).containsExactlyInAnyOrder("versionPolicy", "notices", "termsVersions", "terms");
 		assertThat(data.at("/required").toString()).contains("versionPolicy", "notices", "termsVersions");
 		JsonNode policy = data.at("/properties/versionPolicy");
 		assertThat(policy.has("$ref")).isFalse();
@@ -165,6 +166,27 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 		assertThat(fieldNames(terms)).containsExactlyInAnyOrder("SERVICE", "PRIVACY", "LOCATION");
 		terms.path("properties").forEach(schema -> assertThat(allowsNull(schema)).isTrue());
 		assertOperatorAppContract(spec);
+	}
+
+	@Test
+	@DisplayName("INT-006: bootstrap 명세는 필수 약관 상세와 약관별 null 및 URL null을 문서화한다")
+	void documentsBootstrapTermsDetails() throws Exception {
+		JsonNode spec = objectMapper.readTree(fetchSpecification());
+		JsonNode bootstrap = operation(spec, "/api/v1/app/bootstrap", "get");
+		JsonNode envelope = resolveSchema(spec, bootstrap.at("/responses/200/content/application~1json/schema"));
+		JsonNode data = resolveSchema(spec, envelope.at("/properties/data"));
+		assertThat(requiredFields(data)).contains("terms");
+		JsonNode terms = resolveSchema(spec, data.at("/properties/terms"));
+		assertThat(fieldNames(terms)).containsExactlyInAnyOrder("SERVICE", "PRIVACY", "LOCATION");
+		assertThat(requiredFields(terms)).containsExactlyInAnyOrder("SERVICE", "PRIVACY", "LOCATION");
+		for (String field : List.of("SERVICE", "PRIVACY", "LOCATION")) {
+			JsonNode revision = resolveSchema(spec, terms.at("/properties/" + field));
+			assertThat(allowsNull(revision)).as(field).isTrue();
+			assertThat(fieldNames(revision)).containsExactlyInAnyOrder("version", "effectiveAt", "url");
+			assertThat(requiredFields(revision)).containsExactlyInAnyOrder("version", "effectiveAt", "url");
+			assertThat(revision.at("/properties/effectiveAt/format").asText()).isEqualTo("date-time");
+			assertThat(allowsNull(revision.at("/properties/url"))).isTrue();
+		}
 	}
 
 	private void assertOperatorAppContract(JsonNode spec) {

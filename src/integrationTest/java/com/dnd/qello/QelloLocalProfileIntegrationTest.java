@@ -9,6 +9,8 @@
  */
 package com.dnd.qello;
 
+import java.time.Clock;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +24,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.dnd.qello.direction.gate.LocationCollectionGate;
+import com.dnd.qello.terms.TermsProperties;
+import com.dnd.qello.terms.TermsRevision;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -51,6 +55,12 @@ class QelloLocalProfileIntegrationTest extends PostgisContainerIntegrationTestSu
 	private LocationCollectionGate locationCollectionGate;
 
 	@Autowired
+	private TermsProperties terms;
+
+	@Autowired
+	private Clock clock;
+
+	@Autowired
 	private MockMvc mvc;
 
 	@Test
@@ -65,7 +75,7 @@ class QelloLocalProfileIntegrationTest extends PostgisContainerIntegrationTestSu
 	@DisplayName("local 프로필은 신고 수리 참조 없이 위치 수집 게이트를 켠 채 기동한다")
 	void localProfileOpensLocationCollectionGate() {
 		assertThat(locationCollectionGate.isEnabled()).isTrue();
-		assertThat(environment.getProperty("qello.location.consent.current-terms-version")).isEqualTo("dev-v1");
+		assertThat(terms.locationSchedule().currentAt(clock.instant())).map(TermsRevision::version).contains("dev-v1");
 	}
 
 	@Test

@@ -1,6 +1,7 @@
 /**
  * Created at: 2026-12-08T21:42:12+09:00
  * Source scenario: TEST-PLAN-GH-404-SIGNUP-TERMS-CONSENT-INT-001 through INT-004, INT-006
+ * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-INT-004
  */
 package com.dnd.qello;
 
@@ -50,9 +51,9 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.dnd.qello.account.domain.AccountRole;
-import com.dnd.qello.auth.terms.TermsProperties;
 import com.dnd.qello.auth.token.AccessTokenIssuer;
-import com.dnd.qello.direction.consent.LocationConsentProperties;
+import com.dnd.qello.terms.TermsProperties;
+import com.dnd.qello.terms.TermsRevision;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -153,19 +154,22 @@ class SignupTermsConsentIntegrationTest extends PostgisContainerIntegrationTestS
 	@Test
 	@DisplayName("INT-004: 실제 YAML은 dev/local/test의 세 버전을 설정하고 default에서는 모두 미설정이다")
 	void profileFilesBindCurrentVersions() {
+		Instant now = Instant.parse("2026-12-24T00:00:00Z");
 		for (String profile : List.of("default", "dev", "local", "test")) {
 			new ApplicationContextRunner().withInitializer(new ConfigDataApplicationContextInitializer())
 					.withUserConfiguration(VersionBinding.class).withPropertyValues("spring.profiles.active=" + profile)
 					.run(context -> {
-						String expected = switch (profile) {
-							case "default" -> null;
-							case "test" -> "test-v1";
-							default -> "dev-v1";
-						};
-						assertThat(context.getBean(TermsProperties.class))
-								.isEqualTo(new TermsProperties(expected, expected));
-						assertThat(context.getBean(LocationConsentProperties.class).currentTermsVersion())
-								.isEqualTo(expected);
+						assertThat(context).hasNotFailed();
+						var terms = context.getBean(TermsProperties.class);
+						for (var schedule : List.of(terms.serviceSchedule(), terms.privacySchedule(),
+								terms.locationSchedule())) {
+							if (profile.equals("default")) {
+								assertThat(schedule.revisions()).isEmpty();
+							} else {
+								String expected = profile.equals("test") ? "test-v1" : "dev-v1";
+								assertThat(schedule.currentAt(now)).map(TermsRevision::version).contains(expected);
+							}
+						}
 					});
 		}
 	}
@@ -342,7 +346,7 @@ class SignupTermsConsentIntegrationTest extends PostgisContainerIntegrationTestS
 	private record ConsentRow(long user, String type, String version, Instant at) {
 	}
 
-	@EnableConfigurationProperties({TermsProperties.class, LocationConsentProperties.class})
+	@EnableConfigurationProperties(TermsProperties.class)
 	static class VersionBinding {
 	}
 
