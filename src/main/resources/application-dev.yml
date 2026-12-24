@@ -157,11 +157,16 @@ qello:
       previous-key-id: ${QELLO_OPERATOR_OTP_PREVIOUS_KEY_ID:}
       previous-key-base64: ${QELLO_OPERATOR_OTP_PREVIOUS_KEY_BASE64:}
   terms:
-    service-current-version: dev-v1
-    privacy-current-version: dev-v1
+    service:
+      - version: dev-v1
+        effective-at: "2026-12-10T00:00:00+09:00"
+    privacy:
+      - version: dev-v1
+        effective-at: "2026-12-10T00:00:00+09:00"
+    location:
+      - version: dev-v1
+        effective-at: "2026-12-10T00:00:00+09:00"
   location:
-    consent:
-      current-terms-version: dev-v1
     collection:
       # dev 테스트 서버는 테스트 기기 좌표로 기능을 검증하는 비운영 환경이라 게이트를 켠다.
       # dev·local 프로필은 신고 수리 참조 검사를 생략한다(#379, docs/location-collection-gate.md).

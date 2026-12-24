@@ -38,11 +38,16 @@ qello:
       current-key-id: operator-otp-fixture-current
       current-key-base64: b29vb29vb29vb29vb29vb29vb29vb29vb29vb29vb28=
   terms:
-    service-current-version: dev-v1
-    privacy-current-version: dev-v1
+    service:
+      - version: dev-v1
+        effective-at: "2026-12-10T00:00:00+09:00"
+    privacy:
+      - version: dev-v1
+        effective-at: "2026-12-10T00:00:00+09:00"
+    location:
+      - version: dev-v1
+        effective-at: "2026-12-10T00:00:00+09:00"
   location:
-    consent:
-      current-terms-version: dev-v1
     collection:
       # 로컬 개발은 비운영 환경이라 게이트를 켠다. 신고 수리 참조 검사를 생략한다(#379).
       enabled: true

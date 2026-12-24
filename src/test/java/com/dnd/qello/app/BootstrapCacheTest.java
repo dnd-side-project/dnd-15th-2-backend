@@ -2,6 +2,7 @@
  * Created at: 2026-12-08T21:41:36+09:00
  * Source scenario: TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE-UNIT-003
  * Source scenario: TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE-UNIT-005
+ * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-UNIT-008
  */
 package com.dnd.qello.app;
 
@@ -19,8 +20,9 @@ import com.dnd.qello.app.config.BootstrapProperties;
 import com.dnd.qello.app.error.AppException;
 import com.dnd.qello.app.service.BootstrapCache;
 import com.dnd.qello.app.service.BootstrapSnapshot;
-import com.dnd.qello.app.service.BootstrapSnapshot.TermsVersions;
+import com.dnd.qello.app.service.BootstrapSnapshot.CurrentTerms;
 import com.dnd.qello.app.service.BootstrapSnapshotLoader;
+import com.dnd.qello.terms.TermsRevision;
 
 import static com.dnd.qello.auth.domain.DevicePlatform.ANDROID;
 import static com.dnd.qello.auth.domain.DevicePlatform.IOS;
@@ -37,7 +39,7 @@ class BootstrapCacheTest {
 
 	private static final Instant START = Instant.parse("2026-12-08T00:00:00Z");
 	private static final BootstrapSnapshot SNAPSHOT = new BootstrapSnapshot(null, List.of(),
-			new TermsVersions("service", "privacy", "location"), Optional.empty());
+			new CurrentTerms(new TermsRevision("service", START, null, false), null, null), Optional.empty());
 
 	private final Clock clock = mock(Clock.class);
 	private final BootstrapSnapshotLoader loader = mock(BootstrapSnapshotLoader.class);
@@ -78,6 +80,26 @@ class BootstrapCacheTest {
 	}
 
 	@Test
+	@DisplayName("UNIT-008: TTL보다 이른 게시 경계 직전에는 캐시를 사용하고 정각에 새 약관을 조회한다")
+	void expiresAtNextBoundaryInsideTtl() {
+		Instant boundary = START.plusSeconds(30);
+		var before = new BootstrapSnapshot(null, List.of(), SNAPSHOT.terms(), Optional.of(boundary));
+		var after = new BootstrapSnapshot(null, List.of(),
+				new CurrentTerms(new TermsRevision("next-service", boundary, null, false), null, null),
+				Optional.empty());
+		when(loader.load(IOS, START)).thenReturn(before);
+		when(loader.load(IOS, boundary)).thenReturn(after);
+		var cache = new BootstrapCache(clock, new BootstrapProperties(Duration.ofSeconds(60)), loader);
+
+		at(0);
+		assertThat(cache.get(IOS).terms().service().version()).isEqualTo("service");
+		at(29);
+		assertThat(cache.get(IOS).terms().service().version()).isEqualTo("service");
+		at(30);
+		assertThat(cache.get(IOS).terms().service().version()).isEqualTo("next-service");
+	}
+
+	@Test
 	@DisplayName("UNIT-005: 일시적인 저장소 실패를 캐싱하지 않아 다음 요청이 복구된다")
 	void doesNotCacheDatabaseFailure() {
 		at(0);
@@ -86,7 +108,7 @@ class BootstrapCacheTest {
 		var cache = new BootstrapCache(clock, new BootstrapProperties(Duration.ofSeconds(60)), loader);
 
 		assertThatThrownBy(() -> cache.get(IOS)).isInstanceOf(DataAccessResourceFailureException.class);
-		assertThat(cache.get(IOS).termsVersions().service()).isEqualTo("service");
+		assertThat(cache.get(IOS).terms().service().version()).isEqualTo("service");
 		verify(loader, times(2)).load(IOS, START);
 	}
 
@@ -98,7 +120,7 @@ class BootstrapCacheTest {
 	@DisplayName("UNIT-003: 로딩 중 게시 경계를 한 번 넘으면 새 기준으로 다시 조회한다")
 	void retriesAcrossPopupBoundary() {
 		at(0);
-		var boundary = new BootstrapSnapshot(null, List.of(), SNAPSHOT.termsVersions(),
+		var boundary = new BootstrapSnapshot(null, List.of(), SNAPSHOT.terms(),
 				Optional.of(START.plusSeconds(1)));
 		when(loader.load(IOS, START)).thenAnswer(call -> {
 			at(1);
@@ -116,7 +138,8 @@ class BootstrapCacheTest {
 	@DisplayName("UNIT-005: 세 번 연속 무효화되면 503 오류를 내고 다음 요청에서 다시 조회한다")
 	void failsAfterThreeInvalidatedLoadsWithoutCachingStaleData() {
 		at(0);
-		var stale = new BootstrapSnapshot(null, List.of(), new TermsVersions("stale", null, null), Optional.empty());
+		var stale = new BootstrapSnapshot(null, List.of(),
+				new CurrentTerms(new TermsRevision("stale", START, null, false), null, null), Optional.empty());
 		var cache = new BootstrapCache(clock, new BootstrapProperties(Duration.ofSeconds(60)), loader);
 		when(loader.load(IOS, START)).thenAnswer(call -> {
 			cache.invalidate();

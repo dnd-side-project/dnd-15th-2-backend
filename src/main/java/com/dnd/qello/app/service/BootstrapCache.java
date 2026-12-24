@@ -58,13 +58,13 @@ public class BootstrapCache {
 
 	private static boolean publicationChanged(BootstrapSnapshot snapshot, Instant loadedAt, Instant completedAt) {
 		return completedAt.isBefore(loadedAt)
-				|| snapshot.nextPopupBoundary().filter(boundary -> !completedAt.isBefore(boundary)).isPresent();
+				|| snapshot.nextBoundary().filter(boundary -> !completedAt.isBefore(boundary)).isPresent();
 	}
 
 	private void storeIfFresh(DevicePlatform platform, BootstrapSnapshot snapshot, Instant loadedAt,
 			Instant completedAt) {
 		Instant expiry = loadedAt.plus(properties.cacheTtl());
-		Instant nextBoundary = snapshot.nextPopupBoundary().orElse(expiry);
+		Instant nextBoundary = snapshot.nextBoundary().orElse(expiry);
 		Instant expiresAt = nextBoundary.isBefore(expiry) ? nextBoundary : expiry;
 		if (completedAt.isBefore(expiresAt)) {
 			entries.put(platform, new Entry(snapshot, loadedAt, expiresAt));

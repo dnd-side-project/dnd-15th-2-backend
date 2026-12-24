@@ -1,5 +1,6 @@
 package com.dnd.qello.auth.terms;
 
+import java.time.Instant;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -9,7 +10,7 @@ import org.springframework.stereotype.Component;
 import com.dnd.qello.auth.error.AuthErrorCode;
 import com.dnd.qello.auth.error.AuthException;
 import com.dnd.qello.auth.terms.TermsAgreement.Type;
-import com.dnd.qello.direction.consent.LocationConsentProperties;
+import com.dnd.qello.terms.TermsProperties;
 
 import lombok.RequiredArgsConstructor;
 
@@ -18,10 +19,9 @@ import lombok.RequiredArgsConstructor;
 public class SignupTerms {
 
 	private final TermsProperties properties;
-	private final LocationConsentProperties locationProperties;
 
-	public CurrentVersions validate(List<TermsAgreement> agreements) {
-		CurrentVersions versions = currentVersions();
+	public CurrentVersions validate(List<TermsAgreement> agreements, Instant now) {
+		CurrentVersions versions = currentVersions(now);
 		if (agreements == null || agreements.size() != Type.values().length) {
 			throw invalidAgreements();
 		}
@@ -43,14 +43,14 @@ public class SignupTerms {
 		return versions;
 	}
 
-	private CurrentVersions currentVersions() {
-		CurrentVersions versions = new CurrentVersions(properties.serviceCurrentVersion(),
-				properties.privacyCurrentVersion(), locationProperties.currentTermsVersion());
-		if (!validVersion(versions.service()) || !validVersion(versions.privacy())
-				|| !validVersion(versions.location())) {
+	private CurrentVersions currentVersions(Instant now) {
+		var service = properties.serviceSchedule().currentAt(now);
+		var privacy = properties.privacySchedule().currentAt(now);
+		var location = properties.locationSchedule().currentAt(now);
+		if (service.isEmpty() || privacy.isEmpty() || location.isEmpty()) {
 			throw new AuthException(AuthErrorCode.SIGNUP_TERMS_UNAVAILABLE, null, "현재 가입 약관을 사용할 수 없습니다");
 		}
-		return versions;
+		return new CurrentVersions(service.get().version(), privacy.get().version(), location.get().version());
 	}
 
 	private boolean validVersion(String version) {

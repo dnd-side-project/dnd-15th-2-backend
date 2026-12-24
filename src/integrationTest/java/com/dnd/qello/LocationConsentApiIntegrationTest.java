@@ -129,9 +129,9 @@ class LocationConsentApiIntegrationTest extends PostgisContainerIntegrationTestS
 	}
 
 	@ParameterizedTest
-	@CsvSource({"NONE,false", "NONE,true", "WITHDRAW,false", "WITHDRAW,true", "OLD,false", "OLD,true"})
-	@DisplayName("INT-004: 무기록·철회·구버전은 기존 presence 유무와 무관하게 PUT을 거부하고 전체 행을 보존한다")
-	void rejectsPresenceWithoutCurrentConsent(String state, boolean present) throws Exception {
+	@CsvSource({"NONE,false", "NONE,true", "WITHDRAW,false", "WITHDRAW,true", "UNKNOWN,false", "UNKNOWN,true"})
+	@DisplayName("INT-004: 무기록·철회·미등록 버전은 기존 presence 유무와 무관하게 PUT을 거부하고 전체 행을 보존한다")
+	void rejectsPresenceWithoutValidConsent(String state, boolean present) throws Exception {
 		seedState(state);
 		if (present) {
 			presence();
@@ -149,7 +149,7 @@ class LocationConsentApiIntegrationTest extends PostgisContainerIntegrationTestS
 	}
 
 	@ParameterizedTest
-	@CsvSource({"NONE,true", "WITHDRAW,true", "OLD,true", "NONE,false", "WITHDRAW,false", "OLD,false"})
+	@CsvSource({"NONE,true", "WITHDRAW,true", "UNKNOWN,true", "NONE,false", "WITHDRAW,false", "UNKNOWN,false"})
 	@DisplayName("INT-005: 기존 replay도 B1이 꺼지면 503, 켜지면 미동의 403이고 DB와 외부 호출은 불변이다")
 	void rejectsPreviewAndExistingReplayBeforeSideEffects(String state, boolean enabled) throws Exception {
 		prepareSend();
@@ -269,7 +269,7 @@ class LocationConsentApiIntegrationTest extends PostgisContainerIntegrationTestS
 					"""
 							INSERT INTO location_consent_history (user_id, terms_version, action, recorded_at) VALUES (?, ?, ?, ?)
 							""",
-					user, state.equals("OLD") ? "test-v2" : "test-v1",
+					user, state.equals("UNKNOWN") ? "unlisted" : "test-v1",
 					state.equals("WITHDRAW") ? "WITHDRAW" : "CONSENT", Timestamp.from(AT));
 		}
 	}

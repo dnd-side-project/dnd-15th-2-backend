@@ -147,13 +147,13 @@ qello:
       max-future-skew: PT30S
       # API가 받아들이는 과거 위치 관측값의 최대 나이.
       max-observation-age: PT5M
-  # 서비스·개인정보 약관이 게시되면 qello.terms.service-current-version 및
-  # qello.terms.privacy-current-version에 현재 버전을 설정한다. 누락 시 기동은 허용하고 가입은 거부한다.
+  # qello.terms.{service,privacy,location}에 version과 effective-at 목록을 오름차순으로 둔다.
+  # 이미 시행된 버전은 고치거나 지우지 않으며, 운영 약관에는 버전별 본문 url을 넣는다.
+  # 기본 프로필은 미게시 상태다. 시행 중인 약관이 하나라도 없으면 가입을 거부한다.
   location:
-    # 게시 약관 버전은 게시 시 consent.current-terms-version에 리뷰된 YAML 리터럴로 추가한다.
-    # 기본 프로필은 아직 미게시이므로 값을 두지 않는다. collection.enabled=true이면 값이 필수다.
     collection:
       # 위치 수집 게이트(#379). 기본은 꺼짐이며, 꺼져 있으면 위치 갱신·미리보기·발송을 503으로 거부한다.
+      # 켜려면 qello.terms.location에 시행된 위치 약관이 있어야 한다.
       # 켜려면 위치기반서비스사업 신고 수리 참조가 있어야 한다(docs/location-collection-gate.md).
       # 환경변수로 열지 않고 코드 리뷰를 거친 설정 변경으로만 켠다.
       enabled: false

@@ -1277,6 +1277,10 @@
             },
             "type" : "array"
           },
+          "terms" : {
+            "$ref" : "#/components/schemas/TermsResponse",
+            "description" : "서비스·개인정보·위치 약관의 현재 버전, 시행 시각, 본문 주소입니다."
+          },
           "termsVersions" : {
             "$ref" : "#/components/schemas/TermsVersionsResponse",
             "description" : "서비스·개인정보·위치 약관의 현재 버전입니다."
@@ -1295,6 +1299,7 @@
         },
         "required" : [
           "notices",
+          "terms",
           "termsVersions",
           "versionPolicy"
         ],
@@ -2039,7 +2044,7 @@
       "LocationConsentResponse" : {
         "properties" : {
           "consented" : {
-            "description" : "최신 이력이 현재 버전에 대한 동의인지 여부",
+            "description" : "최신 이력이 현재 위치정보 이용 약관에서도 유효한 동의인지 여부",
             "type" : "boolean"
           },
           "currentTermsVersion" : {
@@ -3527,6 +3532,35 @@
         ],
         "type" : "object"
       },
+      "TermRevisionResponse" : {
+        "properties" : {
+          "effectiveAt" : {
+            "description" : "약관 시행 시각입니다. UTC로 반환합니다.",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "url" : {
+            "description" : "약관 본문 주소입니다. 설정하지 않았으면 null입니다.",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "version" : {
+            "description" : "약관 버전입니다.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "effectiveAt",
+          "url",
+          "version"
+        ],
+        "type" : [
+          "object",
+          "null"
+        ]
+      },
       "TermsAgreement" : {
         "description" : "가입 시 동의한 약관의 종류와 게시 버전",
         "properties" : {
@@ -3549,6 +3583,28 @@
         "required" : [
           "termsType",
           "termsVersion"
+        ],
+        "type" : "object"
+      },
+      "TermsResponse" : {
+        "properties" : {
+          "LOCATION" : {
+            "$ref" : "#/components/schemas/TermRevisionResponse",
+            "description" : "현재 위치정보 이용약관입니다. 시행 중인 약관이 없으면 null입니다."
+          },
+          "PRIVACY" : {
+            "$ref" : "#/components/schemas/TermRevisionResponse",
+            "description" : "현재 개인정보 약관입니다. 시행 중인 약관이 없으면 null입니다."
+          },
+          "SERVICE" : {
+            "$ref" : "#/components/schemas/TermRevisionResponse",
+            "description" : "현재 서비스 이용약관입니다. 시행 중인 약관이 없으면 null입니다."
+          }
+        },
+        "required" : [
+          "LOCATION",
+          "PRIVACY",
+          "SERVICE"
         ],
         "type" : "object"
       },
@@ -5935,7 +5991,7 @@
     },
     "/api/v1/app/bootstrap" : {
       "get" : {
-        "description" : "앱이 시작할 때 버전 정책, 지금 보여 줄 팝업 공지, 현재 약관 버전을 한 번에 조회합니다.\n\n인증이 필요하지 않습니다. 플랫폼 정책이나 약관 버전이 설정되지 않았으면 해당 값은 null입니다.\n팝업은 시작 시각을 포함하고 종료 시각은 포함하지 않습니다.",
+        "description" : "앱이 시작할 때 버전 정책, 지금 보여 줄 팝업 공지, 시행 중인 약관의 버전·시행 시각·본문 주소를 한 번에 조회합니다.\n\n인증이 필요하지 않습니다. 플랫폼 정책이 없거나 해당 약관이 아직 시행되지 않았으면 해당 값은 null입니다.\n팝업은 시작 시각을 포함하고 종료 시각은 포함하지 않습니다.",
         "operationId" : "bootstrap",
         "parameters" : [
           {
@@ -7151,7 +7207,7 @@
         ]
       },
       "post" : {
-        "description" : "사용자가 고른 방향에 있는 사람들에게 질문글을 전송합니다.\n\n앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요합니다.\n\n새 요청과 재시도를 구분하기 위해 Idempotency-Key 헤더가 필요합니다.\n현재 위치정보 이용 약관에 대한 동의를 재시도 결과 조회보다 먼저 확인합니다.\n동의 확인 후 시작된 발송은 동의를 철회해도 완료될 수 있습니다.",
+        "description" : "사용자가 고른 방향에 있는 사람들에게 질문글을 전송합니다.\n\n앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요합니다.\n\n새 요청과 재시도를 구분하기 위해 Idempotency-Key 헤더가 필요합니다.\n현재 위치정보 이용 약관에서 유효한 동의가 있는지 재시도 결과 조회보다 먼저 확인합니다.\n동의 확인 후 시작된 발송은 동의를 철회해도 완료될 수 있습니다.",
         "operationId" : "submit_1",
         "parameters" : [
           {
@@ -7213,7 +7269,7 @@
                 }
               }
             },
-            "description" : "현재 약관에 대한 위치정보 동의가 없거나(DIR-APP-009), 본인 소유가 아닌 미디어를 첨부했거나 방향 기능을 쓸 수 없는 계정입니다."
+            "description" : "현재 약관에서 유효한 위치정보 동의가 없거나(DIR-APP-009), 본인 소유가 아닌 미디어를 첨부했거나 방향 기능을 쓸 수 없는 계정입니다."
           },
           "404" : {
             "content" : {
@@ -7718,7 +7774,7 @@
     },
     "/api/v1/direction/presence" : {
       "put" : {
-        "description" : "현재 위치정보 이용 약관에 동의한 사용자의 최신 위치와 질문 수신 여부를 저장합니다.\n\n앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰을 보내세요.\n\n가장 최근 위치로 업데이트합니다. applied가 false이면 업데이트할 필요가 없다는 뜻이며,\n이 경우에도 200을 반환합니다.",
+        "description" : "현재 위치정보 이용 약관에서 유효한 동의가 있는 사용자의 최신 위치와 질문 수신 여부를 저장합니다.\n\n앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰을 보내세요.\n\n가장 최근 위치로 업데이트합니다. applied가 false이면 업데이트할 필요가 없다는 뜻이며,\n이 경우에도 200을 반환합니다.",
         "operationId" : "update",
         "requestBody" : {
           "content" : {
@@ -7769,7 +7825,7 @@
                 }
               }
             },
-            "description" : "현재 약관에 대한 위치정보 동의가 없거나(DIR-APP-009) 현재 계정은 위치를 갱신할 수 없습니다."
+            "description" : "현재 약관에서 유효한 위치정보 동의가 없거나(DIR-APP-009) 현재 계정은 위치를 갱신할 수 없습니다."
           },
           "404" : {
             "content" : {
@@ -7815,7 +7871,7 @@
     },
     "/api/v1/direction/preview" : {
       "get" : {
-        "description" : "현재 위치정보 이용 약관에 동의한 사용자의 위치를 기준으로 모든 방향별 질문 수신 후보 수를 조회합니다.\n\n앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요합니다.",
+        "description" : "현재 위치정보 이용 약관에서 유효한 동의가 있는 사용자의 위치를 기준으로 모든 방향별 질문 수신 후보 수를 조회합니다.\n\n앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요합니다.",
         "operationId" : "preview",
         "responses" : {
           "200" : {
@@ -7856,7 +7912,7 @@
                 }
               }
             },
-            "description" : "현재 약관에 대한 위치정보 동의가 없거나(DIR-APP-009) 현재 계정은 방향 기능을 사용할 수 없습니다."
+            "description" : "현재 약관에서 유효한 위치정보 동의가 없거나(DIR-APP-009) 현재 계정은 방향 기능을 사용할 수 없습니다."
           },
           "404" : {
             "content" : {
@@ -8161,7 +8217,7 @@
     },
     "/api/v1/location-consents/current" : {
       "get" : {
-        "description" : "사용자 전체 이력 중 가장 최근에 추가된 한 건과 현재 약관 버전으로 상태를 판단합니다.\n\n앱 액세스 토큰이 필요합니다. 조회는 이력을 추가하지 않습니다.",
+        "description" : "가장 최근에 추가된 이력 한 건이 현재 약관에서도 유효한 동의인지 확인합니다.\n일반 개정 후에는 이전 버전 동의도 유효하지만, 재동의가 필요한 개정이 시행되면\n그 버전 또는 이후에 시행된 버전에 동의해야 합니다.\n\n앱 액세스 토큰이 필요합니다. 조회는 이력을 추가하지 않습니다.",
         "operationId" : "current",
         "responses" : {
           "200" : {

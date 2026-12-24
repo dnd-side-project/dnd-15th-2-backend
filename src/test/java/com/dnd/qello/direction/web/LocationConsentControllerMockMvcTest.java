@@ -7,6 +7,7 @@ package com.dnd.qello.direction.web;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -24,12 +25,13 @@ import com.dnd.qello.common.web.MockMvcTestSupport;
 import com.dnd.qello.common.web.response.ApiResponseFactory;
 import com.dnd.qello.direction.consent.LocationConsent;
 import com.dnd.qello.direction.consent.LocationConsentAction;
-import com.dnd.qello.direction.consent.LocationConsentProperties;
 import com.dnd.qello.direction.consent.LocationConsentRepository;
 import com.dnd.qello.direction.consent.LocationConsentService;
 import com.dnd.qello.direction.gate.LocationCollectionGate;
 import com.dnd.qello.direction.gate.LocationCollectionGateProperties;
 import com.dnd.qello.direction.repository.ActiveUserPresenceRepository;
+import com.dnd.qello.terms.TermsProperties;
+import com.dnd.qello.terms.TermsRevision;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
@@ -155,7 +157,7 @@ class LocationConsentControllerMockMvcTest {
 	private MockMvc buildMvc(boolean authenticated) {
 		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 		LocationConsentService service = new LocationConsentService(history, accounts, locks, presences,
-				new LocationConsentProperties("test-v2"),
+				new TermsProperties(null, null, List.of(new TermsRevision("test-v2", NOW, null, false))),
 				new LocationCollectionGate(new LocationCollectionGateProperties(true, null), new StandardEnvironment()),
 				clock);
 		return MockMvcTestSupport.standalone(

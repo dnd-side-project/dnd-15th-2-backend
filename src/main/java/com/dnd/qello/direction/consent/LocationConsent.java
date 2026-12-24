@@ -20,8 +20,4 @@ public record LocationConsent(
 		Objects.requireNonNull(action);
 		Objects.requireNonNull(recordedAt);
 	}
-
-	public boolean isConsentedTo(String currentTermsVersion) {
-		return action == LocationConsentAction.CONSENT && termsVersion.equals(currentTermsVersion);
-	}
 }
