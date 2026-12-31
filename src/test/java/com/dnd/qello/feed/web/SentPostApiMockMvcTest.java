@@ -2,7 +2,8 @@
  * Created at: 2026-08-19T15:29:03+09:00
  * Source scenario: TEST-PLAN-GH-170-FEED-READ-INTERACTION-API-UNIT-013,
  * UNIT-014, TEST-PLAN-GH-300-FEED-MEDIA-VIEW-URL-UNIT-005 (added 2026-10-02T17:02:54+09:00),
- * TEST-PLAN-GH-300-FEED-MEDIA-VIEW-URL-UNIT-009 (added 2026-10-02T17:33:30+09:00)
+ * TEST-PLAN-GH-300-FEED-MEDIA-VIEW-URL-UNIT-009 (added 2026-10-02T17:33:30+09:00),
+ * TEST-PLAN-GH-481-SENT-POST-DIRECTION-UNIT-001, UNIT-002 (added 2026-12-31T17:20:12+09:00)
  */
 package com.dnd.qello.feed.web;
 
@@ -105,6 +106,44 @@ class SentPostApiMockMvcTest {
 	}
 
 	@Test
+	@DisplayName("목록과 상세 카드는 발송 당시 선택한 방향을 segmentKey로 내려주고 발송 원점은 내려주지 않는다")
+	void exposesSelectedSegmentKeyWithoutOrigin() throws Exception {
+		SentPostCard card = sentPostCard("NW");
+		when(applicationService.listSentPosts(SENDER_ID, SentPostFilter.ALL, null, null, 20)).thenReturn(List.of(card));
+		when(applicationService.sentPostDetail(SENDER_ID, POST_ID)).thenReturn(new SentPostDetail(card, NOW));
+
+		mockMvc.perform(get("/api/v1/direction/posts"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.cards[0].segmentKey").value("NW"))
+				.andExpect(jsonPath("$.data.cards[0].originPosition").doesNotExist())
+				.andExpect(jsonPath("$.data.cards[0].originCellId").doesNotExist());
+		mockMvc.perform(get("/api/v1/direction/posts/{postId}", POST_ID))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.card.segmentKey").value("NW"))
+				.andExpect(jsonPath("$.data.card.originPosition").doesNotExist())
+				.andExpect(jsonPath("$.data.card.originCellId").doesNotExist());
+	}
+
+	@Test
+	@DisplayName("선택한 방향이 없는 질문글도 방향 값 없이 나머지 카드 값을 그대로 내려준다")
+	void keepsCardWhenSegmentKeyIsMissing() throws Exception {
+		SentPostCard card = sentPostCard(null);
+		when(applicationService.listSentPosts(SENDER_ID, SentPostFilter.ALL, null, null, 20)).thenReturn(List.of(card));
+		when(applicationService.sentPostDetail(SENDER_ID, POST_ID)).thenReturn(new SentPostDetail(card, NOW));
+
+		mockMvc.perform(get("/api/v1/direction/posts"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.cards[0].postId").value(POST_ID))
+				.andExpect(jsonPath("$.data.cards[0].answerCount").value(2))
+				.andExpect(jsonPath("$.data.cards[0].segmentKey").doesNotExist());
+		mockMvc.perform(get("/api/v1/direction/posts/{postId}", POST_ID))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.card.postId").value(POST_ID))
+				.andExpect(jsonPath("$.data.card.answerCount").value(2))
+				.andExpect(jsonPath("$.data.card.segmentKey").doesNotExist());
+	}
+
+	@Test
 	@DisplayName("반환 건수가 limit과 같으면 nextCursor를 채우고 적으면 null이다")
 	void fillsNextCursorOnlyWhenPageIsFull() throws Exception {
 		when(applicationService.listSentPosts(SENDER_ID, SentPostFilter.ALL, null, null, 1))
@@ -180,7 +219,11 @@ class SentPostApiMockMvcTest {
 	}
 
 	private static SentPostCard sentPostCard() {
-		return new SentPostCard(POST_ID, "질문", "본문", List.of(mediaView()), "KR-11", NOW.minusSeconds(60),
+		return sentPostCard("N");
+	}
+
+	private static SentPostCard sentPostCard(String segmentKey) {
+		return new SentPostCard(POST_ID, "질문", "본문", List.of(mediaView()), "KR-11", segmentKey, NOW.minusSeconds(60),
 				NOW.plusSeconds(3600), 2, 1, 0);
 	}
 

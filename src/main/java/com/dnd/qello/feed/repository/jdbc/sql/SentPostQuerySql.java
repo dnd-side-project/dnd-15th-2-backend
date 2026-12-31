@@ -2,7 +2,8 @@ package com.dnd.qello.feed.repository.jdbc.sql;
 
 /**
  * JdbcSentPostQueryRepository가 쓰는 SQL 상수. SELECT_CARD는 보낸 질문글 카드 하나를 채우는
- * SELECT다 — 답변 수·공감 수· 미읽음 답변 수 집계를 한 쿼리에서 함께 가져온다.
+ * SELECT다 — 답변 수·공감 수· 미읽음 답변 수 집계를 한 쿼리에서 함께 가져온다. post_audience가 없는 질문글도 목록에서
+ * 빠지지 않도록 LEFT JOIN한다.
  */
 public final class SentPostQuerySql {
 
@@ -14,6 +15,7 @@ public final class SentPostQuerySql {
 			       aq.question_text,
 			       dp.body_text,
 			       dp.coarse_region_code,
+			       pa.selected_segment_key,
 			       dp.submitted_at,
 			       dp.expires_at,
 			       dp.answers_read_at,
@@ -40,5 +42,6 @@ public final class SentPostQuerySql {
 			           ) AS unread_answer_count
 			FROM direction_post dp
 			JOIN approved_question aq ON aq.id = dp.approved_question_id
+			LEFT JOIN post_audience pa ON pa.post_id = dp.id
 			""";
 }

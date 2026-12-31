@@ -3300,6 +3300,13 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "segmentKey" : {
+            "description" : "이 질문글을 보낼 때 선택한 방향 구간의 키. 기록이 없으면 null입니다",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
           "submittedAt" : {
             "description" : "이 질문글을 제출한 시각",
             "format" : "date-time",

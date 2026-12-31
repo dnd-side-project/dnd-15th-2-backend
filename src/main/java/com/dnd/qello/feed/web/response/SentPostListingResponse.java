@@ -33,6 +33,7 @@ public record SentPostListingResponse(
 			@Schema(description = "발신자가 추가로 쓴 본문") String bodyText,
 			@Schema(description = "첨부 이미지 목록. 첨부가 없거나 READY 상태가 아니면 빈 배열입니다") List<MediaResponse> media,
 			@Schema(description = "이 질문글을 보낼 때의 지역 코드. 위치로 찾은 국가 코드이며, 찾지 못하면 가입 국가입니다.") String coarseRegionCode,
+			@Schema(description = "이 질문글을 보낼 때 선택한 방향 구간의 키. 기록이 없으면 null입니다", nullable = true) String segmentKey,
 			@Schema(description = "이 질문글을 제출한 시각") Instant submittedAt,
 			@Schema(description = "이 질문글이 만료되는 시각") Instant expiresAt,
 			@Schema(description = "이 질문글에 달린 답변 수") long answerCount,
@@ -45,7 +46,7 @@ public record SentPostListingResponse(
 		public static Card from(SentPostCard card) {
 			return new Card(
 					card.postId(), card.questionText(), card.bodyText(), MediaResponse.from(card.media()),
-					card.coarseRegionCode(),
+					card.coarseRegionCode(), card.segmentKey(),
 					card.submittedAt(), card.expiresAt(), card.answerCount(), card.reactionCount(),
 					card.unreadAnswerCount());
 		}

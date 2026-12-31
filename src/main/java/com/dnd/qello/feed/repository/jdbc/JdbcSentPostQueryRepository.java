@@ -66,6 +66,7 @@ public class JdbcSentPostQueryRepository implements SentPostQueryRepository {
 				rs.getString("body_text"),
 				mediaViewIssuer.issue(FeedRowMappers.attachedMedia(rs)),
 				rs.getString("coarse_region_code"),
+				rs.getString("selected_segment_key"),
 				rs.getTimestamp("submitted_at").toInstant(),
 				rs.getTimestamp("expires_at").toInstant(),
 				rs.getLong("answer_count"),
