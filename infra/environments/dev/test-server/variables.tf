@@ -137,16 +137,29 @@ variable "media_bucket_kms_key_arn" {
 # 변수로 사람이 직접 제공하고, value_wo를 쓰므로 State에도 저장되지 않는다
 # (D-3 §5 S-5, 결정 항목 H-9).
 
+# D-14: write-only 속성 외에 저장 plan의 입력에도 비밀값을 남기지 않는다.
 variable "db_password" {
-  description = "PostGIS 컨테이너 DB 비밀번호. 커밋된 파일에 값을 남기지 않고 apply 시점에만 제공한다."
+  description = "보호된 입력 경로로만 제공하는 PostGIS 역할의 무작위 ASCII 비밀번호."
   type        = string
   sensitive   = true
+  ephemeral   = true
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_-]{32,64}$", var.db_password))
+    error_message = "db_password는 영문자, 숫자, 밑줄과 하이픈으로 구성된 32–64자여야 한다."
+  }
 }
 
 variable "db_password_version" {
-  description = "db_password 값을 갱신할 때 증가시키는 버전 번호(value_wo_version 요구사항)."
+  description = "D-14에서 승인된 db_password의 Terraform 쓰기 버전."
   type        = number
-  default     = 1
+  default     = 2
+
+  validation {
+    condition     = var.db_password_version == 2
+    error_message = "db_password_version은 D-14에서 2만 허용한다."
+  }
 }
 
 # D-12 A: 서명 키를 저장 plan에 남기지 않고 보호된 실행에서만 전달한다.

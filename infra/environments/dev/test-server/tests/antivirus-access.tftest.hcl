@@ -29,7 +29,7 @@ mock_provider "aws" {
 
 variables {
   media_bucket_kms_key_arn                 = "arn:aws:kms:ap-northeast-2:000000000000:key/00000000-0000-0000-0000-000000000000"
-  db_password                              = "example"
+  db_password                              = "fixture-${join("", [for i in range(32) : "a"])}"
   auth_token_secret                        = "example"
   push_token_current_key_id                = "example"
   push_token_current_encryption_key_base64 = "example"

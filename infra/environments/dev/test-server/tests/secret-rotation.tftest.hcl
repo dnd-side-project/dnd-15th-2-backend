@@ -28,7 +28,7 @@ mock_provider "aws" {
 
 variables {
   media_bucket_kms_key_arn                 = "arn:aws:kms:ap-northeast-2:000000000000:key/00000000-0000-0000-0000-000000000000"
-  db_password                              = "example"
+  db_password                              = "Fixture-Db_Rotation-0123456789AB"
   auth_token_secret                        = "FIXTURE_D12_AUTH_INPUT"
   push_token_current_key_id                = "example"
   push_token_current_encryption_key_base64 = "example"
@@ -140,4 +140,73 @@ run "rotation_inputs_do_not_surface_in_planned_attributes" {
     )
     error_message = "모의 계획에서 두 write-only 속성의 값이 노출되면 안 된다."
   }
+}
+
+# TF-01 (D-14): 허용 경계와 쓰기 버전은 실제 root 모듈 입력에서 검사한다.
+run "db_rotation_default_and_minimum_length" {
+  command = plan
+
+  variables {
+    db_password = join("", [for i in range(32) : "a"])
+  }
+
+  assert {
+    condition     = aws_ssm_parameter.db_password.value_wo_version == 2
+    error_message = "DB 쓰기 버전 기본값은 2여야 한다."
+  }
+
+  assert {
+    condition     = issensitive(var.db_password) && ephemeralasnull(var.db_password) == null && aws_ssm_parameter.db_password.value_wo == null
+    error_message = "DB 비밀은 sensitive·ephemeral이며 계획 속성에 나타나지 않아야 한다."
+  }
+}
+
+run "db_rotation_explicit_version_and_maximum_length" {
+  command = plan
+
+  variables {
+    db_password         = join("", [for i in range(64) : "_"])
+    db_password_version = 2
+  }
+
+  assert {
+    condition     = aws_ssm_parameter.db_password.value_wo_version == 2
+    error_message = "DB 쓰기 버전 2가 SSM 파라미터에 전달돼야 한다."
+  }
+}
+
+run "reject_previous_db_version" {
+  command = plan
+  variables { db_password_version = 1 }
+  expect_failures = [var.db_password_version]
+}
+
+run "reject_later_db_version" {
+  command = plan
+  variables { db_password_version = 3 }
+  expect_failures = [var.db_password_version]
+}
+
+run "reject_fractional_db_version" {
+  command = plan
+  variables { db_password_version = 2.5 }
+  expect_failures = [var.db_password_version]
+}
+
+run "reject_db_password_below_minimum" {
+  command = plan
+  variables { db_password = join("", [for i in range(31) : "a"]) }
+  expect_failures = [var.db_password]
+}
+
+run "reject_db_password_above_maximum" {
+  command = plan
+  variables { db_password = join("", [for i in range(65) : "a"]) }
+  expect_failures = [var.db_password]
+}
+
+run "reject_db_password_with_disallowed_character" {
+  command = plan
+  variables { db_password = "${join("", [for i in range(31) : "a"])}!" }
+  expect_failures = [var.db_password]
 }

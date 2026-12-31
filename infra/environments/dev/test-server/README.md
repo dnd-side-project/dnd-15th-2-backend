@@ -468,6 +468,53 @@ SSM 삭제를 진행하지 않는다. 옛 ref·옛 run·백업을 그대로 재�
      배포로 복구한다. 옛 workflow ref, `.env`, 호스트 백업으로 구 세트를 재구성하지 않는다.
      두 값이 모두 그대로인 일반 배포는 종전 rollback 계약을 유지한다.
 
+## DB 비밀번호 교체 (D-14 B, 사람 전용)
+
+이 절차는 기존 test-server의 DB 역할에만 적용한다. DB·볼륨은 유지하고 앱만 재생성한다.
+서명 키·FCM 등 다른 값은 이번 점검 창에 바꾸지 않는다. `db_password` 입력은 32–64자의 무작위
+ASCII 영문자·숫자·`_`·`-`로 만들며, sensitive·ephemeral 입력을 write-only 속성에만 전달한다.
+
+1. **병합 전부터 동결한다.** 다른 병합·apply·배포·rollback·과거 run 재실행·호스트 재시작·TLS 전환을
+   멈춘다. 이전 SSM 명령·DB 작업·앱 교체가 끝났고 앱이 유일한 DB 소비자인지, 잠깐의 요청 실패가
+   허용되는지, 예약 자동 정지 전 복구까지 가능한지 확인한다. A 변경이 수렴했고 현재 앱·TLS가 건강해야 한다.
+   지정 리뷰어의 최종 head 승인과 Ruleset을 충족한 뒤 병합한다.
+2. **보호 적용을 확인한다.** 병합 직후 `infrastructure-apply` Environment에 새 `TF_VAR_DB_PASSWORD`를
+   등록하고 변경을 동결한다. 등록 전에는 저장소 수준의 옛 값이 선택될 수 있으므로 다른 apply도 실행하지
+   않는다. 병합 SHA의 사람이 검토한 plan은 `aws_ssm_parameter.db_password` 제자리 갱신 1건, Terraform
+   쓰기 버전 1→2, tier 불변, 생성·교체·삭제 0이어야 한다. 검토 해시·State 최신성·별도 Environment
+   승인·확인 문구를 확인한 보호 workflow로만 적용한다. 정규화 변경 해시는 write-only 값의 일치를
+   증명하지 않는다. 사람이 의도한 새 값과 실제 SSM 현재 값을 **비공개 대조해 MATCH**일 때만 진행한다.
+   apply 실패·`UNKNOWN`·불일치라면 반영 상태 확인 전 재실행하거나 배포하지 않는다.
+3. **직전 DB·A 사전조건을 확인한다.** A 값이 실행 앱·게시본·SSM 사이에 비공개로 일치해야 한다.
+   `pg_hba_file_rules`의 적용 순서에서 대상 역할·DB·TLS 조건으로 앱 출발 주소와 DB 자기 주소의 첫 일치
+   규칙을 각각 대조한다. 예를 들어 읽기 전용 `SELECT * FROM pg_hba_file_rules ORDER BY rule_number`로
+   행을 확인하되 주소나 규칙 원문은 실행 결과에 기록하지 않는다. 같은 규칙이어야 하고 loopback 밖에서 적용되는 host 규칙은 모두
+   `scram-sha-256`이어야 한다. 오류·적용 상태 불명·불일치가 있거나 복구 중 HBA를 고정할 수 없으면
+   중단한다. 해당 역할·DB로 실제 소켓 복구 접속과 권한을 확인하고 `log_statement`,
+   `shared_preload_libraries`, 외부 SQL 수집 경로가 변경 문장이나 검증자를 노출하지 않는지 확인한다.
+   어느 하나라도 확인할 수 없으면 배포하지 않는다.
+4. **승인된 `main`의 runtime SHA로 새 dispatch를 열고 `image_sha`를 비운다.** 실제 변경 분기와 새 TCP
+   연결에서 N 질의 성공·O 인증 거부, 앱·TLS health, `previous.json`·`pending.json`과 stage 잔류
+   없음을 확인한다. 불변 배포나 loopback 검사는 인수 증거가 아니다. 다른 소비자가 없을 때만
+   저장소 수준의 동명 secret을 삭제하고 Environment secret은 유지한다. 날짜와 성패만 기록하고 동결을 푼다.
+
+### D-14 실패와 복구
+
+- 이전 SSM 명령·ALTER 세션·앱 교체가 진행 중이거나 상태가 `UNKNOWN`이면 중복 실행하지 않는다.
+  호스트 잠금 해제만으로 종료를 단정하지 않는다. 조회·pull 실패는 게시 전이므로 원인을 고친 뒤 공란
+  배포한다.
+- 커밋 전 프로세스 중단이 확인되고 재부팅이 없었을 때만, 작업 종결 확인 후 승인된 `main`에서
+  **게시 전 이미지 SHA**를 지정한다. pending에서만 보관값을 읽어 역할의 O 질의 성공·N 인증 거부,
+  O 파일 쌍 복원, 옛 앱 재생성과 health 순서로 복구한다. 복구된 배포도 원래 전환은 실패로 기록한다.
+  공란 또는 다른 SHA로 시도하거나 `previous`·SSM으로 pending을 대신하지 않는다.
+- 전원 상실·재부팅 후, `recovery REQUIRED`, 정리 디렉터리 동기화 실패 등 커밋이 불명확한 때는
+  **pending이 보여도 O로 자동 복구하지 않는다.** 배포·rollback을 동결하고 이전 작업이 끝난 뒤
+  새 TCP 연결에서 역할이 받는 값을 변경 없이 먼저 확인한다. 게시 파일과 실행 앱을 비공개로 대조하고,
+  경계가 불명확하면 담당자에게 이관한다. 이 절차는 볼륨 손상·호스트 상실을 복구하지 못한다.
+- 커밋 이후에는 O를 복원하지 않는다. TLS만 실패하면 N은 유지하고 TLS를 복구·재검증한다. 구 값이 든
+  보관 세트나 과거 runtime을 재실행하지 않는다. DB 컨테이너 초기 환경에 O가 남을 수 있으므로
+  Docker/root 접근을 제한한다. ALTER는 다른 소비자의 기존 연결을 종료하지 않는다.
+
 ## HTTPS 적용 (D-7)
 
 호스트의 Caddy 컨테이너가 443에서 TLS 1.2 이상을 종단하고 app 컨테이너로 프록시한다.
@@ -559,9 +606,9 @@ Caddy를 재시작한다.
 
 ## 값 갱신
 
-`db_password`나 `auth_token_secret`을 바꿀 때는 같은 값을 다시 넣어도
-`value_wo_version`(`db_password_version`, `auth_token_secret_version`)을
-반드시 증가시켜야 Terraform이 갱신을 인식한다(`value_wo` 인자의 요구사항).
+Terraform이 write-only 값의 갱신을 인식하려면 `value_wo_version`을 올려야 한다.
+현재 `db_password_version`과 `auth_token_secret_version`은 승인된 교체의 쓰기 버전 2로 고정한다.
+다음 교체는 별도 승인과 쓰기 버전 상향이 필요하다.
 
 ## 운영
 

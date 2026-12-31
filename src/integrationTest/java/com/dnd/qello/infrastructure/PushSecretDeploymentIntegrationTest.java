@@ -56,6 +56,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * Source scenario: TEST-PLAN-GH-458-TLS-INT-001 through INT-004 (added 2026-12-29T17:04:56+09:00)
  * Source scenario: TEST-PLAN-GH-462-MOUNT-INT-001 through INT-004 (added 2026-12-29T19:17:23+09:00)
  * Source scenario: TEST-PLAN-GH-468-EDGE-INT-001, INT-002, INT-004 (added 2026-12-29T21:19:33+09:00)
+ * D-14 scenarios added at: 2026-12-31T14:40:45+09:00
+ * Source scenario: TEST-PLAN-GH-429-DB-PASSWORD-REG-01
  * </pre>
  */
 @Tag("deployment")
@@ -65,7 +67,7 @@ class PushSecretDeploymentIntegrationTest {
 	Path temporary;
 
 	// 별도 helper 파일 없이 실제 호스트 프로세스와 workflow 전달을 같은 격리 경계에서 실행한다.
-	private static final String SANDBOX = """
+	static final String SANDBOX = """
 			import ast, base64, copy, fcntl, gzip, hashlib, ipaddress, json, os, re, shutil, stat, subprocess, sys, textwrap
 			from pathlib import Path
 			import yaml
@@ -162,6 +164,16 @@ class PushSecretDeploymentIntegrationTest {
 			time.sleep = sleep
 			real_replace = os.replace
 			control = json.loads((root / "fixture.json").read_text())
+			actual_run = scope["subprocess"].run
+			def run(args, **kwargs):
+			    result = actual_run(args, **kwargs)
+			    alter = control.get("alter_timeout")
+			    if ((alter and chr(92) + "password" in args
+			         and kwargs.get("input", b"").startswith((control["db_fixture"][alter] + chr(10)).encode()))
+			            or (control.get("db_app_timeout") and "up" in args and args[-1] == "app")):
+			        raise scope["subprocess"].TimeoutExpired(args, kwargs.get("timeout"))
+			    return result
+			scope["subprocess"].run = run
 			def root_owned(info):
 			    if not control.get("wrong_owner"):
 			        return True
@@ -194,6 +206,17 @@ class PushSecretDeploymentIntegrationTest {
 			    else:
 			        real_unlink(path, *args, **kwargs)
 			Path.unlink = unlink
+			real_fsync = os.fsync
+			def fsync(fd):
+			    for name, path in (("live", root), ("state", scope["STATE"])):
+			        if path.exists() and os.path.samestat(os.fstat(fd), path.stat()):
+			            committing = not (path / "pending.json").exists()
+			            with (root / "effects.jsonl").open("a") as stream:
+			                stream.write(json.dumps(["fsync", name, committing]) + chr(10))
+			            if control.get("fsync_failure") == name and (name == "live" or committing):
+			                raise OSError("injected directory fsync failure")
+			    real_fsync(fd)
+			os.fsync = fsync
 			exec(compile(ast.Module(body=[call], type_ignores=[]), "<actual-host-entrypoint>", "exec"), scope)
 			'''
 
@@ -351,6 +374,10 @@ class PushSecretDeploymentIntegrationTest {
 			            sys.exit(19)
 			        result = subprocess.run([*json.loads(os.environ["QELLO_FIXTURE_COMPOSE_COMMAND"]), *args[1:]],
 			                                capture_output=True, timeout=20)
+			        if location.name == "next" and "--format" in args and control.get("db_config_drift"):
+			            config = json.loads(result.stdout)
+			            config["services"]["db"]["restart"] = "always"
+			            finish(config)
 			        if location.name == "next" and "--format" in args and control.get("observe_stage"):
 			            app = json.loads(result.stdout.decode().replace("$$", "$"))["services"]["app"]
 			            digests = [hashlib.sha256((location / name).read_bytes()).hexdigest()
@@ -363,6 +390,42 @@ class PushSecretDeploymentIntegrationTest {
 			    # 컨테이너가 없을 때만 새로 만들고, caddy_recreate로 재생성 여부를 강제할 수 있다.
 			    if "pull" in args and control.get("drift_after_pull"):
 			        (root / "drift-after-pull").touch()
+			    if "exec" in args and "psql" in args:
+			        assert args[args.index("exec"):args.index("exec")+3] == ["exec", "-T", "db"]
+			        state = root / "db-role"
+			        role = state.read_text()
+			        values = control["db_fixture"]
+			        assert all(value not in arg for value in values.values() for arg in args)
+			        assert all(value not in entry for value in values.values() for entry in os.environ.values())
+			        host = args[args.index("-h") + 1]
+			        data = sys.stdin.read().splitlines()
+			        mode = "tcp" if host == "db" else "alter" if data else "socket"
+			        if mode == "socket":
+			            assert "-w" in args and host.startswith("/")
+			            print("1")
+			            sys.exit(0)
+			        label = next(key for key in values if data[0] == values[key])
+			        with (root / "effects.jsonl").open("a") as stream:
+			            stream.write(json.dumps(["db", mode, label]) + chr(10))
+			        if mode == "alter":
+			            assert data == [values[label]] * 2 and "-w" in args
+			            assert "statement_timeout=" in " ".join(args) and "lock_timeout=" in " ".join(args)
+			            failure = control.get("alter_failure")
+			            if failure != [label, "before"]:
+			                state.write_text(label)
+			            if failure and failure[0] == label:
+			                print(values[label], file=sys.stderr)
+			                sys.exit(2)
+			        elif control.get("db_probe_error") == [role, label]:
+			            print("temporary DNS failure", file=sys.stderr)
+			            sys.exit(2)
+			        elif role != label and control.get("db_probe_accept") != [role, label]:
+			            user = args[args.index("-U") + 1]
+			            print(f'psql: error: connection to server at "db" failed: FATAL:  password authentication failed for user "{user}"',
+			                  file=sys.stderr)
+			            sys.exit(2)
+			        print("1")
+			        sys.exit(0)
 			    if "ps" in args:
 			        assert args[-4:] == ["ps", "-a", "-q", "caddy"], args
 			        print(containers.get("caddy", {}).get("id", ""))
@@ -392,6 +455,8 @@ class PushSecretDeploymentIntegrationTest {
 			        app = json.loads(config.stdout.decode().replace("$$", "$"))["services"]["app"]
 			        (root / "app-fingerprint").write_text(
 			            hashlib.sha256(json.dumps(app, sort_keys=True).encode()).hexdigest())
+			        if control.get("db_app_start_failure") and (root / "db-role").read_text() == "new":
+			            sys.exit(23)
 			    assert "pull" in args or "up" in args, args
 			    sys.exit(0)
 			if tool == "curl":
@@ -417,7 +482,8 @@ class PushSecretDeploymentIntegrationTest {
 			        if strict:
 			            print("302" if host == control.get("redirect") else "200", end="")
 			        sys.exit(0)
-			    if control.get("health_failure"):
+			    if (control.get("health_failure") or
+			            control.get("db_new_health_failure") and (root / "db-role").read_text() == "new"):
 			        print(control["sentinel"] + " ".join(control["secret_sentinels"]), file=sys.stderr)
 			        sys.exit(22)
 			    print('{"status":"UP"}')
@@ -645,14 +711,14 @@ class PushSecretDeploymentIntegrationTest {
 			    assert result.returncode == 1, result.stdout + result.stderr
 			    assert "[qello] runtime " + stage + " FAILED" in result.stderr, result.stderr
 
-			def assert_delivery_reads(events, boot):
+			def assert_delivery_reads(events):
 			    reads = [event[event.index("--name") + 1] for event in events if "get-parameter" in event]
 			    assert not any("/fixture/" + suffix in reads for suffix in seed_suffixes), "attempted seed lookup"
 			    for suffix in operator_suffixes:
 			        assert reads.count("/fixture/" + suffix) == 1, suffix
-			    assert reads.count("/fixture/db-password") == int(boot)
+			    assert reads.count("/fixture/db-password") == 1
 
-			def boot_source(sandbox):
+			def boot_source(sandbox, max_metadata=False):
 			    variables = {
 			        "aws_region": "fixture-region", "ecr_registry": registry,
 			        "ecr_repository_name": "app", "app_image_tag": "b" * 40, "app_port": 8080,
@@ -672,6 +738,17 @@ class PushSecretDeploymentIntegrationTest {
 			    for name, suffix in zip((
 			            "operator_otp_current_key_id_parameter_name", "operator_otp_current_key_parameter_name"), operator_suffixes):
 			        variables[name] = "/fixture/" + suffix
+			    if max_metadata:
+			        alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+			        def metadata(label, length):
+			            return "".join(alphabet[byte % len(alphabet)]
+			                           for byte in hashlib.shake_256(label.encode()).digest(length))
+			        variables.update(ecr_repository_name="a" + metadata("repo", 255),
+			                         app_image_tag=metadata("tag", 128), media_bucket_name=metadata("bucket", 63))
+			        prefix = "/" + metadata("project", 126) + "/" + metadata("name", 128) + "/"
+			        for key, value in list(variables.items()):
+			            if key.endswith("_parameter_name"):
+			                variables[key] = value.replace("/fixture/", prefix, 1)
 			    expression = ("base64gzip(templatefile(" + json.dumps(str(template_path)) +
 			                  ", jsondecode(" + json.dumps(json.dumps(variables)) + ")))")
 			    result = subprocess.run(["terraform", "console", "-no-color"], input=expression,
@@ -929,7 +1006,7 @@ class PushSecretDeploymentIntegrationTest {
 				    "/fixture/push-fcm-credential-json", "/fixture/coordinate-current-key-id",
 				    "/fixture/coordinate-current-key", "/fixture/operator-otp-current-key-id",
 				    "/fixture/operator-otp-current-key",
-				    "/fixture/tls-domain", "/fixture/auth-token-secret",
+				    "/fixture/tls-domain", "/fixture/auth-token-secret", "/fixture/db-password",
 				])
 				assert not list((host.root / ".runtime").glob("stage-*"))
 				assert not (host.root / ".runtime/pending.json").exists()
@@ -1160,8 +1237,8 @@ class PushSecretDeploymentIntegrationTest {
 				source, compressed = boot_source(boot)
 				success(boot.host(source))
 				success(existing.workflow())
-				assert_delivery_reads(boot.events(), True)
-				assert_delivery_reads(existing.events(), False)
+				assert_delivery_reads(boot.events())
+				assert_delivery_reads(existing.events())
 				boot.assert_push()
 				existing.assert_push()
 				boot_environment = boot.effective()["services"]["app"]["environment"]
@@ -1187,7 +1264,7 @@ class PushSecretDeploymentIntegrationTest {
 				    host.save()
 				    offset = len(host.events())
 				    success(deploy())
-				    assert_delivery_reads(host.events()[offset:], host is boot)
+				    assert_delivery_reads(host.events()[offset:])
 				    host.assert_push()
 				    current = host.effective(tls=True)
 				    assert current["services"]["app"]["environment"] == {
@@ -1400,7 +1477,7 @@ class PushSecretDeploymentIntegrationTest {
 						    host.save()
 						existing_source, _ = boot_source(existing)
 						success(existing.host(existing_source))
-						assert_delivery_reads(existing.events(), True)
+						assert_delivery_reads(existing.events())
 						old_config = existing.effective(tls=True)
 						old_tls = existing.tls_files()
 						event_offset = len(existing.events())
@@ -1411,8 +1488,8 @@ class PushSecretDeploymentIntegrationTest {
 						assert sentinel.encode() not in gzip.decompress(compressed)
 						success(boot.host(source))
 						success(existing.workflow())
-						assert_delivery_reads(boot.events(), True)
-						assert_delivery_reads(existing.events()[event_offset:], False)
+						assert_delivery_reads(boot.events())
+						assert_delivery_reads(existing.events()[event_offset:])
 						command = json.loads((existing.root / "payload.json").read_text())["commands"][0]
 						delivered = command.split("<<'PY_HOST'\\n", 1)[1].rsplit("PY_HOST", 1)[0]
 						tree = ast.parse(delivered)
@@ -1428,7 +1505,7 @@ class PushSecretDeploymentIntegrationTest {
 						assert_rotation(existing, old_config, image_b)
 						assert existing.tls_files() == old_tls
 						boot_reads = parameter_reads(boot.events())
-						assert set(boot_reads) - {"/fixture/db-password"} == set(parameter_reads(existing.events()[event_offset:]))
+						assert set(boot_reads) == set(parameter_reads(existing.events()[event_offset:]))
 						assert boot_reads.count("/fixture/auth-token-secret") == 1
 						assert parameter_reads(existing.events()[event_offset:]).count("/fixture/auth-token-secret") == 1
 						assert not any(event == ["up", "-d", "--wait", "db"] for event in existing.docker_tail("up")[3:])
@@ -2883,6 +2960,10 @@ class PushSecretDeploymentIntegrationTest {
 	}
 
 	private void runPython(String script) throws Exception {
+		runPython(temporary, script);
+	}
+
+	static void runPython(Path temporary, String script) throws Exception {
 		Path output = temporary.resolve("python-output");
 		ProcessBuilder builder = new ProcessBuilder("python3", "-c", script, temporary.toString());
 		String path = builder.environment().get("PATH");

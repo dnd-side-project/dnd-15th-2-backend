@@ -170,9 +170,10 @@ RETIRED_SEED_KEYS = frozenset((
 ))
 SEED_ENABLED_KEY = "QELLO_AUTH_OPERATOR_SEED_ENABLED"
 AUTH_KEY = "QELLO_AUTH_ACCESS_TOKEN_SECRET"
+DB_KEY = "QELLO_DB_PASSWORD"
 OVERRIDE_KEYS = PUSH_KEYS + COORDINATE_KEYS + OPERATOR_OTP_KEYS
-PARAMETER_KEYS = OVERRIDE_KEYS + (AUTH_KEY,)
-PARAMETER_SUFFIXES = SUFFIXES + COORDINATE_SUFFIXES + OPERATOR_OTP_SUFFIXES + ("auth-token-secret",)
+PARAMETER_KEYS = OVERRIDE_KEYS + (AUTH_KEY, DB_KEY)
+PARAMETER_SUFFIXES = SUFFIXES + COORDINATE_SUFFIXES + OPERATOR_OTP_SUFFIXES + ("auth-token-secret", "db-password")
 RUNTIME_KEYS = OVERRIDE_KEYS + (SEED_ENABLED_KEY,)
 # TLS 종단 Caddy(D-7). app의 RUNTIME_KEYS와 섞지 않고 별도 파일 세트로 다룬다.
 # 태그와 linux/amd64를 포함한 매니페스트 리스트 digest를 함께 고정한다.
@@ -284,9 +285,9 @@ api.{$QELLO_TLS_DOMAIN} {
 """.replace("EDGE_RANGES", CF_RANGES).replace("VISITOR_PATTERN", visitor_pattern())
 
 
-def run(args, data=None):
+def run(args, data=None, timeout=None):
     return subprocess.run(args, input=data, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, env=CLEAN_ENV, check=True).stdout
+                          stderr=subprocess.PIPE, env=CLEAN_ENV, check=True, timeout=timeout).stdout
 
 
 def secure_write(path, data):
@@ -688,12 +689,111 @@ def publish(directory, pair):
             os.replace(directory / name, ROOT / name)
 
 
+def sync_directory(directory):
+    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def db_identity(config):
+    services = config["services"]
+    app = services["app"]["environment"]
+    db = services["db"]["environment"]
+    target = db["POSTGRES_USER"], db["POSTGRES_DB"]
+    password = app[DB_KEY]
+    if (target != (app["QELLO_DB_USERNAME"], app["QELLO_DB_NAME"])
+            or app["QELLO_DB_HOST"] != "db" or str(app["QELLO_DB_PORT"]) != "5432"
+            or any(not re.fullmatch(r"[\w-]+", part, re.ASCII) for part in target)
+            or password != db["POSTGRES_PASSWORD"] or not password
+            or any(character in password for character in "\0\r\n")):
+        raise ValueError()
+    return target, password
+
+
+def db_command(directory, target, socket):
+    args = compose(directory, None) + [
+        "exec", "-T", "db", "env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin",
+        "LC_ALL=C", "PGCONNECT_TIMEOUT=5", "PGPASSFILE=/dev/null/disabled",
+    ]
+    if socket:
+        args += ["PGOPTIONS=-c log_statement=none -c log_min_error_statement=panic "
+                 "-c log_min_duration_statement=-1 -c statement_timeout=10000 -c lock_timeout=5000 "
+                 "-c password_encryption=scram-sha-256"]
+    return args + ["psql", "-X", "-w" if socket else "-W", "-Atq", "-h",
+                   "/var/run/postgresql" if socket else "db", "-U", target[0], "-d", target[1]]
+
+
+def db_session(directory, target, operation, password=None):
+    tcp = operation == "tcp"
+    alter = operation == "alter"
+    args = db_command(directory, target, not tcp) + ["-c", r"\password" if alter else "SELECT 1"]
+    data = (password + "\n").encode() * (2 if alter else 1) if password is not None else b""
+    result = subprocess.run(args, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=CLEAN_ENV, timeout=30)
+    if not result.returncode and (alter or result.stdout.strip() == b"1"):
+        return True
+    if alter:
+        result.check_returncode()
+    if tcp and result.returncode:
+        # 진단 원문은 내보내지 않는다. 접속 장애와 대상 역할의 명시적 인증 거부를 구분한다.
+        lines = result.stderr.decode().removeprefix("Password: ").strip().splitlines()
+        denied = (r'(?:psql: error: connection to server at "db" .*failed: )?'
+                  r'FATAL: +password authentication failed for user "' + re.escape(target[0]) + '"')
+        if lines and all(re.fullmatch(denied, line) for line in lines):
+            return False
+    raise ValueError()
+
+
+def app_health():
+    for _ in range(30):
+        probe = subprocess.run(["curl", "-fsS", "--max-time", "5",
+                                "http://localhost:8080/actuator/health"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=CLEAN_ENV)
+        if probe.returncode == 0:
+            return
+        time.sleep(2)
+    raise ValueError()
+
+
+def recreate_app(tls, timeout=None):
+    run(compose(ROOT, tls) + ["up", "-d", "--no-deps", "--force-recreate", "app"], timeout=timeout)
+
+
+def restore_database(directory, pair, config, new_password, current):
+    target, old_password = db_identity(config)
+    require_tls(current)
+    if not db_session(directory, target, "tcp", old_password):
+        db_session(directory, target, "alter", old_password)
+    if (not db_session(directory, target, "tcp", old_password)
+            or db_session(directory, target, "tcp", new_password)):
+        raise ValueError()
+    publish(directory, pair)
+    sync_directory(ROOT)
+    if effective(ROOT, None) != config:
+        raise ValueError()
+    recreate_app(ROOT if current.domain else None, 90)
+    app_health()
+    (STATE / "pending.json").unlink()
+    sync_directory(STATE)
+
+
+def pull_app(settings, directory, tls, pull_proxy=False):
+    password = run(["aws", "ecr", "get-login-password", "--region", settings["region"]])
+    registry = settings["image"].split("/", 1)[0]
+    run(["docker", "login", "--username", "AWS", "--password-stdin", registry], password)
+    run(compose(directory, tls) + ["pull", "app"] + (["caddy"] if pull_proxy else []))
+
+
 def deploy(settings):
     stage = "prepare"
     work = None
     before = None
     published = False
     app_committed = False
+    db_password = None
+    recovery_required = False
     resources = ExitStack()
     pending = STATE / "pending.json"
     previous = STATE / "previous.json"
@@ -716,6 +816,7 @@ def deploy(settings):
             raise ValueError()
         current = installed_tls()
         preserve_proxy = current.dual or current.api
+        image = settings["image"]
         for leftover in STATE.glob("stage-*"):
             if leftover.is_dir() and not leftover.is_symlink():
                 shutil.rmtree(leftover)
@@ -735,14 +836,28 @@ def deploy(settings):
                 raise ValueError()
             # 중단된 게시의 원본은 성공 백업과 별개이며, 최신 SSM 조회 없이 복구한다.
             before = json.loads(pending.read_text(encoding="utf-8"))
-            stage_pair(work / "interrupted", before)
-            publish(work / "interrupted", before)
+            interrupted = work / "interrupted"
+            if "db_password" in before:
+                before = json.loads(checked_file(pending))
+                new_password = before.pop("db_password")
+                stage_pair(interrupted, before)
+                original = effective(interrupted, None)
+                _, old_password = db_identity(original)
+                if (original["services"]["app"]["image"] != image or new_password == old_password
+                        or not re.fullmatch(r"[A-Za-z0-9_-]{32,64}", new_password)):
+                    raise ValueError()
+                recovery_required = True
+                pull_app(settings, interrupted, ROOT)
+                restore_database(interrupted, before, original, new_password, current)
+                print("[qello] runtime recovery OK")
+                return 1
+            stage_pair(interrupted, before)
+            publish(interrupted, before)
         # 기존 app 설정 검증은 TLS 구성과 무관해야 하므로 TLS override 없이 읽는다.
         old_config = effective(ROOT, None) if before[".env"] is not None else None
         if old_config is not None and any(not old_config["services"]["app"]["environment"].get(key)
                                           for key in ("QELLO_DB_PASSWORD", AUTH_KEY)):
             raise ValueError()
-        image = settings["image"]
         stage = "secrets"
         if rollback:
             # 롤백은 SSM을 조회하지 않고 기존 tls.env의 도메인을 그대로 쓴다. TLS 적용 전 호스트에는 없다.
@@ -813,66 +928,100 @@ def deploy(settings):
         if rollback:
             if candidate_config != expected:
                 raise ValueError()
+            if old_config is not None and any(
+                    candidate_config["services"][service]["environment"][key]
+                    != old_config["services"][service]["environment"][key]
+                    for service, key in (("app", DB_KEY), ("db", "POSTGRES_PASSWORD"))):
+                raise ValueError()
         else:
             app_env = app["environment"]
-            managed_keys = set(RUNTIME_KEYS) | {AUTH_KEY}
+            managed_keys = set(RUNTIME_KEYS) | {AUTH_KEY, DB_KEY}
             staged_env = (work / "next" / ".env").read_bytes().decode("utf-8")
             if (any(app_env.get(key) != values[key] for key in managed_keys)
                     or RETIRED_SEED_KEYS.intersection(app_env)
                     or any(match[1] in RETIRED_SEED_KEYS for match in DOTENV_ASSIGNMENT.finditer(staged_env))):
+                raise ValueError()
+            db = candidate_config["services"]["db"]
+            if db["environment"].get("POSTGRES_PASSWORD") != values[DB_KEY]:
                 raise ValueError()
             if old_config is not None:
                 old_app = old_config["services"]["app"]["environment"]
                 replaced_keys = managed_keys | RETIRED_SEED_KEYS
                 if any(app_env.get(key) != value for key, value in old_app.items() if key not in replaced_keys):
                     raise ValueError()
-                if candidate_config["services"]["db"] != old_config["services"]["db"]:
+                old_db = old_config["services"]["db"]
+                old_password = old_app[DB_KEY]
+                new_password = app_env[DB_KEY]
+                if new_password != old_password and not settings.get("fresh", False):
+                    if changes or not re.fullmatch(r"[A-Za-z0-9_-]{32,64}", new_password):
+                        raise ValueError()
+                    target, old_password = db_identity(old_config)
+                    db_identity(candidate_config)
+                    db_password = new_password
+                    old_db = {**old_db, "environment": {**old_db["environment"], "POSTGRES_PASSWORD": db_password}}
+                if db != old_db:
                     raise ValueError()
-                rotating = bool(RETIRED_SEED_KEYS.intersection(old_app)) or any(
+                rotating = db_password is not None or bool(RETIRED_SEED_KEYS.intersection(old_app)) or any(
                     old_app.get(key) != app_env[key] for key in (AUTH_KEY, PUSH_KEYS[4]))
-            elif app_env.get("QELLO_DB_PASSWORD") != values["QELLO_DB_PASSWORD"]:
-                raise ValueError()
         stage = "pull"
         require_tls(current)
-        password = run(["aws", "ecr", "get-login-password", "--region", settings["region"]])
-        run(["docker", "login", "--username", "AWS", "--password-stdin", image.split("/", 1)[0]], password)
-        run(compose(work / "next", tls_stage) + ["pull", "app"] + (["caddy"] if domain and not preserve_proxy else []))
+        pull_app(settings, work / "next", tls_stage, domain and not preserve_proxy)
         if settings.get("fresh", False):
             run(compose(work / "next", tls_stage) + ["pull", "db"])
+        if db_password is not None:
+            stage = "db preflight"
+            db_session(work / "next", target, "socket")
+            if (not db_session(work / "next", target, "tcp", old_password)
+                    or db_session(work / "next", target, "tcp", db_password)):
+                raise ValueError()
         stage = "publish"
         if changes:
             stage_tls(work / "live", domain, ROOT / "tls.env")
         stage_pair(work / "restore", before)
-        secure_write(work / "pending.json", json.dumps(before, ensure_ascii=False))
+        journal = before if db_password is None else {**before, "db_password": db_password}
+        secure_write(work / "pending.json", json.dumps(journal, ensure_ascii=False))
         require_tls(current)
+        if db_password is not None:
+            stage = "rotation cleanup"
+            recovery_required = True
         os.replace(work / "pending.json", pending)
+        if db_password is not None:
+            sync_directory(STATE)
         published = True
         publish(work / "next", chosen)
+        if db_password is not None:
+            sync_directory(ROOT)
+            recovery_required = False
+            stage = "publish"
         # 앱 시작 실패·중단 시 pending 복구가 기존 마운트를 검증할 수 있어야 한다.
         # TLS 변경은 앱 커밋까지 staging 경로만 사용하고 기존 프록시에 게시하지 않는다.
         if effective(ROOT, tls_stage) != candidate_config:
             raise ValueError()
+        if db_password is not None:
+            stage = "db alter"
+            db_session(ROOT, target, "alter", db_password)
         stage = "start"
         if settings.get("fresh", False):
             run(compose(ROOT, tls_stage) + ["up", "-d", "--wait", "db"])
-        run(compose(ROOT, tls_stage) + ["up", "-d", "--no-deps", "--force-recreate", "app"])
+        recreate_app(tls_stage, 90 if db_password is not None else None)
         stage = "health"
-        for attempt in range(30):
-            health = subprocess.run(["curl", "-fsS", "--max-time", "5",
-                                     "http://localhost:8080/actuator/health"],
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=CLEAN_ENV)
-            if health.returncode == 0:
-                break
-            time.sleep(2)
-        else:
-            raise ValueError()
+        app_health()
+        if db_password is not None:
+            stage = "db acceptance"
+            if not db_session(ROOT, target, "tcp", db_password) or db_session(ROOT, target, "tcp", old_password):
+                raise ValueError()
         stage = "backup"
         if rotating:
             # D-12/D-13: 건강한 새 앱을 유지하고 구 previous부터 지운다. 실패하면 pending이 복구 원본이다.
             stage = "rotation cleanup"
             app_committed = True
+            recovery_required = db_password is not None
             previous.unlink(missing_ok=True)
             pending.unlink()
+            if db_password is not None:
+                sync_directory(STATE)
+                recovery_required = False
+                print("[qello] runtime db rotation OK")
         else:
             if before[".env"] is not None and chosen != before:
                 # 한 파일에 두 원본과 override 부재(null)를 묶어 백업 교체도 단일 rename으로 한다.
@@ -910,13 +1059,20 @@ def deploy(settings):
         else:
             print("[qello] runtime tls SKIPPED")
         print("[qello] runtime complete OK")
-    except Exception:
+    except Exception as error:
         # AWS/JSON/Compose 예외에는 비밀값이 포함될 수 있어 원문을 로그에 남기지 않는다.
-        if published and not app_committed:
+        if db_password is not None and stage in ("db alter", "start"):
+            recovery_required = not (isinstance(error, subprocess.CalledProcessError) and error.returncode > 0)
+        if published and not app_committed and not recovery_required:
             try:
-                publish(work / "restore", before)
+                if db_password is None:
+                    publish(work / "restore", before)
+                else:
+                    restore_database(work / "restore", before, old_config, db_password, current)
             except Exception:
-                print("[qello] runtime recovery REQUIRED", file=sys.stderr)
+                recovery_required = True
+        if recovery_required:
+            print("[qello] runtime recovery REQUIRED", file=sys.stderr)
         print("[qello] runtime " + stage + " FAILED", file=sys.stderr)
         return 1
     finally:

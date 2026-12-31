@@ -469,7 +469,7 @@ class PushSecretEncodingTest {
 			# app override에는 SSM 값 뒤에 시드 비활성 상수가 붙는다. constants는 OPERATOR 픽스처의 독립 기대값이다.
 			runtime_keys = parameter_keys + tuple(constants)
 			signing_key = "QELLO_AUTH_ACCESS_TOKEN_SECRET"
-			lookup_keys = parameter_keys + (signing_key,)
+			lookup_keys = parameter_keys + (signing_key, "QELLO_DB_PASSWORD")
 			suffixes = runtime["PARAMETER_SUFFIXES"]
 			# deploy()가 실제로 만드는 SSM 이름과 .env 후보를 본다. 권한과 소유권 호출만 대체하고
 			# 첫 stage_pair(검증 후보 기록)에서 멈춰 Docker·Compose·게시 단계에 닿지 않는다.
@@ -478,7 +478,8 @@ class PushSecretEncodingTest {
 			os.fchown = lambda *args, **kwargs: None
 			class Stop(Exception):
 			    pass
-			secrets = {**values, **coordinate, **otp, signing_key: "fixture-auth-" + "a" * 32}
+			secrets = {**values, **coordinate, **otp, signing_key: "fixture-auth-" + "a" * 32,
+			           "QELLO_DB_PASSWORD": "fixture-db"}
 			def exercise(settings, store):
 			    sandbox = Path(tempfile.mkdtemp(dir=os.environ["HOME"]))
 			    runtime["ROOT"] = sandbox / "root"
@@ -521,6 +522,7 @@ class PushSecretEncodingTest {
 						    "coordinate-current-key-id", "coordinate-current-key",
 						    "operator-otp-current-key-id", "operator-otp-current-key",
 						    "auth-token-secret",
+						    "db-password",
 						)
 						assert all("tls" not in name.lower() and "domain" not in name.lower()
 						           for name in runtime_keys + suffixes)
