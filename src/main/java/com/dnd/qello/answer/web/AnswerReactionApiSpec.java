@@ -27,13 +27,13 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 @SecurityRequirement(name = OpenApiConfiguration.APP_ACCESS_TOKEN_SCHEME)
 public interface AnswerReactionApiSpec {
 
-	@Operation(summary = "답변 공감 남기기", description = "질문글 작성자, 해당 질문글 수신자(볼 수 있는 사람)가 답변에 공감할 수 있음(자기 답변에는 공감X)"
-			+ "\n앱 로그인 필요(Authorization 헤더에 앱 액세스 토큰이 필요)")
+	@Operation(summary = "답변 공감 남기기", description = "답변에 공감을 남깁니다. 답변 목록에서 볼 수 있는 다른 사람의 답변에만 공감할 수 있습니다."
+			+ "\n앱 로그인과 Authorization 헤더의 앱 액세스 토큰이 필요합니다.")
 	@ApiResponses({
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "공감 상태와 공감 수를 반환합니다."),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "답변 식별자가 올바르지 않거나 그런 답변이 없습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "앱 액세스 토큰이 유효하지 않습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
-			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "그 질문글을 볼 수 있는 사람만 답변에 공감할 수 있습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "자기 답변이거나 해당 답변에 공감할 자격이 없습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
 	})
 	@PutMapping("/answers/{answerId}/reaction")
 	ResponseEntity<ApiResponse<ReactionResponse>> react(
