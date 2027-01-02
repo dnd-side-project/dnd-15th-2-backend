@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""TEST-PLAN-GH-386-TEST-GIT-ENV UNIT-005/006."""
+"""GH-386 Git environment and GH-486 pre-push regression tests."""
 
 from __future__ import annotations
 
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from typing import TypedDict
 from unittest.mock import patch
@@ -31,6 +34,7 @@ def git(*args):
 
 record = {
     "script": Path(__file__).name,
+    "args": sys.argv[1:],
     "cwd": str(Path.cwd().resolve()),
     "environment": dict(os.environ),
     "toplevel": git("rev-parse", "--show-toplevel"),
@@ -43,12 +47,13 @@ record = {
 }
 with open(os.environ["PROBE_OUTPUT"], "a", encoding="utf-8") as output:
     output.write(json.dumps(record) + "\\n")
-sys.exit(int(os.environ.get("PROBE_EXIT", "0")))
+sys.exit(int(os.environ.get(f"PROBE_EXIT_{Path(__file__).stem.upper()}", "0")))
 """
 
 
 class ProbeRecord(TypedDict):
     script: str
+    args: list[str]
     cwd: str
     environment: dict[str, str]
     toplevel: str
@@ -105,10 +110,21 @@ class RunHookTest(unittest.TestCase):
         scripts = self.root / "scripts"
         scripts.mkdir()
         for name in ("harness.py", "validate-conventions.py", "preflight.py",
-                     "validate-workflows.py", "format-commit-msg.py"):
+                     "validate-workflows.py", "format-commit-msg.py", "gradlew.py"):
             (scripts / name).write_text(PROBE, encoding="utf-8")
+        gradlew = self.root / "gradlew"
+        gradlew.write_text(
+            '#!/bin/sh\nexec "$PROBE_PYTHON" scripts/gradlew.py "$@"\n', encoding="utf-8",
+        )
+        gradlew.chmod(0o755)
+        (self.root / "gradlew.bat").write_text(
+            '@echo off\n"%PROBE_PYTHON%" scripts\\gradlew.py %*\nexit /b %errorlevel%\n',
+            encoding="utf-8",
+        )
         self.output = self.base / "probe.jsonl"
         self.environment = self.clean_env | {
+            # The Unix gradlew launcher starts a shell, which resets PWD if it differs from cwd.
+            "PWD": str(self.root),
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": "fixture.command",
             "GIT_CONFIG_VALUE_0": "command-value",
@@ -118,6 +134,7 @@ class RunHookTest(unittest.TestCase):
             "GIT_SSH_COMMAND": "fixture-ssh-command",
             "QELLO_HOOK_FIXTURE": "non-git-value",
             "PROBE_OUTPUT": str(self.output),
+            "PROBE_PYTHON": sys.executable,
         }
         self.sentinel_before = self.snapshot()
         self.addCleanup(self.assert_sentinel_unchanged)
@@ -154,7 +171,7 @@ class RunHookTest(unittest.TestCase):
 
     def assert_probe(self, record: ProbeRecord, expected_env: dict[str, str]) -> None:
         self.assertEqual(record["cwd"], str(self.root))
-        self.assertEqual(record["toplevel"], str(self.root))
+        self.assertEqual(Path(record["toplevel"]).resolve(), self.root)
         self.assertEqual(record["head"], self.head)
         self.assertEqual(record["command_config"], "command-value")
         self.assertEqual(record["parameter_config"], "parameter-value")
@@ -163,7 +180,13 @@ class RunHookTest(unittest.TestCase):
         for key, value in expected_env.items():
             self.assertEqual(record["environment"].get(key), value, key)
 
-    def test_unit_005_pre_push_rediscovers_linked_worktree_and_preserves_config(self) -> None:
+    def assert_pre_push_probe(self, record: ProbeRecord, expected_env: dict[str, str]) -> None:
+        self.assert_probe(record, expected_env)
+        for key in LOCATION_KEYS:
+            self.assertNotIn(key, record["environment"])
+        self.assertEqual(record["staged"], [])
+
+    def test_gh486_unit_001_pre_push_runs_both_commands_in_linked_worktree(self) -> None:
         contamination = {
             "GIT_DIR": str(self.sentinel / ".git"),
             "GIT_WORK_TREE": str(self.sentinel),
@@ -173,25 +196,54 @@ class RunHookTest(unittest.TestCase):
         for path in contamination.values():
             self.assertTrue(Path(path).is_relative_to(self.base))
         inherited = self.environment | contamination
-        with patch.object(HOOK, "ROOT", self.root), patch.dict(os.environ, inherited, clear=True):
+        with (
+            patch.object(HOOK, "ROOT", self.root),
+            patch.dict(os.environ, inherited, clear=True),
+            patch.object(HOOK.subprocess, "run", wraps=subprocess.run) as run_child,
+        ):
             HOOK.pre_push()
             self.assertEqual(dict(os.environ), inherited)
         records = self.records()
-        self.assertEqual(len(records), 1)
-        self.assertEqual(records[0]["script"], "harness.py")
-        self.assert_probe(records[0], self.environment)
-        for key in LOCATION_KEYS:
-            self.assertNotIn(key, records[0]["environment"])
-        self.assertEqual(records[0]["staged"], [])
+        self.assertEqual(
+            [(record["script"], record["args"]) for record in records],
+            [("harness.py", ["pr-ready"]), ("gradlew.py", ["javaConventionCheck", "test"])],
+        )
+        gradlew = str(self.root / "gradlew.bat") if os.name == "nt" else "./gradlew"
+        self.assertEqual(
+            [call.args[0] for call in run_child.call_args_list],
+            [
+                [sys.executable, "scripts/harness.py", "pr-ready"],
+                [gradlew, "javaConventionCheck", "test"],
+            ],
+        )
+        for record in records:
+            self.assert_pre_push_probe(record, self.environment)
 
-    def test_unit_005_pre_push_propagates_child_failure(self) -> None:
-        with patch.object(HOOK, "ROOT", self.root), patch.dict(
-            os.environ, self.environment | {"PROBE_EXIT": "23"}, clear=True,
+    def test_gh486_unit_002_pre_push_stops_and_propagates_each_child_failure(self) -> None:
+        for harness_exit, gradle_exit, expected_exit, expected_scripts in (
+            (23, 0, 23, ["harness.py"]),
+            (0, 37, 37, ["harness.py", "gradlew.py"]),
         ):
-            with self.assertRaises(SystemExit) as failure:
-                HOOK.pre_push()
-        self.assertEqual(failure.exception.code, 23)
-        self.assert_probe(self.records()[0], self.environment)
+            with self.subTest(exit_code=expected_exit):
+                self.output.unlink(missing_ok=True)
+                inherited = self.environment | {
+                    "PROBE_EXIT_HARNESS": str(harness_exit),
+                    "PROBE_EXIT_GRADLEW": str(gradle_exit),
+                }
+                stdout = io.StringIO()
+                with (
+                    patch.object(HOOK, "ROOT", self.root),
+                    patch.dict(os.environ, inherited, clear=True),
+                    redirect_stdout(stdout),
+                    self.assertRaises(SystemExit) as failure,
+                ):
+                    HOOK.pre_push()
+                self.assertEqual(failure.exception.code, expected_exit)
+                self.assertNotIn("[hook] Pre-push checks passed.", stdout.getvalue())
+                records = self.records()
+                self.assertEqual([record["script"] for record in records], expected_scripts)
+                for record in records:
+                    self.assert_pre_push_probe(record, inherited)
 
     def test_unit_006_other_hooks_preserve_locations_config_and_alternate_index(self) -> None:
         (self.root / "default.txt").write_text("default index\n", encoding="utf-8")

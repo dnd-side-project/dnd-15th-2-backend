@@ -161,15 +161,8 @@ def pre_push() -> None:
     # 다른 worktree나 임시 저장소를 쓰는 검사는 ROOT에서 저장소를 다시 탐색해야 한다.
     for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"):
         env.pop(key, None)
-    run(
-        [
-            sys.executable,
-            "scripts/harness.py",
-            "pr-ready",
-            "--project-tests",
-        ],
-        env=env,
-    )
+    run([sys.executable, "scripts/harness.py", "pr-ready"], env=env)
+    run(["./gradlew", "javaConventionCheck", "test"], env=env)
     print("[hook] Pre-push checks passed.")
 
 
