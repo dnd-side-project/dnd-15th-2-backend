@@ -1,47 +1,53 @@
-# GitHub Issue #486 Task Contract
+# GitHub Issue #500 Task Contract
 
-> Generated at: `2027-01-02T18:58:49+09:00`
+> Generated at: `2027-01-02T19:07:57+09:00`
 >
 > 이 파일은 현재 작업 브랜치의 계약이다. 저장소 전역 정책은 `AGENTS.md`를
 > 따른다.
 
 ## Work gate
 
-- Title: `pre-push 검증을 컨벤션과 단위 테스트로 축소`
-- GitHub Issue: `#486`
-- Branch: `chore/gh-486-pre-push-scope`
+- Title: `차단 관계인 상대의 답변에 공감을 남길 수 없도록 제한`
+- GitHub Issue: `#500`
+- Branch: `fix/gh-500-blocked-answer-reaction`
 - Base branch: `main`
+- 테스트 계획 승인: `TEST-PLAN-GH-500-BLOCKED-ANSWER-REACTION`, Byuntil 발언 `"추천대로 승인"` (2027-01-02T19:15:41+09:00). 목록에 보이지 않는 다른 답변의 공감도 함께 막는 것, V8 트리거를 유지하고 동시 차단 경합을 수용하는 것, `AnswerReactionService` 생성자를 Java 관례에 맞추고 예외 항목을 정리하는 것을 포함한다. 커밋·push·PR·배포는 포함하지 않는다.
+- 커밋 3개 분할, push, PR 생성: 승인됨(2027-01-02T19:38:52+09:00, 사용자 발언 `"승인"`). 배포는 포함하지 않는다.
 
 ## Objective
 
-push할 때 로컬에서 반드시 돌리는 검증을 컨벤션 검사와 단위 테스트로 줄인다. 통합·배포 테스트의 필수 실행은 GitHub Actions가 맡는다.
+볼 수 없는 상대의 답변에는 새 공감도 남길 수 없게 한다.
 
-## Policy decisions
+## Findings
 
-| # | 결정 | 상태 |
-| --- | --- | --- |
-| 1 | pre-push는 `./harness pr-ready` 뒤에 `./gradlew javaConventionCheck test`를 실행한다. `pr-ready --project-tests`의 동작은 바꾸지 않는다. | Issue #486의 범위 |
-| 2 | `main-ruleset`을 켜고 `deployment-test`를 필수 검사에 추가한 뒤에 이 작업을 머지한다. 설정은 저장소 관리자가 한다. | 확정. 2027-01-02T19:08:08+09:00 사용자 발언 `"전부승인"` |
-| 3 | `README.md`의 pre-push 설명과 `.github/workflows/branch-policy.yml`의 주석도 고친다. Issue 범위에는 없지만 변경 뒤 틀린 설명이 된다. | 확정. 2027-01-02T19:08:08+09:00 사용자 발언 `"전부승인"` |
-| 4 | `harness-test-run`·`harness-api-docs` Skill과 `agents/`의 실행 문서는 `pr-ready --project-tests`를 그대로 요구한다. 테스트 증거를 만드는 절차이기 때문이다. | 확정. 2027-01-02T19:08:08+09:00 사용자 발언 `"전부승인"` |
+- `AnswerReactionService.requireEligibleReactor`는 답변 존재, 본인 답변 여부, 질문글 열람 자격만 확인한다. 답변 작성자와의 차단은 확인하지 않는다.
+- 답변 목록(`PostAnswerQuerySql.SELECT_ANSWERS`)은 여기에 더해 공개 상태, 삭제 여부, 양방향 차단(#482), 본인 신고 여부를 확인한다. 공감 자격과 목록 자격을 같은 규칙으로 둔다는 `PostAnswerQueryRepository`의 설명과 다르다.
+- V8 트리거는 본인 여부와 질문자·수신자 소속만 강제한다. 시점에 따라 달라지는 열람 자격은 조회 계층이 맡는다.
+
+## Contract decisions
+
+| # | 결정 |
+| --- | --- |
+| 1 | 조회자와 답변 작성자 사이에 어느 방향이든 활성 차단이 있으면 새 공감을 거절한다. 공감과 `ANSWER_REACTED` 이벤트를 저장하지 않는다. |
+| 2 | 기존 403 `ANS-DOM-004`를 쓴다. 응답의 메시지와 이유에 차단 사실을 드러내지 않는다. |
+| 3 | 차단을 모두 해제하면 다시 공감할 수 있다. |
+| 4 | 공감 취소는 지금처럼 자격을 확인하지 않는다. 차단 전에 남긴 공감은 지우지 않고 집계 방식도 바꾸지 않는다. |
+| 5 | 차단 조건은 #482의 `AnswerVisibilitySql`을 재사용한다. |
+| 6 | 공감 자격은 답변 목록과 같은 조건을 쓴다. 공개되지 않았거나 삭제된 답변, 본인이 신고한 답변에도 새로 공감할 수 없다. |
+| 7 | 자격은 판정 시점을 기준으로 한다. 판정 직후 차단이 커밋되면 공감이 남을 수 있으며, V8 트리거는 바꾸지 않는다. |
+| 8 | 차단 뒤 이미 공감한 답변에 PUT을 다시 보내면 200 대신 403이다. 기존 공감은 그대로 남는다. |
 
 ## Scope
 
-- `scripts/run-hook.py`의 `pre_push`: 실행 명령 변경. base 동기화 확인과 `GIT_*` 위치 변수 제거는 두 명령 모두에 유지
-- `scripts/test-run-hook.py`: 실행 명령과 순서, 실패 시 push 중단 검사
-- `.agents/skills/harness-pr/SKILL.md`, `.claude/skills/harness-pr/SKILL.md`: PR 생성 전 필수 검증을 pre-push와 맞추고 전체 검증은 선택으로 변경. 로컬에서 실행하지 않은 통합 테스트를 PR 본문에 기록
-- `AGENTS.md` 8절, 10절
-- `docs/harness/`의 `HUSKY.md`, `DAILY_WORKFLOW.md`, `WORKFLOW_SKILLS.md`, `CHEATSHEET.md`
-- `README.md`, `.github/workflows/branch-policy.yml`의 주석(결정 3)
-- `templates/task-contract.md`: 새 작업 계약의 기본 검증 명령(2027-01-02 추가 승인)
-- 테스트 계획과 보고서
+- 답변 공감의 자격 확인과 그에 필요한 조회
+- `AnswerReactionService` 생성자의 Java 관례 적용과 `config/java-conventions/baseline.json`의 `JAVA-CONV-0045` 제거
+- 공감 API 명세의 403 설명, 필요하면 `docs/api/openapi.json`과 `docs/error-codes.md`
+- 관련 단위·통합 테스트, 테스트 계획과 보고서
 
 ## Explicit exclusions
 
-- pre-commit, prepare-commit-msg, commit-msg 훅 변경
-- `./harness pr-ready --project-tests`와 Gradle `check`의 구성 변경
-- GitHub Actions의 테스트 범위와 job 변경
-- Ruleset 설정 변경 작업
+- 질문글 공감, 공감 수 집계, 기존 공감 삭제, 공감 취소 규칙
+- 차단·신고 API와 알림 동작의 변경
 - 인프라 apply, 배포, 프로덕션 변경은 별도 승인 없이는 실행하지 않는다.
 - Secret, 계정 식별자, 토큰, `.env` 값은 기록하지 않는다.
 
@@ -50,13 +56,12 @@ push할 때 로컬에서 반드시 돌리는 검증을 컨벤션 검사와 단�
 | Area | Owner | Required review |
 | --- | --- | --- |
 | 작업 계약, 계획 검토, 커밋·PR | 오케스트레이터(Claude 세션) | 사람 승인 |
-| 테스트 계획 | 계획 터미널 `omo-486-plan` | 오케스트레이터 검토, 사람 승인 |
-| 구현·테스트 | 구현 터미널 `omo-486-impl`(승인 뒤 시작) | 독립 검증, PR 승인 |
-| Ruleset 설정 | 저장소 관리자 | 사람 |
+| 테스트 계획 | 계획 터미널 `omo-500-plan` | 오케스트레이터 검토, 사람 승인 |
+| 구현·테스트 | 구현 터미널 `omo-500-impl`(승인 후 시작) | 독립 검증, PR 승인 |
 
 ## Existing user-owned changes
 
-- 작업 시작 시 `git status --short` 결과: 비어 있음(`origin/main` `75487fe1`에서 만든 새 worktree).
+- 작업 시작 시 `git status --short` 결과: 비어 있음(`origin/main`에서 분기한 새 worktree).
 
 ## Validation
 
@@ -64,23 +69,12 @@ push할 때 로컬에서 반드시 돌리는 검증을 컨벤션 검사와 단�
 ./harness check
 ./harness pr-ready --project-tests
 npm run hooks:validate
-npm run hooks:pre-push
 git diff --check
 ```
 
 ## Completion criteria
 
-- `npm run hooks:pre-push` 출력에 `javaConventionCheck`와 `test`가 있고 `integrationTest`와 `deploymentTest`는 없다.
-- 단위 테스트나 컨벤션 검사가 실패하면 pre-push가 0이 아닌 코드로 끝난다.
-- `./harness pr-ready --project-tests`는 계속 `./gradlew check`를 실행한다.
-- 변경 전후 pre-push 시간을 같은 장비와 커밋에서 `--rerun-tasks` 조건으로 재고 PR에 기록한다.
-- 통합 테스트 job이 실패한 PR은 머지할 수 없다. 현재 `main-ruleset`이 비활성이라 미충족이며 관리자 설정이 필요하다.
-- `./harness check`와 `npm run hooks:validate`가 통과한다.
-
-## Approval status
-
-- 브랜치, `TASK.md`, 테스트 계획 준비: 승인됨. 2027-01-02 사용자 발언 `"#486 브랜치랑 TASK.md, 테스트 계획 준비해줘"`
-- 결정 2~4: 승인됨(2027-01-02T19:08:08+09:00, 사용자 발언 `"전부승인"`)
-- `AGENTS.md`, `.claude/**` 수정: 승인됨(같은 발언). `.claude/**`는 `.claude/skills/harness-pr/SKILL.md`만 해당한다
-- 테스트 계획 `TEST-PLAN-GH-486-PRE-PUSH-SCOPE`, 구현, 테스트 작성·실행: 승인됨(같은 발언). 시간 측정은 예열 뒤 전후 1회씩으로 줄인다
-- 커밋 4개 분할, rebase, push, PR 생성과 `templates/task-contract.md` 수정: 승인됨(2027-01-02T19:36:33+09:00, 사용자 발언 `"1,2 둘다 승인"`)
+- 어느 쪽이 차단해도 상대 답변에 새 공감을 남길 수 없고, 공감과 이벤트가 저장되지 않는다.
+- 차단 해제 후에는 다시 공감할 수 있다.
+- 공개되지 않았거나 삭제된 답변, 본인이 신고한 답변의 새 공감도 403이다.
+- 차단 전에 남긴 공감의 취소와 제3자의 공감은 그대로 동작한다.
