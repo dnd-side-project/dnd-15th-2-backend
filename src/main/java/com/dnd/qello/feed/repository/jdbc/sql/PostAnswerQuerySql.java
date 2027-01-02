@@ -9,31 +9,49 @@ public final class PostAnswerQuerySql {
 	private PostAnswerQuerySql() {
 	}
 
-	/**
-	 * 넘김 되돌리기가 가능한 SKIP_PENDING은 아직 자격을 유지한다. ANSWERED는 만료 시각과 무관하게 항상 자격을 유지하므로 이
-	 * 목록과 별도로 취급한다.
-	 */
+	private static final String POST_FILTER = """
+			WHERE dp.id = :postId
+			  AND dp.deleted_at IS NULL
+			""";
+
+	private static final String POST_VIEWER_ELIGIBILITY = """
+			AND (
+			  dp.sender_id = :viewerId
+			  OR EXISTS (
+			      SELECT 1 FROM post_recipient pr
+			      WHERE pr.post_id = dp.id
+			        AND pr.recipient_id = :viewerId
+			        AND\s""" + FeedScopeSql.RECIPIENT_VIEW_ELIGIBILITY + """
+			    )
+			  )
+			""" + AnswerVisibilitySql.notBlockedBetween(":viewerId", "dp.sender_id");
+
+	private static final String ANSWER_SOURCE = """
+			FROM answer a
+			JOIN post_recipient answer_pr ON answer_pr.id = a.post_recipient_id
+			JOIN direction_post dp ON dp.id = answer_pr.post_id
+			""";
+
+	private static final String ANSWER_VISIBILITY = """
+			  AND a.status = 'PUBLISHED'
+			  AND a.deleted_at IS NULL
+			""" + AnswerVisibilitySql.notBlockedBetween(":viewerId", "a.author_id")
+			+ ContentSuppressionSql.notReportedByViewer(":viewerId", "a.id");
+
 	public static final String CAN_VIEW_ANSWERS_SQL = """
 			SELECT EXISTS (
 			    SELECT 1
 			    FROM direction_post dp
-			    WHERE dp.id = :postId
-			      AND dp.deleted_at IS NULL
-			      AND (
-			        dp.sender_id = :viewerId
-			        OR EXISTS (
-			            SELECT 1 FROM post_recipient pr
-			            WHERE pr.post_id = dp.id
-			              AND pr.recipient_id = :viewerId
-			              AND\s""" + FeedScopeSql.RECIPIENT_VIEW_ELIGIBILITY + """
-			        )
-			      )
-			      AND NOT EXISTS (SELECT 1 FROM user_block ub
-			                      WHERE ub.released_at IS NULL
-			                        AND ((ub.blocker_id = :viewerId AND ub.blocked_id = dp.sender_id)
-			                          OR (ub.blocker_id = dp.sender_id AND ub.blocked_id = :viewerId)))
+			""" + POST_FILTER + POST_VIEWER_ELIGIBILITY + """
 			)
 			""";
+
+	public static final String CAN_VIEW_ANSWER_SQL = """
+			SELECT EXISTS (
+			    SELECT 1
+			""" + ANSWER_SOURCE + POST_FILTER + """
+			  AND a.id = :answerId
+			""" + POST_VIEWER_ELIGIBILITY + ANSWER_VISIBILITY + ")";
 
 	/**
 	 * 답변 목록 projection. 현재 조회자의 post_recipient 거리만 거리 표시의 근거로 사용하고
@@ -65,19 +83,10 @@ public final class PostAnswerQuerySql {
 			       EXISTS (SELECT 1 FROM answer_reaction ar
 			               WHERE ar.answer_id = a.id AND ar.reactor_id = :viewerId) AS reacted_by_me,
 			       (SELECT count(*) FROM answer_reaction ar2 WHERE ar2.answer_id = a.id) AS reaction_count
-			FROM answer a
-			JOIN post_recipient answer_pr ON answer_pr.id = a.post_recipient_id
-			JOIN direction_post dp ON dp.id = answer_pr.post_id
+			""" + ANSWER_SOURCE + """
 			LEFT JOIN post_recipient viewer_pr ON viewer_pr.post_id = dp.id AND viewer_pr.recipient_id = :viewerId
 			JOIN user_account ua ON ua.id = a.author_id
-			WHERE dp.id = :postId
-			  AND dp.deleted_at IS NULL
-			  AND a.status = 'PUBLISHED'
-			  AND a.deleted_at IS NULL
-			  """ + AnswerVisibilitySql.notBlockedBetween(":viewerId", "a.author_id") + """
-			""" + ContentSuppressionSql.notReportedByViewer(":viewerId", "a.id") + """
-
-			""";
+			""" + POST_FILTER + ANSWER_VISIBILITY;
 
 	public static final String CURSOR_FILTER = " AND (a.published_at, a.id) < (:cursorPublishedAt, :cursorId)";
 	public static final String ANSWER_ORDER = " ORDER BY a.published_at DESC, a.id DESC";

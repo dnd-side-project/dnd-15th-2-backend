@@ -36,6 +36,15 @@ public class JdbcPostAnswerQueryRepository implements PostAnswerQueryRepository 
 	}
 
 	@Override
+	public boolean canViewAnswer(long viewerId, long postId, long answerId, Instant at) {
+		Boolean result = jdbc.queryForObject(PostAnswerQuerySql.CAN_VIEW_ANSWER_SQL,
+				new MapSqlParameterSource().addValue("viewerId", viewerId).addValue("postId", postId)
+						.addValue("answerId", answerId).addValue("at", Timestamp.from(at)),
+				Boolean.class);
+		return Boolean.TRUE.equals(result);
+	}
+
+	@Override
 	public List<AnswerCard> findAnswers(long viewerId, long postId, AnswerCursor cursor, int limit, Instant at) {
 		if (!canViewAnswers(viewerId, postId, at)) {
 			return List.of();
