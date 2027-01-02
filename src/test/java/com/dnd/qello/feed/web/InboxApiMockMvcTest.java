@@ -4,6 +4,7 @@
  * UNIT-012, TEST-PLAN-GH-300-FEED-MEDIA-VIEW-URL-UNIT-004 (added 2026-10-02T17:02:54+09:00),
  * TEST-PLAN-GH-300-FEED-MEDIA-VIEW-URL-UNIT-008 (added 2026-10-02T17:33:30+09:00),
  * TEST-PLAN-GH-323-INBOX-UNIT-001 through UNIT-002 (added 2026-10-07T19:48:05+09:00)
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-UNIT-001 (added 2027-01-02T21:41:51+09:00)
  */
 package com.dnd.qello.feed.web;
 
@@ -19,10 +20,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.dnd.qello.answer.domain.AnswerStatus;
 import com.dnd.qello.common.web.MockMvcTestSupport;
 import com.dnd.qello.common.web.response.ApiResponseFactory;
 import com.dnd.qello.direction.domain.PostRecipient;
@@ -31,12 +35,14 @@ import com.dnd.qello.feed.error.FeedErrorCode;
 import com.dnd.qello.feed.error.FeedException;
 import com.dnd.qello.feed.service.InboxApplicationService;
 import com.dnd.qello.feed.view.DirectionChip;
+import com.dnd.qello.feed.view.InboxAnswer;
 import com.dnd.qello.feed.view.InboxCard;
 import com.dnd.qello.feed.view.InboxCategory;
 import com.dnd.qello.feed.view.InboxDetail;
 import com.dnd.qello.feed.view.InboxListing;
 import com.dnd.qello.feed.view.MediaView;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -135,12 +141,40 @@ class InboxApiMockMvcTest {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.data.card.postRecipientId").value(POST_RECIPIENT_ID))
 			.andExpect(jsonPath("$.data.openedAt").isString())
+			.andExpect(jsonPath("$.data.myAnswer").value(nullValue()))
 			.andExpect(jsonPath("$.data.card.recipientId").doesNotExist())
 			.andExpect(jsonPath("$.data.card.senderId").doesNotExist())
 			.andExpect(jsonPath("$.data.card.latitude").doesNotExist())
 			.andExpect(jsonPath("$.data.card.longitude").doesNotExist());
 
 		verify(applicationService).detail(RECIPIENT_ID, POST_RECIPIENT_ID);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"SUBMITTED, UNDER_REVIEW", "SAFETY_CHECKING, UNDER_REVIEW",
+			"PUBLISHED, PUBLISHED", "REJECTED, REJECTED", "HIDDEN,", "DELETED,"})
+	@DisplayName("내 최신 답변은 공개 상태 세 값으로 변환되고 숨김·삭제 답변은 노출되지 않는다")
+	void detailMapsMyAnswerWithoutReviewMetadata(AnswerStatus internalStatus, String publicStatus) throws Exception {
+		Instant submittedAt = NOW.minusSeconds(3);
+		InboxAnswer answer = new InboxAnswer(28L, "내가 쓴 답변", List.of(mediaView()), submittedAt, internalStatus);
+		when(applicationService.detail(RECIPIENT_ID, POST_RECIPIENT_ID))
+				.thenReturn(new InboxDetail(card(), NOW, null, answer));
+
+		var response = mockMvc.perform(get("/api/v1/direction/inbox/{postRecipientId}", POST_RECIPIENT_ID))
+				.andExpect(status().isOk());
+
+		if (publicStatus == null) {
+			response.andExpect(jsonPath("$.data.myAnswer").value(nullValue()));
+			return;
+		}
+		response.andExpect(jsonPath("$.data.myAnswer.answerId").value(28))
+				.andExpect(jsonPath("$.data.myAnswer.bodyText").value("내가 쓴 답변"))
+				.andExpect(jsonPath("$.data.myAnswer.media[0].mediaId").value(3))
+				.andExpect(jsonPath("$.data.myAnswer.media[0].storageKey").doesNotHaveJsonPath())
+				.andExpect(jsonPath("$.data.myAnswer.submittedAt").value(submittedAt.toString()))
+				.andExpect(jsonPath("$.data.myAnswer.status").value(publicStatus))
+				.andExpect(jsonPath("$.data.myAnswer.rejectionReason").doesNotHaveJsonPath())
+				.andExpect(jsonPath("$.data.myAnswer.filterDecisionId").doesNotHaveJsonPath());
 	}
 
 	@Test
