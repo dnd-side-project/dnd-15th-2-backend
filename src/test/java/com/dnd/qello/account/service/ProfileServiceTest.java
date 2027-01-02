@@ -3,6 +3,7 @@
  * Source scenario: TEST-PLAN-GH-166-PROFILE-IMAGE-UPLOAD-UNIT-005 through UNIT-011,
  * UNIT-013, UNIT-015, UNIT-017, UNIT-018
  * Source scenario: TEST-PLAN-GH-480-ACCOUNT-WRITE-ELIGIBILITY-UNIT-002 (added 2027-01-02T05:55:14Z)
+ * Source scenario: TEST-PLAN-GH-491-DELETED-ACCOUNT-PROFILE-UNIT-001 through UNIT-002 (added 2027-01-02T23:26:25+09:00)
  */
 package com.dnd.qello.account.service;
 
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
 
 import com.dnd.qello.account.domain.Account;
 import com.dnd.qello.account.domain.AccountRole;
@@ -42,6 +44,7 @@ import com.dnd.qello.answer.service.port.StoredObjectMetadata;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 class ProfileServiceTest {
 
@@ -59,6 +62,52 @@ class ProfileServiceTest {
 	private final ProfileImageResolver resolver = new ProfileImageResolver(assets, storage, properties);
 	private final ProfileService service = new ProfileService(accounts, assets, resolver,
 			new AccountEligibilityGate(accounts));
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	@DisplayName("#491 UNIT-001: 탈퇴 완료 계정은 기본·본인 이미지 모두 조회나 주소 발급 없이 401로 거절한다")
+	void rejectsDeletedProfileBeforeResolvingImage(boolean hasOwnImage) {
+		Account account = activeUser(OWNER_ID).delete(CREATED_AT);
+		if (hasOwnImage) {
+			account = account.withProfileImage(10L);
+			assets.store(readyAsset(10L, OWNER_ID));
+		}
+		accounts.store(account);
+
+		assertAll(
+				() -> assertProfileError(() -> service.getProfile(OWNER_ID), HttpStatus.UNAUTHORIZED, "ACC-APP-006"),
+				() -> assertThat(assets.ownerLookups).isZero(),
+				() -> assertThat(storage.requestedKeys).isEmpty());
+	}
+
+	@Test
+	@DisplayName("#491 UNIT-002: 계정 행이 없으면 프로필 조회는 404로 거절하고 이미지를 해석하지 않는다")
+	void rejectsMissingProfile() {
+		assertProfileError(() -> service.getProfile(OWNER_ID), HttpStatus.NOT_FOUND, "ACC-APP-001");
+		assertThat(assets.ownerLookups).isZero();
+		assertThat(storage.requestedKeys).isEmpty();
+	}
+
+	@Test
+	@DisplayName("#491 UNIT-002: 탈퇴 완료 계정의 이미지 변경과 삭제는 부작용 없이 403으로 거절한다")
+	void rejectsDeletedProfileImageWrites() {
+		accounts.store(activeUser(OWNER_ID).withProfileImage(10L).delete(CREATED_AT));
+		assets.store(readyAsset(10L, OWNER_ID));
+
+		assertProfileError(() -> service.changeProfileImage(OWNER_ID, 10L), HttpStatus.FORBIDDEN, "ACC-APP-005");
+		assertProfileError(() -> service.removeProfileImage(OWNER_ID), HttpStatus.FORBIDDEN, "ACC-APP-005");
+		assertThat(assets.ownerLookups).isZero();
+		assertThat(accounts.imageUpdates).isZero();
+		assertThat(storage.requestedKeys).isEmpty();
+	}
+
+	private void assertProfileError(Runnable action, HttpStatus status, String code) {
+		assertThatExceptionOfType(AccountException.class).isThrownBy(action::run)
+				.satisfies(error -> {
+					assertThat(error.getErrorCode().httpStatus()).isEqualTo(status);
+					assertThat(error.getErrorCode().code()).isEqualTo(code);
+				});
+	}
 
 	@ParameterizedTest
 	@ValueSource(strings = {"WITHDRAWAL_PENDING", "BLOCKED", "OPERATOR", "MISSING"})

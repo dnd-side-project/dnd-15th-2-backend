@@ -21,6 +21,7 @@
  * Source scenario: TEST-PLAN-GH-480-ACCOUNT-WRITE-ELIGIBILITY-INT-007 (added 2027-01-02T05:55:14Z)
  * Source scenario: TEST-PLAN-GH-494-APPEAL-ELIGIBILITY-INT-004 (added 2027-01-02T17:30:02+09:00)
  * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-INT-014
+ * Source scenario: TEST-PLAN-GH-491-DELETED-ACCOUNT-PROFILE-INT-005 (added 2027-01-02T23:26:25+09:00)
  */
 package com.dnd.qello;
 
@@ -583,7 +584,13 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 		JsonNode specification = objectMapper.readTree(fetchSpecification());
 		JsonNode getOperation = operation(specification, "/api/v1/notifications/preferences", "get");
 		JsonNode putOperation = operation(specification, "/api/v1/notifications/preferences", "put");
+		assertNotificationPreferenceRead(specification, getOperation);
+		assertNotificationPreferenceWrite(specification, putOperation);
+		assertNoPrivateFields(getOperation);
+		assertNoPrivateFields(putOperation);
+	}
 
+	private void assertNotificationPreferenceRead(JsonNode specification, JsonNode getOperation) {
 		assertThat(getOperation.isMissingNode()).isFalse();
 		assertAppAuthentication(getOperation);
 		assertResponses(getOperation, "200", "401", "403", "404");
@@ -599,7 +606,9 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 				getResponseData.at("/properties/preferences/items"));
 		assertThat(enumValues(responsePreferenceItemSchema.at("/properties/type")))
 				.containsExactlyElementsOf(NOTIFICATION_TYPES);
+	}
 
+	private void assertNotificationPreferenceWrite(JsonNode specification, JsonNode putOperation) {
 		assertThat(putOperation.isMissingNode()).isFalse();
 		assertAppAuthentication(putOperation);
 		assertResponses(putOperation, "200", "400", "401", "403", "404");
@@ -627,8 +636,6 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 				"/value/preferences");
 		assertPreferenceExamples(putOperation.at("/responses/200/content/application~1json/examples"),
 				"/value/data/preferences");
-		assertNoPrivateFields(getOperation);
-		assertNoPrivateFields(putOperation);
 	}
 
 	private void assertPreferenceExamples(JsonNode examples, String pointer) {
@@ -702,6 +709,19 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 		assertResponses(revoke, "204", "400", "401", "500");
 		assertThat(revoke.at("/responses/403").isMissingNode()).isTrue();
 		assertThat(revoke.at("/responses/404").isMissingNode()).isTrue();
+	}
+
+	@Test
+	@DisplayName("#491 INT-005: 프로필 조회 명세는 유효하지 않은 토큰과 삭제 완료 오류를 구분한다")
+	void documentsDeletedAccountProfileResponse() throws Exception {
+		JsonNode specification = objectMapper.readTree(fetchSpecification());
+		JsonNode profile = operation(specification, "/api/v1/me/profile", "get");
+
+		assertAppAuthentication(profile);
+		assertResponses(profile, "200", "401", "404", "503");
+		List<String> causes = profile.at("/responses/401/description").asText().lines().toList();
+		assertThat(causes).anySatisfy(cause -> assertThat(cause).contains("토큰", "유효하지").doesNotContain("ACC-APP-006"));
+		assertThat(causes).anySatisfy(cause -> assertThat(cause).contains("탈퇴", "ACC-APP-006"));
 	}
 
 	@Test

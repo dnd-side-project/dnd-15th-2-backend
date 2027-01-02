@@ -4,6 +4,7 @@
  * TEST-PLAN-GH-88-COUNTRY-ONBOARDING-INT-001 through INT-002,
  * TEST-PLAN-GH-312-COUNTRY-ONLY-REGISTRATION-INT-001 through INT-003,
  * TEST-PLAN-GH-349-HARDEN-JWT-VALIDATION-INT-001 through INT-005 (updated at 2026-10-10T15:00:12+09:00)
+ * Source scenario: TEST-PLAN-GH-491-DELETED-ACCOUNT-PROFILE-INT-004 (added 2027-01-02T23:26:25+09:00)
  */
 package com.dnd.qello;
 
@@ -218,6 +219,36 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 		mockMvc.perform(get(PROTECTED_PATH).with(AppRequestHeaders.ios())
 				.header(HttpHeaders.AUTHORIZATION, "Bearer not-a-real-token"))
 				.andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	@DisplayName("#491 INT-004: 만료·서명 불일치 토큰은 삭제 완료 오류나 프로필 없이 401로 거절한다")
+	void rejectsInvalidProfileTokensWithoutDeletedAccountError() throws Exception {
+		Instant expiredAt = Instant.now().minusSeconds(300);
+		String expired = signedToken(claims -> claims.issuedAt(expiredAt.minusSeconds(1800)).expiresAt(expiredAt));
+		String valid = signedToken(claims -> claims.expiresAt(Instant.now().plusSeconds(300)));
+		int signatureStart = valid.lastIndexOf('.') + 1;
+		char incorrect = valid.charAt(signatureStart) == 'A' ? 'B' : 'A';
+		String badSignature = valid.substring(0, signatureStart) + incorrect + valid.substring(signatureStart + 1);
+
+		assertRejectedProfileToken(expired);
+		assertRejectedProfileToken(badSignature);
+	}
+
+	private void assertRejectedProfileToken(String token) throws Exception {
+		byte[] body = mockMvc.perform(get("/api/v1/me/profile").with(AppRequestHeaders.ios())
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isUnauthorized())
+				.andReturn().getResponse().getContentAsByteArray();
+		if (body.length == 0) {
+			return;
+		}
+		JsonNode response = objectMapper.readTree(body);
+		assertThat(response.findValuesAsText("code")).doesNotContain("ACC-APP-006");
+		for (String field : List.of("data", "userId", "nickname", "profileImageUrl",
+				"profileImageExpiresAt", "usesDefaultProfileImage")) {
+			assertThat(response.findValues(field).isEmpty()).as("no %s field in token error", field).isTrue();
+		}
 	}
 
 	@Test

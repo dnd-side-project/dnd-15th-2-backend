@@ -123,6 +123,7 @@
 | `ACC-APP-003` | NICKNAME_CHANGE_RATE_LIMIT_EXCEEDED | 429 | APP | 닉네임 변경 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요. |
 | `ACC-APP-004` | NICKNAME_CHANGE_TOO_SOON | 429 | APP | 닉네임은 변경한 뒤 일정 기간이 지나야 다시 바꿀 수 있습니다. |
 | `ACC-APP-005` | ACCOUNT_NOT_ELIGIBLE | 403 | APP | 현재 계정으로는 닉네임이나 프로필 이미지를 변경할 수 없습니다. |
+| `ACC-APP-006` | ACCOUNT_DELETED | 401 | APP | 탈퇴가 완료된 계정입니다. |
 | `ACC-DOM-005` | NICKNAME_REJECTED_BY_MODERATION | 400 | DOM | 닉네임이 정책을 위반해 사용할 수 없습니다. |
 | `ACC-INFRA-001` | NICKNAME_MODERATION_UNAVAILABLE | 503 | INFRA | 닉네임 검증 서비스를 일시적으로 사용할 수 없습니다. |
 
@@ -137,6 +138,9 @@
 실패한 요청도 포함한다. 변경 주기는 마지막으로 변경에 성공한 시각부터 계산하며, 가입할 때 정한
 닉네임은 주기에 넣지 않는다. 두 경우 모두 moderation을 호출하기 전에 거절한다. 같은 사용자의
 변경 요청이 동시에 저장 단계에 들어가면 뒤늦은 쪽은 `CMN-DOM-003`으로 나갈 수 있다.
+
+`ACC-APP-006`은 유효한 앱 액세스 토큰으로 `GET /api/v1/me/profile`을 호출했지만 계정의
+탈퇴가 이미 완료된 경우에만 반환한다(#491). 토큰 자체가 유효하지 않은 경우의 401과는 별개다.
 
 ## 7. question (QUE)
 

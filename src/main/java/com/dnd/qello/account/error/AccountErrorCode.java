@@ -63,6 +63,9 @@ public enum AccountErrorCode implements ErrorCode {
 	ACCOUNT_NOT_ELIGIBLE(HttpStatus.FORBIDDEN, "ACC-APP-005", ErrorCategory.APP,
 			"현재 계정으로는 닉네임이나 프로필 이미지를 변경할 수 없습니다."),
 
+	// 유효한 토큰으로 탈퇴 완료 계정의 본인 프로필을 조회함(#491).
+	ACCOUNT_DELETED(HttpStatus.UNAUTHORIZED, "ACC-APP-006", ErrorCategory.APP, "탈퇴가 완료된 계정입니다."),
+
 	// moderation 주 판정기(또는 timeout/error 후 보조 판정기)가 명시적으로 BLOCK한
 	// 닉네임(#168, #106
 	// NicknameModerationOutcome.Rejected.BLOCKED_BY_PRIMARY/SECONDARY).
