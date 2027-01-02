@@ -375,15 +375,27 @@ time step 이하의 코드, 같은 코드를 먼저 통과시킨 요청이 있�
 `INVALID_TEXT`·`INVALID_VALUE_RANGE`를 쓰는 `DIR-VAL-003`·`DIR-VAL-008`은 실제로 클라이언트
 요청 값을 검증하므로 VAL/400이 맞고, 이 둘과는 분류가 다르다.
 
-## 14. 앱 스플래시 (APP)
+## 14. 앱 부트스트랩·버전 검사 (APP)
 
 | 코드 | 이름 | HTTP | 분류 | 메시지 |
 | --- | --- | --- | --- | --- |
 | `APP-VAL-001` | INVALID_VERSION | 400 | VAL | 앱 버전 형식이 올바르지 않습니다. |
 | `APP-VAL-002` | INVALID_VERSION_POLICY | 400 | VAL | 앱 버전 정책이 올바르지 않습니다. |
 | `APP-VAL-003` | INVALID_NOTICE | 400 | VAL | 공지 입력이 올바르지 않습니다. |
+| `APP-VAL-004` | INVALID_APP_PLATFORM | 400 | VAL | 앱 플랫폼 헤더가 올바르지 않습니다. |
 | `APP-DOM-001` | NOTICE_NOT_FOUND | 404 | DOM | 공지를 찾을 수 없습니다. |
+| `APP-APP-001` | APP_UPDATE_REQUIRED | 426 | APP | 앱을 업데이트해야 서비스를 이용할 수 있습니다. |
 | `APP-INFRA-001` | BOOTSTRAP_TEMPORARILY_UNAVAILABLE | 503 | INFRA | 앱 시작 정보를 일시적으로 조회할 수 없습니다. 다시 시도해 주세요. |
+
+앱 API는 인증 전에 `X-App-Platform`(대소문자를 그대로 쓴 `ANDROID` 또는 `IOS`)과
+`X-App-Version`(`major.minor.patch`, 각 성분은 0–2147483647)을 차례로 검사합니다.
+각 헤더는 한 번만 보냅니다. 누락·중복·형식 오류 시 `APP-VAL-004` 또는 `APP-VAL-001`과
+해당 헤더 이름(`errorDetail.field`)을 반환합니다.
+
+설치 버전이 최소 지원 버전 미만이면 `APP-APP-001`을 반환합니다. 최신 버전 미만이더라도
+최소를 충족하면 통과하고, 해당 플랫폼의 정책이 없으면 헤더 형식만 검사합니다.
+정책을 조회할 수 없으면 `APP-INFRA-001`을 반환합니다. `GET /api/v1/app/bootstrap`과
+`OPTIONS`는 버전 검사를 건너뛰며, 운영자 API는 적용 대상이 아닙니다.
 
 ## 15. DB 제약 매핑
 

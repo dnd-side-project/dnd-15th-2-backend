@@ -117,7 +117,7 @@ class LocationConsentConfigurationIntegrationTest extends PostgisContainerIntegr
 				VALUES ('KR', 'KR', 'ko-KR', 'UTC', ?) RETURNING id
 				""", Long.class, "consent-config-" + SEQUENCE.incrementAndGet());
 		try {
-			mvc.perform(put("/api/v1/direction/presence")
+			mvc.perform(put("/api/v1/direction/presence").with(AppRequestHeaders.android())
 					.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 							.jwt(token -> token.subject(Long.toString(user))))
 					.contentType(MediaType.APPLICATION_JSON)

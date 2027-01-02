@@ -2,6 +2,7 @@
  * Created at: 2026-11-24T23:50:07+09:00
  * Source scenario: TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-UNIT-016
  * Source scenario: TEST-PLAN-GH-377-OPERATOR-OTP-UNIT-011 (added 2026-12-04T03:10:25+09:00)
+ * Source scenario: TEST-PLAN-GH-479-APP-VERSION-GATE-UNIT-006 (added 2027-01-02T15:01:05+09:00)
  */
 package com.dnd.qello.auth.web;
 
@@ -18,6 +19,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -26,6 +28,7 @@ import org.springframework.security.web.csrf.InvalidCsrfTokenException;
 import org.springframework.security.web.csrf.MissingCsrfTokenException;
 
 import com.dnd.qello.common.error.ApiErrorResponseFactory;
+import com.dnd.qello.common.web.ApiErrorResponseWriter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -38,11 +41,23 @@ class AuthEntryPointsTest {
 
 	private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
 	private final AuthEntryPoints entryPoints = new AuthEntryPoints(
-			new ApiErrorResponseFactory(Clock.fixed(NOW, ZoneOffset.UTC)), objectMapper);
+			new ApiErrorResponseWriter(new ApiErrorResponseFactory(Clock.fixed(NOW, ZoneOffset.UTC)), objectMapper));
 
 	@AfterEach
 	void clearSecurityContext() {
 		SecurityContextHolder.clearContext();
+	}
+
+	@Test
+	@DisplayName("UNIT-006: 인증 진입점은 공통 UTF-8 JSON 401 응답을 유지한다")
+	void unauthorizedUsesTheCommonEnvelope() throws Exception {
+		var response = new MockHttpServletResponse();
+		entryPoints.unauthorized().commence(new MockHttpServletRequest("GET", "/api/v1/direction/inbox"), response,
+				new BadCredentialsException("internal-detail-xyz"));
+
+		assertThat(response.getStatus()).isEqualTo(401);
+		assertThat(errorCode(response)).isEqualTo("CMN-VAL-003");
+		assertThat(response.getContentAsString()).doesNotContain("internal-detail-xyz");
 	}
 
 	@Test
@@ -128,7 +143,14 @@ class AuthEntryPointsTest {
 	}
 
 	private String errorCode(MockHttpServletResponse response) throws Exception {
+		assertThat(response.getContentType()).startsWith("application/json");
+		assertThat(response.getCharacterEncoding()).isEqualTo("UTF-8");
 		JsonNode body = objectMapper.readTree(response.getContentAsString());
+		assertThat(body.path("status").asText()).isEqualTo("error");
+		assertThat(body.path("message").asText()).isNotBlank();
+		assertThat(body.path("timestamp").asText()).isEqualTo(NOW.toString());
+		assertThat(body.at("/errorDetail/field").isNull()).isTrue();
+		assertThat(body.at("/errorDetail/reason").asText()).isEqualTo(body.path("message").asText());
 		return body.get("errorDetail").get("code").asText();
 	}
 

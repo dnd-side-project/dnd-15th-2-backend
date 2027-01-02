@@ -182,7 +182,8 @@ class ProfileImageIntegrationTest extends LocalStackContainerIntegrationTestSupp
 	@Test
 	@DisplayName("인증 없이 프로필을 조회하면 401로 차단한다")
 	void requiresAuthentication() throws Exception {
-		mockMvc.perform(get("/api/v1/me/profile")).andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/v1/me/profile").with(AppRequestHeaders.android()))
+				.andExpect(status().isUnauthorized());
 	}
 
 	private long uploadAndConfirm(long userId) {

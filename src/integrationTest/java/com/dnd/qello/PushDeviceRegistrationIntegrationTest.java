@@ -136,7 +136,7 @@ class PushDeviceRegistrationIntegrationTest extends PostgisContainerIntegrationT
 				""".formatted(TOKEN_SENTINEL);
 
 		for (int attempt = 0; attempt < 2; attempt++) {
-			mockMvc.perform(post("/api/v1/notifications/devices")
+			mockMvc.perform(post("/api/v1/notifications/devices").with(AppRequestHeaders.android())
 					.with(userJwt(userId))
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(body))
@@ -180,13 +180,13 @@ class PushDeviceRegistrationIntegrationTest extends PostgisContainerIntegrationT
 				{"platform":"ANDROID","fid":"%s"}
 				""".formatted(TOKEN_SENTINEL);
 
-		mockMvc.perform(post("/api/v1/notifications/devices/revoke")
+		mockMvc.perform(post("/api/v1/notifications/devices/revoke").with(AppRequestHeaders.android())
 				.with(userJwt(userId))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(body))
 				.andExpect(status().isNoContent())
 				.andExpect(content().string(""));
-		mockMvc.perform(post("/api/v1/notifications/devices/revoke")
+		mockMvc.perform(post("/api/v1/notifications/devices/revoke").with(AppRequestHeaders.android())
 				.with(userJwt(userId))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(body))
@@ -219,7 +219,7 @@ class PushDeviceRegistrationIntegrationTest extends PostgisContainerIntegrationT
 				.saveDelivery(new NotificationDelivery(null, failedNotificationId, device.id(), DeliveryStatus.FAILED,
 						1, NOW, NOW, null, null));
 
-		mockMvc.perform(post("/api/v1/notifications/devices/revoke")
+		mockMvc.perform(post("/api/v1/notifications/devices/revoke").with(AppRequestHeaders.ios())
 				.with(userJwt(otherUserId))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
@@ -371,21 +371,23 @@ class PushDeviceRegistrationIntegrationTest extends PostgisContainerIntegrationT
 				"{\"platform\":\"ANDROID\",\"token\":\"" + TOKEN_SENTINEL + "\"}");
 		for (String path : List.of("/api/v1/notifications/devices", "/api/v1/notifications/devices/revoke")) {
 			for (String body : invalidBodies) {
-				String response = mockMvc.perform(post(path).with(userJwt(userId))
+				String response = mockMvc.perform(post(path).with(AppRequestHeaders.android()).with(userJwt(userId))
 						.contentType(MediaType.APPLICATION_JSON).content(body))
 						.andExpect(status().isBadRequest())
 						.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-009"))
 						.andReturn().getResponse().getContentAsString();
 				assertThat(response).doesNotContain(TOKEN_SENTINEL, OTHER_TOKEN_SENTINEL);
 			}
-			mockMvc.perform(post(path).with(userJwt(userId)).contentType(MediaType.APPLICATION_JSON))
+			mockMvc.perform(post(path).with(AppRequestHeaders.android()).with(userJwt(userId))
+					.contentType(MediaType.APPLICATION_JSON))
 					.andExpect(status().isBadRequest());
 		}
 		assertThat(jdbc.queryForObject("""
 				SELECT count(*) FROM push_device WHERE user_id = ?
 				""", Integer.class, userId)).isZero();
 		for (String path : List.of("/api/v1/notifications/devices", "/api/v1/notifications/devices/revoke")) {
-			mockMvc.perform(post(path).with(userJwt(userId)).contentType(MediaType.APPLICATION_JSON)
+			mockMvc.perform(post(path).with(AppRequestHeaders.android()).with(userJwt(userId))
+					.contentType(MediaType.APPLICATION_JSON)
 					.content("{\"platform\":\"ANDROID\",\"fid\":\"" + TOKEN_SENTINEL + "\"}"))
 					.andExpect(status().isNoContent()).andExpect(content().string(""));
 		}
@@ -398,9 +400,10 @@ class PushDeviceRegistrationIntegrationTest extends PostgisContainerIntegrationT
 	void revokesMissingFidWithoutCreatingDevice() throws Exception {
 		long userId = account("gh365-revoke-missing");
 
-		mockMvc.perform(post("/api/v1/notifications/devices/revoke").with(userJwt(userId))
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"platform\":\"ANDROID\",\"fid\":\"" + TOKEN_SENTINEL + "\"}"))
+		mockMvc.perform(
+				post("/api/v1/notifications/devices/revoke").with(AppRequestHeaders.android()).with(userJwt(userId))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"platform\":\"ANDROID\",\"fid\":\"" + TOKEN_SENTINEL + "\"}"))
 				.andExpect(status().isNoContent())
 				.andExpect(content().string(""));
 
@@ -412,11 +415,11 @@ class PushDeviceRegistrationIntegrationTest extends PostgisContainerIntegrationT
 		String invalidBody = """
 				{"platform":"ANDROID","fid":"%s"}
 				""".formatted(TOKEN_SENTINEL);
-		mockMvc.perform(post("/api/v1/notifications/devices")
+		mockMvc.perform(post("/api/v1/notifications/devices").with(AppRequestHeaders.android())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(invalidBody))
 				.andExpect(status().isUnauthorized());
-		mockMvc.perform(post("/api/v1/notifications/devices/revoke")
+		mockMvc.perform(post("/api/v1/notifications/devices/revoke").with(AppRequestHeaders.android())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(invalidBody))
 				.andExpect(status().isUnauthorized());

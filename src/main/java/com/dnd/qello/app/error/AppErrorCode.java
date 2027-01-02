@@ -18,10 +18,16 @@ public enum AppErrorCode implements ErrorCode {
 	// 공지 범주·제목·본문·기간·팝업/활성 플래그·링크가 입력 규칙을 어긴다.
 	INVALID_NOTICE(HttpStatus.BAD_REQUEST, "APP-VAL-003", ErrorCategory.VAL, "공지 입력이 올바르지 않습니다."),
 
+	INVALID_APP_PLATFORM(HttpStatus.BAD_REQUEST, "APP-VAL-004", ErrorCategory.VAL,
+			"앱 플랫폼 헤더가 올바르지 않습니다."),
+
 	// 수정하거나 비활성화할 공지가 존재하지 않는다.
 	NOTICE_NOT_FOUND(HttpStatus.NOT_FOUND, "APP-DOM-001", ErrorCategory.DOM, "공지를 찾을 수 없습니다."),
 
-	// 조회가 완료되기 전에 게시 경계 또는 캐시 무효화가 반복되어 재조회 한도를 소진했다.
+	APP_UPDATE_REQUIRED(HttpStatus.UPGRADE_REQUIRED, "APP-APP-001", ErrorCategory.APP,
+			"앱을 업데이트해야 서비스를 이용할 수 있습니다."),
+
+	// 조회 장애 또는 게시 경계·캐시 무효화 반복으로 현재 정책을 확인할 수 없다.
 	BOOTSTRAP_TEMPORARILY_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "APP-INFRA-001", ErrorCategory.INFRA,
 			"앱 시작 정보를 일시적으로 조회할 수 없습니다. 다시 시도해 주세요.");
 

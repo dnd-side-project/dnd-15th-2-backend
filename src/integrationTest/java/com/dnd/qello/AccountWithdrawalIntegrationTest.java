@@ -179,7 +179,7 @@ class AccountWithdrawalIntegrationTest extends PostgisContainerIntegrationTestSu
 				""", user.userId(), java.sql.Timestamp.from(clock.instant()));
 		mockMvc.perform(requestWithdrawal(user.accessToken())).andExpect(status().isOk());
 
-		mockMvc.perform(post("/api/v1/direction/posts")
+		mockMvc.perform(post("/api/v1/direction/posts").with(AppRequestHeaders.ios())
 				.header(HttpHeaders.AUTHORIZATION, bearer(user.accessToken()))
 				.header("Idempotency-Key", "gh337-int003-post")
 				.contentType(MediaType.APPLICATION_JSON)
@@ -188,7 +188,7 @@ class AccountWithdrawalIntegrationTest extends PostgisContainerIntegrationTestSu
 						"""))
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.errorDetail.code").value("DIR-APP-007"));
-		mockMvc.perform(post("/api/v1/direction/inbox/{postRecipientId}/answers", 1L)
+		mockMvc.perform(post("/api/v1/direction/inbox/{postRecipientId}/answers", 1L).with(AppRequestHeaders.ios())
 				.header(HttpHeaders.AUTHORIZATION, bearer(user.accessToken()))
 				.header("Idempotency-Key", "gh337-int003-answer")
 				.contentType(MediaType.APPLICATION_JSON)
@@ -345,7 +345,7 @@ class AccountWithdrawalIntegrationTest extends PostgisContainerIntegrationTestSu
 	}
 
 	private MockHttpServletRequestBuilder registerRequest(String installationId, String nickname) {
-		return post("/api/v1/auth/devices")
+		return post("/api/v1/auth/devices").with(AppRequestHeaders.ios())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(
 						"""
@@ -356,7 +356,7 @@ class AccountWithdrawalIntegrationTest extends PostgisContainerIntegrationTestSu
 	}
 
 	private MockHttpServletRequestBuilder reissue(Registered user) {
-		return post("/api/v1/auth/token")
+		return post("/api/v1/auth/token").with(AppRequestHeaders.ios())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"installationId":"%s","deviceSecret":"%s"}
@@ -364,15 +364,17 @@ class AccountWithdrawalIntegrationTest extends PostgisContainerIntegrationTestSu
 	}
 
 	private MockHttpServletRequestBuilder requestWithdrawal(String accessToken) {
-		return post("/api/v1/users/me/withdrawal").header(HttpHeaders.AUTHORIZATION, bearer(accessToken));
+		return post("/api/v1/users/me/withdrawal").with(AppRequestHeaders.ios()).header(HttpHeaders.AUTHORIZATION,
+				bearer(accessToken));
 	}
 
 	private MockHttpServletRequestBuilder cancelWithdrawal(String accessToken) {
-		return delete("/api/v1/users/me/withdrawal").header(HttpHeaders.AUTHORIZATION, bearer(accessToken));
+		return delete("/api/v1/users/me/withdrawal").with(AppRequestHeaders.ios()).header(HttpHeaders.AUTHORIZATION,
+				bearer(accessToken));
 	}
 
 	private MockHttpServletRequestBuilder updatePresence(String accessToken) {
-		return put("/api/v1/direction/presence")
+		return put("/api/v1/direction/presence").with(AppRequestHeaders.ios())
 				.header(HttpHeaders.AUTHORIZATION, bearer(accessToken))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""

@@ -214,7 +214,7 @@ class AuthRateLimitIntegrationTest extends PostgisContainerIntegrationTestSuppor
 	}
 
 	private MockHttpServletRequestBuilder register(String installationId) {
-		return post("/api/v1/auth/devices")
+		return post("/api/v1/auth/devices").with(AppRequestHeaders.ios())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{
@@ -230,7 +230,7 @@ class AuthRateLimitIntegrationTest extends PostgisContainerIntegrationTestSuppor
 	}
 
 	private MockHttpServletRequestBuilder reissue(String installationId, String deviceSecret) {
-		return post("/api/v1/auth/token")
+		return post("/api/v1/auth/token").with(AppRequestHeaders.ios())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"installationId\":\"%s\",\"deviceSecret\":\"%s\"}".formatted(installationId, deviceSecret));
 	}

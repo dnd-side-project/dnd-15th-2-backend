@@ -231,7 +231,7 @@ class ForwardedClientAddressIntegrationTest {
 					  "agreements": %s
 					}
 					""".formatted(installationId, COUNTRY_CODE, TestTermsAgreements.JSON);
-			return send(request("/api/v1/auth/devices", forwardedFor)
+			return send(AppRequestHeaders.ios(request("/api/v1/auth/devices", forwardedFor))
 					.header("Content-Type", "application/json")
 					.POST(HttpRequest.BodyPublishers.ofString(body))
 					.build());

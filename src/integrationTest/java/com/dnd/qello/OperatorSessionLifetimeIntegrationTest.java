@@ -204,7 +204,7 @@ class OperatorSessionLifetimeIntegrationTest extends PostgisContainerIntegration
 		OperatorLogin login = login();
 		ageSession(login, ABSOLUTE_TIMEOUT.plus(MARGIN));
 
-		mockMvc.perform(get("/api/v1/anything").cookie(login.sessionCookie()))
+		mockMvc.perform(get("/api/v1/anything").with(AppRequestHeaders.android()).cookie(login.sessionCookie()))
 				.andExpect(status().isUnauthorized());
 
 		assertThat(sessionRows(login)).isEqualTo(1);

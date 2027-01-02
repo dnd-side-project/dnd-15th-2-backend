@@ -84,7 +84,8 @@ class HttpRequestLoggingSecurityIntegrationTest extends PostgisContainerIntegrat
 	@Test
 	@DisplayName("인증되지 않은 앱 API 401도 같은 request ID와 UNRESOLVED 완료 로그를 남긴다")
 	void wrapsUnauthenticatedAppApiResponseOutsideSecurity() throws Exception {
-		mockMvc.perform(get("/api/v1/direction/inbox").header(REQUEST_ID_HEADER, "security-401"))
+		mockMvc.perform(get("/api/v1/direction/inbox").with(AppRequestHeaders.android()).header(REQUEST_ID_HEADER,
+				"security-401"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(header().string(REQUEST_ID_HEADER, "security-401"));
 
@@ -131,7 +132,7 @@ class HttpRequestLoggingSecurityIntegrationTest extends PostgisContainerIntegrat
 	@Test
 	@DisplayName("도메인 오류와 완료 로그는 같은 request ID로 연결하고 기존 응답 계약을 유지한다")
 	void linksGlobalErrorAndCompletionWithoutChangingTheResponseContract() throws Exception {
-		mockMvc.perform(get("/api/v1/request-logging-probe/domain")
+		mockMvc.perform(get("/api/v1/request-logging-probe/domain").with(AppRequestHeaders.android())
 				.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER")))
 				.header(REQUEST_ID_HEADER, "domain-error-int003"))
 				.andExpect(status().isBadRequest())

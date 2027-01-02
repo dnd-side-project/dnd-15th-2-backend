@@ -246,7 +246,7 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 	void rejectsCancelAfterDeadlineBeforeSweepAndSweepCompletes() throws Exception {
 		Registered user = register("기한지남");
 		Instant requestedAt = clock.instant();
-		mockMvc.perform(post("/api/v1/users/me/withdrawal")
+		mockMvc.perform(post("/api/v1/users/me/withdrawal").with(AppRequestHeaders.ios())
 				.header(HttpHeaders.AUTHORIZATION, bearer(user.accessToken())))
 				.andExpect(status().isOk());
 		Map<String, Object> before = account(user.userId());
@@ -306,7 +306,7 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 
 	private Registered register(String nickname) throws Exception {
 		String installationId = "gh337-sweep-" + SEQUENCE.incrementAndGet();
-		MvcResult result = mockMvc.perform(post("/api/v1/auth/devices")
+		MvcResult result = mockMvc.perform(post("/api/v1/auth/devices").with(AppRequestHeaders.ios())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(
 						"""
@@ -322,7 +322,7 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 	}
 
 	private MockHttpServletRequestBuilder reissue(Registered user) {
-		return post("/api/v1/auth/token")
+		return post("/api/v1/auth/token").with(AppRequestHeaders.ios())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"installationId":"%s","deviceSecret":"%s"}
@@ -330,7 +330,8 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 	}
 
 	private MockHttpServletRequestBuilder cancelWithdrawal(String accessToken) {
-		return delete("/api/v1/users/me/withdrawal").header(HttpHeaders.AUTHORIZATION, bearer(accessToken));
+		return delete("/api/v1/users/me/withdrawal").with(AppRequestHeaders.ios()).header(HttpHeaders.AUTHORIZATION,
+				bearer(accessToken));
 	}
 
 	private long account(String nickname) {

@@ -257,7 +257,7 @@ class NicknameChangeLimitIntegrationTest extends PostgisContainerIntegrationTest
 	private Registered register(String nickname) throws Exception {
 		installationSequence++;
 		String nicknameField = nickname == null ? "" : ",\n  \"nickname\": \"%s\"".formatted(nickname);
-		MvcResult result = mockMvc.perform(post("/api/v1/auth/devices")
+		MvcResult result = mockMvc.perform(post("/api/v1/auth/devices").with(AppRequestHeaders.ios())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{
@@ -277,7 +277,7 @@ class NicknameChangeLimitIntegrationTest extends PostgisContainerIntegrationTest
 	}
 
 	private MockHttpServletRequestBuilder changeNickname(Registered user, String nickname) {
-		return patch("/api/v1/users/me/nickname")
+		return patch("/api/v1/users/me/nickname").with(AppRequestHeaders.ios())
 				.header(HttpHeaders.AUTHORIZATION, "Bearer " + user.accessToken())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"nickname\":\"%s\"}".formatted(nickname));
