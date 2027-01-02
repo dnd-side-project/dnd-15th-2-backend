@@ -5,22 +5,20 @@
 
 ## 1. Default branch Ruleset
 
-GitHub 저장소에서 `Settings → Rules → Rulesets → New branch ruleset`:
+GitHub 저장소의 `Settings → Rules → Rulesets`에서 `main-ruleset`이 `main`에
+적용된다.
 
-1. Target branch: default branch
-2. Require a pull request before merging
-3. Require approvals
-4. Require review from Code Owners
-5. Dismiss stale approvals when new commits are pushed
-6. Require status checks:
-   - `Harness Policy / policy`
-   - `Harness Policy / test`
-   - `Label Policy / classify-pull-request`
-   - 인프라 변경 시 `Infrastructure Static Checks / safety`
-7. Block force pushes and deletions
+- 병합에는 PR이 필요하다. 필수 승인 수는 0명이며, Code Owner 리뷰와
+  새 커밋 push 시 기존 승인 해제는 요구하지 않는다.
+- 필수 검사는 `policy`, `test`, `deployment-test`다.
+- force push와 브랜치 삭제를 차단한다. 우회 대상은 없다.
 
-두 백엔드의 승인을 모든 PR에 적용해도 된다면 required approvals를 `2`로
-설정한다. 경로별 승인 수를 기본 Ruleset만으로 다르게 강제하기 어렵다.
+일반 PR은 필수 검사를 통과하면 승인 없이 병합할 수 있다. 인프라 적용에 필요한
+승인은 apply workflow와 `infrastructure-apply` Environment가 별도로 강제한다.
+
+`sync-labels`는 PR 이벤트에서 실행되지 않고, `classify-pull-request`는
+`pull_request_target`이 차단되면 검사 결과를 보고하지 않는다. 필수 검사로
+지정하면 결과를 기다리느라 모든 PR의 병합이 막힐 수 있어 둘 다 제외한다.
 
 ## 2. Infrastructure approval reality
 
@@ -93,5 +91,19 @@ Confirmation: APPLY PR-<PR-NUMBER>
   않는다.
 - label sync는 기존 라벨을 삭제하지 않고 canonical 라벨만 생성·갱신한다.
 
-저장소 파일만 추가해서는 병합 차단이 활성화되지 않는다. Ruleset의 required
-status checks에 `Label Policy / classify-pull-request`를 추가해야 한다.
+라벨 분류는 §1의 병합 필수 검사가 아니다. GitHub는 공개 저장소에서
+`pull_request_target`을 기본 차단하므로, PR 라벨 자동화에는 이 이벤트를
+명시적으로 허용하는 정책이 필요하다.
+
+저장소의 `Settings → Actions → Policies`에서 다음 이벤트 정책을 설정한다.
+
+- 이름: `label-policy-events`
+- 대상: `.github/workflows/label-policy.yml`만
+- 허용 이벤트: `push`, `issues`, `pull_request_target`, `workflow_dispatch`
+
+이 정책은 허용 목록이므로 워크플로에 트리거를 추가할 때 정책도 함께 갱신한다.
+`pull_request_target`은 PR 코드를 checkout하거나 실행하지 않는 조건으로만
+허용한다. PR 라벨 분류는 checkout 없이 GitHub API만 호출한다.
+
+GitHub 공식 문서: [기본 차단과 보안 조건](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target),
+[Actions 정책 API](https://docs.github.com/en/rest/actions/policies).

@@ -67,9 +67,11 @@ Draft PR에는 `status: needs-review`를 붙이지 않는다. Ready for review�
   갱신한다. 기존 라벨은 자동 삭제하지 않는다.
 - Issue Form과 `blank_issues_enabled: false`로 누락을 줄이지만 GitHub API는
   이슈 생성을 사전에 차단하지 않는다. 자동화가 분류 실패를 표시한다.
-- PR 병합을 실제로 막으려면 GitHub Ruleset에서
-  `Label Policy / classify-pull-request`를 required status check로 지정해야
-  한다. 저장소 파일만으로 Ruleset이 활성화되지는 않는다.
+- `main-ruleset`은 `classify-pull-request`를 병합 필수 검사로 지정하지 않는다.
+- `pull_request_target`을 허용하는 Actions 이벤트 정책이 없으면 PR 라벨
+  자동화가 멈춘다. 이때 브랜치 접두사에 맞는 `type: *` 라벨을 직접 하나 붙인다.
+  정책 설정은 [GITHUB_ENFORCEMENT.md §7](./GITHUB_ENFORCEMENT.md#7-label-policy)을
+  따른다.
 - 외부 fork 코드를 실행하지 않도록 PR 라벨 자동화는 `pull_request_target`
   이벤트에서 checkout 없이 GitHub API만 호출한다.
 
