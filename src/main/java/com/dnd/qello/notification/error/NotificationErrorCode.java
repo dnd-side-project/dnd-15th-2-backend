@@ -38,7 +38,7 @@ public enum NotificationErrorCode implements ErrorCode {
 
 	// push device 등록·해지 요청 본문(platform, token)이 계약을 만족하지 않음
 	INVALID_PUSH_DEVICE_REQUEST(HttpStatus.BAD_REQUEST, "NOT-VAL-009", ErrorCategory.VAL,
-		"푸시 기기 요청 값이 올바르지 않습니다."),
+			"푸시 기기 요청 값이 올바르지 않습니다."),
 
 	// 알림 대상이 게시글과 답변 중 최대 하나라는 규칙 위반
 	INVALID_NOTIFICATION_TARGET(HttpStatus.BAD_REQUEST, "NOT-DOM-001", ErrorCategory.DOM, "알림 대상이 올바르지 않습니다."),
@@ -52,18 +52,21 @@ public enum NotificationErrorCode implements ErrorCode {
 	// 알림이 없거나 남의 알림. 존재 여부를 노출하지 않으므로 두 경우를 구분하지 않는다
 	NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "NOT-DOM-004", ErrorCategory.DOM, "알림을 찾을 수 없습니다."),
 
-	// 알림함 대상 계정이 존재하지 않음
+	// 알림함 또는 푸시 기기 등록 요청자의 계정이 존재하지 않음
 	ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND, "NOT-APP-001", ErrorCategory.APP, "계정을 찾을 수 없습니다."),
 
 	// 알림함 대상 계정이 USER가 아니거나 ACTIVE가 아님
 	ACCOUNT_NOT_ELIGIBLE(HttpStatus.FORBIDDEN, "NOT-APP-002", ErrorCategory.APP, "알림함을 사용할 수 없는 계정입니다."),
+
+	PUSH_DEVICE_ACCOUNT_NOT_ELIGIBLE(HttpStatus.FORBIDDEN, "NOT-APP-003", ErrorCategory.APP,
+			"현재 계정으로는 푸시 기기를 등록할 수 없습니다."),
 
 	// 같은 중복 제거 키의 알림 또는 이벤트 중복. DB 유일성 제약에서 감지
 	DUPLICATED_EVENT(HttpStatus.CONFLICT, "NOT-INFRA-001", ErrorCategory.INFRA, "이미 처리된 알림입니다."),
 
 	// push token 보호/지문 계산 과정이 실패함. 상세 원인은 민감정보를 숨기기 위해 노출하지 않는다
 	PUSH_TOKEN_PROTECTION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "NOT-INFRA-002", ErrorCategory.INFRA,
-		"푸시 토큰을 처리할 수 없습니다.");
+			"푸시 토큰을 처리할 수 없습니다.");
 
 	private final HttpStatus httpStatus;
 	private final String code;

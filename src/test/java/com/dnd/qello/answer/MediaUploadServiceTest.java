@@ -2,6 +2,7 @@
  * Created at: 2026-08-14T16:00:00+09:00
  * Source scenario: TEST-PLAN-GH-122-DIRECTION-PREVIEW-SUBMISSION-API-UNIT-004,
  * TEST-PLAN-GH-325-EXIF-STRIP-UNIT-016 through UNIT-022 (added 2026-10-07T23:23:00+09:00)
+ * Source scenario: TEST-PLAN-GH-480-ACCOUNT-WRITE-ELIGIBILITY-UNIT-003 (added 2027-01-02T05:55:14Z)
  */
 package com.dnd.qello.answer;
 
@@ -19,9 +20,17 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import com.dnd.qello.account.domain.Account;
+import com.dnd.qello.account.domain.AccountRole;
+import com.dnd.qello.account.domain.AccountStatus;
+import com.dnd.qello.account.repository.AccountRepository;
+import com.dnd.qello.account.service.AccountEligibilityGate;
 import com.dnd.qello.answer.config.MediaStorageProperties;
 import com.dnd.qello.answer.domain.ImageMimeType;
 import com.dnd.qello.answer.domain.MediaAsset;
@@ -40,22 +49,75 @@ import com.dnd.qello.answer.service.port.PresignedView;
 import com.dnd.qello.answer.service.port.StoredObjectMetadata;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class MediaUploadServiceTest {
 
 	private static final Instant NOW = Instant.parse("2026-08-07T00:00:00Z");
+	private static final Account ACTIVE_USER = Account.restore(1L, AccountRole.USER, AccountStatus.ACTIVE, "KR", "KR",
+			"ko-KR", "Asia/Seoul", "사용자", null);
 
+	private final AccountRepository accounts = mock(AccountRepository.class);
+	private final AccountEligibilityGate gate = new AccountEligibilityGate(accounts);
 	private final InMemoryMediaAssetRepository repository = new InMemoryMediaAssetRepository();
 	private final FakeObjectStoragePort storage = new FakeObjectStoragePort();
 	private final MediaStorageProperties properties = new MediaStorageProperties(
 			"test-bucket", ImageMimeType.supportedMimeTypes(), 1_000L, Duration.ofMinutes(10),
 			Duration.ofMinutes(5), "media/defaults/profile-image.png");
 	private final MediaAssetStatusTransitionService statusTransitionService = new MediaAssetStatusTransitionService(
-			repository);
+			repository, gate);
 	private final MediaUploadService service = new MediaUploadService(repository, storage, properties,
-			statusTransitionService);
+			statusTransitionService, gate);
+
+	@BeforeEach
+	void givenActiveUser() {
+		when(accounts.findById(1L)).thenReturn(Optional.of(ACTIVE_USER));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"WITHDRAWAL_PENDING", "BLOCKED", "OPERATOR", "MISSING"})
+	@DisplayName("UNIT-003: 자격 없는 요청은 발급·진행 중 확인·완료 재확인에서 미디어 조회나 외부 저장소를 사용하지 않는다")
+	void rejectsMediaWritesBeforeAnyMediaOrStorageOperation(String actor) {
+		Account ineligible = switch (actor) {
+			case "WITHDRAWAL_PENDING" -> ACTIVE_USER.requestWithdrawal(NOW);
+			case "BLOCKED" -> ACTIVE_USER.block();
+			case "OPERATOR" -> Account.restore(
+					1L, AccountRole.OPERATOR, AccountStatus.ACTIVE, null, "KR", "ko-KR", "Asia/Seoul", "운영자", null);
+			case "MISSING" -> null;
+			default -> throw new IllegalArgumentException(actor);
+		};
+		when(accounts.findById(1L)).thenReturn(Optional.ofNullable(ineligible));
+		byte[] jpeg = ExifTestImages.baseJpeg();
+		MediaAsset uploading = repository.save(uploading("uploads/1/next", jpeg.length));
+		MediaAsset ready = repository.save(uploading("uploads/1/already", jpeg.length).ready("media/1/already"));
+		storage.put(uploading.getStorageKey(), "image/jpeg", jpeg);
+		var command = new IssueUploadUrlCommand(1L, 1L, "image/jpeg", jpeg.length, "checksum", NOW);
+		String code = ineligible == null ? "ANS-APP-005" : "ANS-APP-006";
+
+		assertThatExceptionOfType(AnswerException.class).isThrownBy(() -> service.issueUploadUrl(command))
+				.satisfies(error -> assertThat(error.getErrorCode().code()).isEqualTo(code));
+		for (MediaAsset asset : List.of(uploading, ready)) {
+			assertThatExceptionOfType(AnswerException.class).isThrownBy(() -> service.confirm(asset.getId(), 1L))
+					.satisfies(error -> assertThat(error.getErrorCode().code()).isEqualTo(code));
+		}
+		assertThat(repository.store).hasSize(2);
+		assertThat(repository.ownerLookups).isZero();
+		assertThat(repository.transitions).isZero();
+		assertThat(storage.issueCalls).isZero();
+		assertThat(storage.calls()).isZero();
+
+		when(accounts.findById(1L)).thenReturn(Optional.of(ACTIVE_USER));
+		assertThat(service.issueUploadUrl(command).asset().getStatus()).isEqualTo(MediaAssetStatus.UPLOADING);
+		assertThat(service.confirm(uploading.getId(), 1L).getStatus()).isEqualTo(MediaAssetStatus.READY);
+		assertThat(service.confirm(ready.getId(), 1L)).isEqualTo(ready);
+		assertThat(repository.transitions).isOne();
+		assertThat(storage.issueCalls).isOne();
+		assertThat(storage.calls()).isEqualTo(3);
+	}
 
 	@Test
 	@DisplayName("발급 요청자와 소유자가 다르면 presigned URL을 발급하지 않는다")
@@ -328,6 +390,7 @@ class MediaUploadServiceTest {
 		private int headCalls;
 		private int readCalls;
 		private int putCalls;
+		private int issueCalls;
 		private boolean failRead;
 		private boolean failPut;
 
@@ -371,6 +434,7 @@ class MediaUploadServiceTest {
 
 		@Override
 		public PresignedUpload issuePutUrl(String storageKey, String contentType, Duration ttl) {
+			issueCalls++;
 			try {
 				URL url = URI.create("https://example-test.invalid/" + storageKey).toURL();
 				return new PresignedUpload(url, Instant.now().plus(ttl));
@@ -408,6 +472,8 @@ class MediaUploadServiceTest {
 	private static final class InMemoryMediaAssetRepository implements MediaAssetRepository {
 		private final Map<Long, MediaAsset> store = new HashMap<>();
 		private long nextId = 1;
+		private int ownerLookups;
+		private int transitions;
 
 		@Override
 		public MediaAsset save(MediaAsset asset) {
@@ -427,11 +493,13 @@ class MediaUploadServiceTest {
 
 		@Override
 		public Optional<MediaAsset> findByIdAndOwnerId(long id, long ownerId) {
+			ownerLookups++;
 			return findById(id).filter(asset -> asset.getOwnerId() == ownerId);
 		}
 
 		@Override
 		public Optional<MediaAsset> transitionFromUploading(MediaAsset next) {
+			transitions++;
 			MediaAsset current = store.get(next.getId());
 			if (current == null || current.getStatus() != MediaAssetStatus.UPLOADING) {
 				return Optional.empty();

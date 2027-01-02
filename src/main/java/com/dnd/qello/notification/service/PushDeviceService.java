@@ -4,10 +4,10 @@ import java.time.Clock;
 import java.util.Objects;
 
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.dnd.qello.account.service.AccountEligibilityGate;
 import com.dnd.qello.notification.domain.PushDevice;
 import com.dnd.qello.notification.error.NotificationErrorCode;
 import com.dnd.qello.notification.error.NotificationException;
@@ -17,51 +17,46 @@ import com.dnd.qello.notification.push.security.PushTokenProtector;
 import com.dnd.qello.notification.repository.NotificationRepository;
 
 @Service
+@Transactional(readOnly = true)
 public class PushDeviceService {
 
 	private final NotificationRepository notificationRepository;
 	private final PushTokenProtector tokenProtector;
 	private final Clock clock;
-
-	@Autowired
-	PushDeviceService(
-		NotificationRepository notificationRepository,
-		ObjectProvider<PushTokenProtector> tokenProtectorProvider,
-		Clock clock) {
-		this(
-			notificationRepository,
-			tokenProtectorProvider.getIfAvailable(UnconfiguredPushTokenProtector::new),
-			clock);
-	}
+	private final AccountEligibilityGate accountEligibilityGate;
 
 	public PushDeviceService(
-		NotificationRepository notificationRepository,
-		PushTokenProtector tokenProtector,
-		Clock clock) {
+			NotificationRepository notificationRepository,
+			ObjectProvider<PushTokenProtector> tokenProtectorProvider,
+			Clock clock,
+			AccountEligibilityGate accountEligibilityGate) {
 		this.notificationRepository = Objects.requireNonNull(notificationRepository, "notificationRepository");
-		this.tokenProtector = Objects.requireNonNull(tokenProtector, "tokenProtector");
+		this.tokenProtector = tokenProtectorProvider.getIfAvailable(UnconfiguredPushTokenProtector::new);
 		this.clock = Objects.requireNonNull(clock, "clock");
+		this.accountEligibilityGate = accountEligibilityGate;
 	}
 
 	@Transactional
 	public PushDevice registerOrTransferDevice(long userId, PushDeviceCommand command) {
 		requireUserId(userId);
 		PushDeviceCommand safeCommand = requireCommand(command);
+		accountEligibilityGate.requireActiveUser(userId,
+				() -> new NotificationException(NotificationErrorCode.ACCOUNT_NOT_FOUND),
+				() -> new NotificationException(NotificationErrorCode.PUSH_DEVICE_ACCOUNT_NOT_ELIGIBLE));
 		try {
 			ProtectedPushToken protectedToken = tokenProtector.protect(safeCommand.token());
 			return notificationRepository.registerOrTransferDevice(
-				userId,
-				safeCommand.platform().name(),
-				protectedToken.envelope(),
-				protectedToken.fingerprint(),
-				clock.instant());
-		}
-		catch (PushTokenProtectionException exception) {
+					userId,
+					safeCommand.platform().name(),
+					protectedToken.envelope(),
+					protectedToken.fingerprint(),
+					clock.instant());
+		} catch (PushTokenProtectionException exception) {
 			throw new NotificationException(
-				NotificationErrorCode.PUSH_TOKEN_PROTECTION_FAILED,
-				"token",
-				"push token을 안전하게 처리할 수 없습니다.",
-				exception);
+					NotificationErrorCode.PUSH_TOKEN_PROTECTION_FAILED,
+					"token",
+					"push token을 안전하게 처리할 수 없습니다.",
+					exception);
 		}
 	}
 
@@ -71,17 +66,16 @@ public class PushDeviceService {
 		PushDeviceCommand safeCommand = requireCommand(command);
 		try {
 			return notificationRepository.revokeOwnedDevice(
-				userId,
-				safeCommand.platform().name(),
-				tokenProtector.fingerprint(safeCommand.token()),
-				clock.instant());
-		}
-		catch (PushTokenProtectionException exception) {
+					userId,
+					safeCommand.platform().name(),
+					tokenProtector.fingerprint(safeCommand.token()),
+					clock.instant());
+		} catch (PushTokenProtectionException exception) {
 			throw new NotificationException(
-				NotificationErrorCode.PUSH_TOKEN_PROTECTION_FAILED,
-				"token",
-				"push token을 안전하게 처리할 수 없습니다.",
-				exception);
+					NotificationErrorCode.PUSH_TOKEN_PROTECTION_FAILED,
+					"token",
+					"push token을 안전하게 처리할 수 없습니다.",
+					exception);
 		}
 	}
 
@@ -94,7 +88,7 @@ public class PushDeviceService {
 	private PushDeviceCommand requireCommand(PushDeviceCommand command) {
 		if (command == null) {
 			throw new NotificationException(
-				NotificationErrorCode.INVALID_PUSH_DEVICE_REQUEST, "request", "push device 요청 본문은 필수입니다.");
+					NotificationErrorCode.INVALID_PUSH_DEVICE_REQUEST, "request", "push device 요청 본문은 필수입니다.");
 		}
 		return command;
 	}

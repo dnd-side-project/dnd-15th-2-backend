@@ -65,7 +65,12 @@ public enum SafetyErrorCode implements ErrorCode {
 
 	// 계정당 CRITICAL 신고 일일 쿼터 초과(#157, 설계 문서 §4.1 남용 통제)
 	CRITICAL_REPORT_DAILY_QUOTA_EXCEEDED(
-		HttpStatus.TOO_MANY_REQUESTS, "SAF-APP-005", ErrorCategory.APP, "긴급 신고 요청이 너무 많습니다."),
+			HttpStatus.TOO_MANY_REQUESTS, "SAF-APP-005", ErrorCategory.APP, "긴급 신고 요청이 너무 많습니다."),
+
+	ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND, "SAF-APP-006", ErrorCategory.APP, "요청한 계정을 찾을 수 없습니다."),
+
+	ACCOUNT_NOT_ELIGIBLE(HttpStatus.FORBIDDEN, "SAF-APP-007", ErrorCategory.APP,
+			"현재 계정으로는 차단을 변경하거나 신고할 수 없습니다."),
 
 	// 같은 대상에 대한 처리 중 신고 중복. DB 유일성 제약에서 감지
 	DUPLICATED_OPEN_REPORT(HttpStatus.CONFLICT, "SAF-INFRA-001", ErrorCategory.INFRA, "이미 접수된 신고가 있습니다."),
@@ -75,7 +80,7 @@ public enum SafetyErrorCode implements ErrorCode {
 
 	// 결과 알림 outbox payload 직렬화 실패(#155). payload가 고정된 형태라 사실상 발생하지 않는다
 	PAYLOAD_SERIALIZATION_FAILED(
-		HttpStatus.INTERNAL_SERVER_ERROR, "SAF-INFRA-003", ErrorCategory.INFRA, "신고 처리 결과를 저장하지 못했습니다.");
+			HttpStatus.INTERNAL_SERVER_ERROR, "SAF-INFRA-003", ErrorCategory.INFRA, "신고 처리 결과를 저장하지 못했습니다.");
 
 	private final HttpStatus httpStatus;
 	private final String code;

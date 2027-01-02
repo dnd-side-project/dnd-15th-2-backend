@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.dnd.qello.account.service.AccountEligibilityGate;
 import com.dnd.qello.answer.config.MediaStorageProperties;
 import com.dnd.qello.answer.domain.ImageMimeType;
 import com.dnd.qello.answer.domain.MediaAsset;
@@ -40,9 +41,11 @@ public class MediaUploadService {
 	private final ObjectStoragePort objectStoragePort;
 	private final MediaStorageProperties properties;
 	private final MediaAssetStatusTransitionService statusTransitionService;
+	private final AccountEligibilityGate accountEligibilityGate;
 
 	@Transactional
 	public UploadUrl issueUploadUrl(IssueUploadUrlCommand command) {
+		requireActiveUser(command.requesterId());
 		if (command.requesterId() != command.ownerId()) {
 			throw new AnswerException(
 					AnswerErrorCode.MEDIA_OWNER_MISMATCH, "ownerId", "본인 명의로만 업로드를 요청할 수 있습니다");
@@ -82,6 +85,7 @@ public class MediaUploadService {
 		if (requesterId <= 0) {
 			throw new AnswerException(AnswerErrorCode.INVALID_ID, "requesterId", "요청자 식별자가 올바르지 않습니다");
 		}
+		requireActiveUser(requesterId);
 		MediaAsset asset = mediaAssetRepository.findByIdAndOwnerId(mediaId, requesterId)
 				.orElseThrow(() -> new AnswerException(AnswerErrorCode.MEDIA_NOT_FOUND, "mediaId", "미디어를 찾을 수 없습니다"));
 		if (asset.getStatus() != MediaAssetStatus.UPLOADING) {
@@ -93,6 +97,12 @@ public class MediaUploadService {
 				.orElseGet(() -> mediaAssetRepository.findByIdAndOwnerId(mediaId, requesterId)
 						.orElseThrow(() -> new AnswerException(AnswerErrorCode.MEDIA_NOT_FOUND, "mediaId",
 								"미디어를 찾을 수 없습니다")));
+	}
+
+	private void requireActiveUser(long requesterId) {
+		accountEligibilityGate.requireActiveUser(requesterId,
+				() -> new AnswerException(AnswerErrorCode.MEDIA_ACCOUNT_NOT_FOUND),
+				() -> new AnswerException(AnswerErrorCode.MEDIA_ACCOUNT_NOT_ELIGIBLE));
 	}
 
 	/** 검증을 통과하면 처리본을 serving key에 저장하고 READY 후보를, 아니면 REJECTED 후보를 돌려준다. */

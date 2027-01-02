@@ -121,6 +121,7 @@
 | `ACC-APP-002` | DUPLICATED_NICKNAME | 409 | APP | 이미 사용 중인 닉네임입니다. |
 | `ACC-APP-003` | NICKNAME_CHANGE_RATE_LIMIT_EXCEEDED | 429 | APP | 닉네임 변경 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요. |
 | `ACC-APP-004` | NICKNAME_CHANGE_TOO_SOON | 429 | APP | 닉네임은 변경한 뒤 일정 기간이 지나야 다시 바꿀 수 있습니다. |
+| `ACC-APP-005` | ACCOUNT_NOT_ELIGIBLE | 403 | APP | 현재 계정으로는 닉네임이나 프로필 이미지를 변경할 수 없습니다. |
 | `ACC-DOM-005` | NICKNAME_REJECTED_BY_MODERATION | 400 | DOM | 닉네임이 정책을 위반해 사용할 수 없습니다. |
 | `ACC-INFRA-001` | NICKNAME_MODERATION_UNAVAILABLE | 503 | INFRA | 닉네임 검증 서비스를 일시적으로 사용할 수 없습니다. |
 
@@ -214,6 +215,8 @@
 | `ANS-APP-002` | ACCOUNT_NOT_FOUND | 404 | APP | 답변을 제출할 계정을 찾을 수 없습니다. |
 | `ANS-APP-003` | ACCOUNT_NOT_ELIGIBLE | 403 | APP | 답변을 제출할 수 없는 계정입니다. |
 | `ANS-APP-004` | MODERATION_INTAKE_NOT_CONFIGURED | 503 | APP | 현재 답변 제출을 처리할 수 없습니다. |
+| `ANS-APP-005` | MEDIA_ACCOUNT_NOT_FOUND | 404 | APP | 미디어 업로드를 요청한 계정을 찾을 수 없습니다. |
+| `ANS-APP-006` | MEDIA_ACCOUNT_NOT_ELIGIBLE | 403 | APP | 현재 계정으로는 미디어를 업로드하거나 업로드를 확인할 수 없습니다. |
 | `ANS-INFRA-001` | DUPLICATED_ANSWER | 409 | INFRA | 이미 등록된 답변입니다. |
 | `ANS-INFRA-002` | DUPLICATE_ACTIVE_ANSWER | 409 | INFRA | 이미 이 수신 항목에 답변이 등록되었습니다. |
 | `ANS-EXT-001` | STORAGE_UNAVAILABLE | 503 | EXT | 미디어 저장소에 연결할 수 없습니다. |
@@ -239,6 +242,8 @@
 | `SAF-APP-002` | REPORT_TARGET_NOT_FOUND | 404 | APP | 신고 대상을 찾을 수 없습니다. |
 | `SAF-APP-003` | REPORT_NOT_FOUND | 404 | APP | 신고를 찾을 수 없습니다. |
 | `SAF-APP-004` | REPORT_RATE_LIMIT_EXCEEDED | 429 | APP | 신고 요청이 너무 많습니다. |
+| `SAF-APP-006` | ACCOUNT_NOT_FOUND | 404 | APP | 요청한 계정을 찾을 수 없습니다. |
+| `SAF-APP-007` | ACCOUNT_NOT_ELIGIBLE | 403 | APP | 현재 계정으로는 차단을 변경하거나 신고할 수 없습니다. |
 | `SAF-INFRA-001` | DUPLICATED_OPEN_REPORT | 409 | INFRA | 이미 접수된 신고가 있습니다. |
 | `SAF-INFRA-002` | CASE_MERGE_CONFLICT | 409 | INFRA | 신고 처리가 일시적으로 지연되고 있습니다. |
 
@@ -260,6 +265,7 @@
 | `NOT-DOM-004` | NOTIFICATION_NOT_FOUND | 404 | DOM | 알림을 찾을 수 없습니다. |
 | `NOT-APP-001` | ACCOUNT_NOT_FOUND | 404 | APP | 계정을 찾을 수 없습니다. |
 | `NOT-APP-002` | ACCOUNT_NOT_ELIGIBLE | 403 | APP | 알림함을 사용할 수 없는 계정입니다. |
+| `NOT-APP-003` | PUSH_DEVICE_ACCOUNT_NOT_ELIGIBLE | 403 | APP | 현재 계정으로는 푸시 기기를 등록할 수 없습니다. |
 | `NOT-INFRA-001` | DUPLICATED_EVENT | 409 | INFRA | 이미 처리된 알림입니다. |
 
 `NOT-DOM-004`는 알림이 없는 경우와 남의 알림인 경우를 구분하지 않는다 — 남의

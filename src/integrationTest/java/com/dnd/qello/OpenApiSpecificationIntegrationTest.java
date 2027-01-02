@@ -18,6 +18,7 @@
  * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-INT-006
  * Source scenario: TEST-PLAN-GH-449-AGE-CONFIRMATION-INT-004 (added 2026-12-24T21:03:58+09:00)
  * Source scenario: TEST-PLAN-GH-479-APP-VERSION-GATE-INT-015 (added 2027-01-02T15:05:38+09:00)
+ * Source scenario: TEST-PLAN-GH-480-ACCOUNT-WRITE-ELIGIBILITY-INT-007 (added 2027-01-02T05:55:14Z)
  */
 package com.dnd.qello;
 
@@ -31,6 +32,8 @@ import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -579,6 +582,45 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 			assertThat(response.isMissingNode()).isFalse();
 			assertThat(response.has("content")).isFalse();
 		}
+	}
+
+	@ParameterizedTest
+	@DisplayName("INT-007: 계정 자격 오류가 문서화되어도 앱 인증과 기존 성공 응답은 유지된다")
+	@CsvSource({
+			"/api/v1/users/me/nickname, patch, 200, ACC-APP-005, ACC-APP-001",
+			"/api/v1/me/profile/image, put, 200, ACC-APP-005, ACC-APP-001 ANS-DOM-007",
+			"/api/v1/me/profile/image, delete, 200, ACC-APP-005, ACC-APP-001",
+			"/api/v1/media-assets/upload-requests, post, 201, ANS-APP-006, ANS-APP-005",
+			"/api/v1/media-assets/{mediaId}/confirm, post, 200, ANS-APP-006, ANS-APP-005 ANS-DOM-007",
+			"/api/v1/notifications/devices, post, 204, NOT-APP-003, NOT-APP-001",
+			"/api/v1/users/{userId}/blocks, post, 200, SAF-APP-007, SAF-APP-006",
+			"/api/v1/users/{userId}/blocks, delete, 200, SAF-APP-007, SAF-APP-006 SAF-APP-001",
+			"/api/v1/answers/{answerId}/reports, post, 201, SAF-APP-007, SAF-APP-006 SAF-APP-002",
+			"/api/v1/direction-posts/{postId}/reports, post, 201, SAF-APP-007, SAF-APP-006 SAF-APP-002",
+			"/api/v1/users/{userId}/reports, post, 201, SAF-APP-007, SAF-APP-006 SAF-APP-002"
+	})
+	void documentsWriteEligibilityErrors(String path, String method, String success, String forbidden, String notFound)
+			throws Exception {
+		JsonNode specification = objectMapper.readTree(fetchSpecification());
+		JsonNode write = operation(specification, path, method);
+		assertAppAuthentication(write);
+		assertResponses(write, success, "403", "404");
+		assertThat(write.at("/responses/403/description").asText()).contains(forbidden);
+		assertThat(write.at("/responses/404/description").asText()).contains(notFound.split(" "));
+		if (path.endsWith("/reports")) {
+			assertResponses(write, "200", "409", "429");
+		}
+	}
+
+	@Test
+	@DisplayName("INT-007: 푸시 기기 해지 명세에는 계정 자격 제한을 추가하지 않는다")
+	void keepsPushDeviceRevocationAvailable() throws Exception {
+		JsonNode specification = objectMapper.readTree(fetchSpecification());
+		JsonNode revoke = operation(specification, "/api/v1/notifications/devices/revoke", "post");
+		assertAppAuthentication(revoke);
+		assertResponses(revoke, "204", "400", "401", "500");
+		assertThat(revoke.at("/responses/403").isMissingNode()).isTrue();
+		assertThat(revoke.at("/responses/404").isMissingNode()).isTrue();
 	}
 
 	@Test

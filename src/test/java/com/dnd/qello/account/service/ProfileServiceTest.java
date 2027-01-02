@@ -2,6 +2,7 @@
  * Created at: 2026-08-18T23:33:15+09:00
  * Source scenario: TEST-PLAN-GH-166-PROFILE-IMAGE-UPLOAD-UNIT-005 through UNIT-011,
  * UNIT-013, UNIT-015, UNIT-017, UNIT-018
+ * Source scenario: TEST-PLAN-GH-480-ACCOUNT-WRITE-ELIGIBILITY-UNIT-002 (added 2027-01-02T05:55:14Z)
  */
 package com.dnd.qello.account.service;
 
@@ -17,10 +18,13 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.dnd.qello.account.domain.Account;
 import com.dnd.qello.account.domain.AccountRole;
 import com.dnd.qello.account.domain.AccountStatus;
+import com.dnd.qello.account.error.AccountException;
 import com.dnd.qello.account.repository.AccountRepository;
 import com.dnd.qello.account.service.ProfileImageResolver.ResolvedProfileImage;
 import com.dnd.qello.answer.config.MediaStorageProperties;
@@ -36,6 +40,7 @@ import com.dnd.qello.answer.service.port.PresignedView;
 import com.dnd.qello.answer.service.port.StoredObjectMetadata;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ProfileServiceTest {
@@ -52,7 +57,40 @@ class ProfileServiceTest {
 	private final FakeMediaAssetRepository assets = new FakeMediaAssetRepository();
 	private final RecordingObjectStoragePort storage = new RecordingObjectStoragePort();
 	private final ProfileImageResolver resolver = new ProfileImageResolver(assets, storage, properties);
-	private final ProfileService service = new ProfileService(accounts, assets, resolver);
+	private final ProfileService service = new ProfileService(accounts, assets, resolver,
+			new AccountEligibilityGate(accounts));
+
+	@ParameterizedTest
+	@ValueSource(strings = {"WITHDRAWAL_PENDING", "BLOCKED", "OPERATOR", "MISSING"})
+	@DisplayName("UNIT-002: 계정 자격이 없으면 프로필 이미지 변경과 삭제를 조회·저장·URL 해석보다 먼저 거절한다")
+	void rejectsImageWritesWithoutAffectingProfileRead(String actor) {
+		assets.store(readyAsset(10L, OWNER_ID));
+		Account account = switch (actor) {
+			case "WITHDRAWAL_PENDING" -> activeUser(OWNER_ID).requestWithdrawal(CREATED_AT);
+			case "BLOCKED" -> activeUser(OWNER_ID).block();
+			case "OPERATOR" -> Account.restore(OWNER_ID, AccountRole.OPERATOR, AccountStatus.ACTIVE, null, "KR",
+					"ko-KR", "Asia/Seoul", "운영자", null);
+			case "MISSING" -> null;
+			default -> throw new IllegalArgumentException(actor);
+		};
+		if (account != null) {
+			accounts.store(account.withProfileImage(10L));
+		}
+		String expectedCode = account == null ? "ACC-APP-001" : "ACC-APP-005";
+
+		assertThatExceptionOfType(AccountException.class).isThrownBy(() -> service.changeProfileImage(OWNER_ID, 10L))
+				.satisfies(error -> assertThat(error.getErrorCode().code()).isEqualTo(expectedCode));
+		assertThatExceptionOfType(AccountException.class).isThrownBy(() -> service.removeProfileImage(OWNER_ID))
+				.satisfies(error -> assertThat(error.getErrorCode().code()).isEqualTo(expectedCode));
+		assertThat(assets.ownerLookups).isZero();
+		assertThat(accounts.imageUpdates).isZero();
+		assertThat(storage.requestedKeys).isEmpty();
+
+		if (account != null) {
+			assertThat(service.getProfile(OWNER_ID).account().getProfileImageMediaId()).isEqualTo(10L);
+			assertThat(storage.requestedKeys).containsExactly("media/1/own-image");
+		}
+	}
 
 	@Test
 	@DisplayName("다른 사용자가 소유한 READY 자산은 존재를 드러내지 않고 미디어 없음으로 거절한다")
@@ -209,6 +247,7 @@ class ProfileServiceTest {
 
 	private static final class FakeAccountRepository implements AccountRepository {
 		private final Map<Long, Account> stored = new HashMap<>();
+		private int imageUpdates;
 
 		void store(Account account) {
 			stored.put(account.getId(), account);
@@ -230,6 +269,7 @@ class ProfileServiceTest {
 
 		@Override
 		public Account updateProfileImage(Account account) {
+			imageUpdates++;
 			stored.put(account.getId(), account);
 			return account;
 		}
@@ -263,6 +303,7 @@ class ProfileServiceTest {
 	private static final class FakeMediaAssetRepository implements MediaAssetRepository {
 		private final Map<Long, MediaAsset> stored = new HashMap<>();
 		private int savedCount;
+		private int ownerLookups;
 
 		void store(MediaAsset asset) {
 			stored.put(asset.getId(), asset);
@@ -286,6 +327,7 @@ class ProfileServiceTest {
 
 		@Override
 		public Optional<MediaAsset> findByIdAndOwnerId(long id, long ownerId) {
+			ownerLookups++;
 			return Optional.ofNullable(stored.get(id)).filter(asset -> asset.getOwnerId() == ownerId);
 		}
 

@@ -121,6 +121,8 @@ public interface NotificationApiSpec {
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "기기 등록 또는 최신화가 완료되었습니다.", content = @Content),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "platform 또는 fid 값이 계약을 만족하지 않습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "앱 액세스 토큰이 유효하지 않습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "현재 계정으로는 푸시 기기를 등록할 수 없습니다. (NOT-APP-003)", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "푸시 기기 등록을 요청한 계정을 찾을 수 없습니다. (NOT-APP-001)", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "푸시 FID 보호 처리에 실패했습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
 	})
 	@PostMapping("/notifications/devices")
