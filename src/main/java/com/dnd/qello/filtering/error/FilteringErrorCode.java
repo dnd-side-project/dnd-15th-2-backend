@@ -46,77 +46,85 @@ public enum FilteringErrorCode implements ErrorCode {
 	// 현재 승격된 release가 없어 moderation job을 접수할 수 없음. fail-closed로
 	// 거부한다 — 판정 불가 상태를 임의의 release로 대체하지 않는다(INV-GEN-002)
 	NO_ACTIVE_RELEASE(HttpStatus.SERVICE_UNAVAILABLE, "FLT-DOM-006", ErrorCategory.DOM,
-		"현재 승격된 moderation release가 없습니다."),
+			"현재 승격된 moderation release가 없습니다."),
 
 	// moderation 공급자 호출이 timeout/error로 끝나 판정을 완료하지 못함. 호출자가
 	// 재시도·fail-closed 등을 결정해야 하며, 이 코드 자체를 ALLOW/BLOCK으로 바꾸지 않는다
 	MODERATION_PROVIDER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "FLT-EXT-001", ErrorCategory.EXT,
-		"moderation 공급자 판정을 완료하지 못했습니다."),
+			"moderation 공급자 판정을 완료하지 못했습니다."),
 
 	// 독립 보조 moderation 판정기 호출이 timeout/error로 끝나 판정을 완료하지 못함
 	// (닉네임 동기 경로, INV-NICK-003~005). 주 판정기 실패 코드와 관측을 분리하기
 	// 위한 별도 코드 — 이 코드 역시 ALLOW/BLOCK으로 바꾸지 않는다
 	SECONDARY_MODERATOR_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "FLT-EXT-002", ErrorCategory.EXT,
-		"보조 moderation 판정기 판정을 완료하지 못했습니다."),
+			"보조 moderation 판정기 판정을 완료하지 못했습니다."),
 
 	// outbox payload JSON 직렬화/역직렬화 실패. 입력값 검증 실패가 아니라 내부 오류이므로
 	// INVALID_TEXT(FLT-VAL-003)와 구분한다
 	PAYLOAD_SERIALIZATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "FLT-INFRA-003", ErrorCategory.INFRA,
-		"payload 직렬화 처리에 실패했습니다."),
+			"payload 직렬화 처리에 실패했습니다."),
 
 	// 현재 snapshot health 상태로는 허용되지 않는 전이 시도(#109). 재시도로 해결 불가
 	INVALID_SNAPSHOT_HEALTH_STATUS(HttpStatus.CONFLICT, "FLT-DOM-007", ErrorCategory.DOM,
-		"현재 snapshot health 상태로는 요청을 처리할 수 없습니다."),
+			"현재 snapshot health 상태로는 요청을 처리할 수 없습니다."),
 
 	// emergency migration 대상 release가 pre-approved 조건(CANARY 또는 ROLLED_BACK)을
 	// 만족하지 않거나 source release와 동일함(#109)
 	INVALID_MIGRATION_TARGET(HttpStatus.CONFLICT, "FLT-DOM-008", ErrorCategory.DOM,
-		"emergency migration 대상 release가 유효하지 않습니다."),
+			"emergency migration 대상 release가 유효하지 않습니다."),
 
 	// 이미 RESOLVED된 manual review case에 재결정을 시도함(#110, INV-MAN-001의
 	// 연장 — case는 한 번만 종결된다)
 	INVALID_MANUAL_REVIEW_CASE_STATUS(HttpStatus.CONFLICT, "FLT-DOM-009", ErrorCategory.DOM,
-		"현재 manual review case 상태로는 요청을 처리할 수 없습니다."),
+			"현재 manual review case 상태로는 요청을 처리할 수 없습니다."),
 
 	// 요청한 manual review case를 찾을 수 없음(#110)
 	MANUAL_REVIEW_CASE_NOT_FOUND(HttpStatus.NOT_FOUND, "FLT-DOM-010", ErrorCategory.DOM,
-		"manual review case를 찾을 수 없습니다."),
+			"manual review case를 찾을 수 없습니다."),
 
 	// 요청한 appeal case를 찾을 수 없음(#112)
 	APPEAL_CASE_NOT_FOUND(HttpStatus.NOT_FOUND, "FLT-DOM-011", ErrorCategory.DOM,
-		"appeal case를 찾을 수 없습니다."),
+			"appeal case를 찾을 수 없습니다."),
 
 	// 이미 RESOLVED된 appeal case에 재결정을 시도하거나, 상태와 결정 필드가
 	// 어긋난 조합을 만들려는 시도(#112)
 	INVALID_APPEAL_CASE_STATUS(HttpStatus.CONFLICT, "FLT-DOM-012", ErrorCategory.DOM,
-		"현재 appeal case 상태로는 요청을 처리할 수 없습니다."),
+			"현재 appeal case 상태로는 요청을 처리할 수 없습니다."),
 
 	// 이의제기 접수 기간(6개월)이 지난 뒤의 접수 시도(#112). 기산점을 확인할 수
 	// 없는 경우는 이 코드로 거절하지 않고 접수를 허용한다(fallback)
 	APPEAL_WINDOW_ELAPSED(HttpStatus.CONFLICT, "FLT-DOM-013", ErrorCategory.DOM,
-		"이의제기 접수 기간이 지났습니다."),
+			"이의제기 접수 기간이 지났습니다."),
 
 	// 이의제기 대상 decision이 BLOCK이 아니어서 비공개 상태가 아님(#112)
 	APPEAL_TARGET_NOT_HIDDEN(HttpStatus.CONFLICT, "FLT-DOM-014", ErrorCategory.DOM,
-		"비공개 처리된 대상에만 이의제기할 수 있습니다."),
+			"비공개 처리된 대상에만 이의제기할 수 있습니다."),
 
 	// 대상 콘텐츠의 작성자가 아닌 사용자의 접수 시도(#112)
 	APPEAL_NOT_OWNED(HttpStatus.FORBIDDEN, "FLT-DOM-015", ErrorCategory.DOM,
-		"본인이 작성한 콘텐츠에만 이의제기할 수 있습니다."),
+			"본인이 작성한 콘텐츠에만 이의제기할 수 있습니다."),
 
 	// 접수 기간을 현재보다 이르거나 같은 시각으로 바꾸려는 시도(#112,
 	// INV-APL-008·INV-APL-009 — 연장만 가능하고 단축 경로는 없다)
 	APPEAL_EXPIRY_NOT_EXTENDABLE(HttpStatus.CONFLICT, "FLT-DOM-016", ErrorCategory.DOM,
-		"이의제기 접수 기간은 연장만 할 수 있습니다."),
+			"이의제기 접수 기간은 연장만 할 수 있습니다."),
 
 	// 이의제기 대상으로 지정한 filter decision을 찾을 수 없음(#112)
 	FILTER_DECISION_NOT_FOUND(HttpStatus.NOT_FOUND, "FLT-DOM-017", ErrorCategory.DOM,
-		"filter decision을 찾을 수 없습니다."),
+			"filter decision을 찾을 수 없습니다."),
 
 	// 이의제기를 지원하지 않는 대상 유형(#112). NICKNAME은 동기 판정 경로라
 	// 비공개(HIDDEN) 상태 자체가 존재하지 않는다
 	UNSUPPORTED_APPEAL_TARGET(HttpStatus.BAD_REQUEST, "FLT-VAL-005", ErrorCategory.VAL,
-		"이의제기를 지원하지 않는 대상 유형입니다.");
+			"이의제기를 지원하지 않는 대상 유형입니다."),
+
+	// 접수자 계정이 없음(#494)
+	APPEAL_ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND, "FLT-APP-001", ErrorCategory.APP,
+			"이의제기를 접수할 계정을 찾을 수 없습니다."),
+
+	// 접수자 계정이 활성 일반 사용자가 아님(#494)
+	APPEAL_ACCOUNT_NOT_ELIGIBLE(HttpStatus.FORBIDDEN, "FLT-APP-002", ErrorCategory.APP,
+			"현재 계정 상태로는 이의제기를 접수할 수 없습니다.");
 
 	private final HttpStatus httpStatus;
 	private final String code;

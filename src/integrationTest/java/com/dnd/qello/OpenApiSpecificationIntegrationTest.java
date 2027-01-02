@@ -19,6 +19,7 @@
  * Source scenario: TEST-PLAN-GH-449-AGE-CONFIRMATION-INT-004 (added 2026-12-24T21:03:58+09:00)
  * Source scenario: TEST-PLAN-GH-479-APP-VERSION-GATE-INT-015 (added 2027-01-02T15:05:38+09:00)
  * Source scenario: TEST-PLAN-GH-480-ACCOUNT-WRITE-ELIGIBILITY-INT-007 (added 2027-01-02T05:55:14Z)
+ * Source scenario: TEST-PLAN-GH-494-APPEAL-ELIGIBILITY-INT-004 (added 2027-01-02T17:30:02+09:00)
  */
 package com.dnd.qello;
 
@@ -175,6 +176,24 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 		assertThat(response.path("description").asText()).contains(errorCodes);
 		assertThat(response.at("/content/application~1json/schema/$ref").asText())
 				.isEqualTo("#/components/schemas/ApiErrorResponse");
+	}
+
+	@Test
+	@DisplayName("INT-004: 이의제기 접수의 403·404 사유를 구별하고 접수·조회 계약을 유지한다")
+	void documentsAppealFilingEligibility() throws Exception {
+		JsonNode specification = objectMapper.readTree(fetchSpecification());
+		String path = "/api/v1/filtering/appeals";
+		var filing = operation(specification, path, "post");
+		assertGateResponse(filing, "403", "FLT-APP-002", "FLT-DOM-015");
+		assertGateResponse(filing, "404", "FLT-APP-001", "FLT-DOM-017");
+		assertThat(filing.at("/security/0/appAccessToken").isArray()).isTrue();
+		assertThat(filing.path("responses").properties()).extracting(Map.Entry::getKey)
+				.contains("201", "400", "401", "409");
+
+		var listing = operation(specification, path, "get");
+		assertThat(listing.at("/security/0/appAccessToken").isArray()).isTrue();
+		assertThat(listing.path("responses").properties()).extracting(Map.Entry::getKey)
+				.contains("200", "401").doesNotContain("403", "404");
 	}
 
 	@Test
