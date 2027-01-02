@@ -2,15 +2,9 @@
  * Created at: 2026-08-21T18:12:00+09:00
  * Source scenario: TEST-PLAN-GH-178-NOTIFICATION-PREFERENCES-INT-004 through
  * INT-007, INT-011, INT-013
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-INT-011
  */
 package com.dnd.qello;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.reset;
 
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -47,6 +41,13 @@ import com.dnd.qello.notification.repository.jdbc.sql.NotificationPreferenceSql;
 import com.dnd.qello.notification.service.NotificationPreferenceService;
 import com.dnd.qello.notification.service.UpdateNotificationPreferences;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.reset;
+
 @SpringBootTest
 @ActiveProfiles("test")
 class NotificationPreferencePersistenceIntegrationTest extends PostgisContainerIntegrationTestSupport {
@@ -73,24 +74,24 @@ class NotificationPreferencePersistenceIntegrationTest extends PostgisContainerI
 		jdbc.update("DELETE FROM user_account WHERE coarse_region_code = ?", REGION);
 		jdbc.update("DELETE FROM region_code WHERE code = ?", REGION);
 		jdbc.update("""
-			INSERT INTO region_code (code, parent_code, display_name, level)
-			VALUES ('KR', NULL, 'Korea', 'COUNTRY')
-			ON CONFLICT (code, level) DO NOTHING
-			""");
+				INSERT INTO region_code (code, parent_code, display_name, level)
+				VALUES ('KR', NULL, 'Korea', 'COUNTRY')
+				ON CONFLICT (code, level) DO NOTHING
+				""");
 		jdbc.update("""
-			INSERT INTO region_code (code, parent_code, display_name, level)
-			VALUES (?, 'KR', 'GH178 Preference', 'REGION')
-			""", REGION);
+				INSERT INTO region_code (code, parent_code, display_name, level)
+				VALUES (?, 'KR', 'GH178 Preference', 'REGION')
+				""", REGION);
 		userId = jdbc.queryForObject("""
-			INSERT INTO user_account
-				(role, country_code, status, coarse_region_code, locale, timezone, nickname)
-			VALUES ('USER', 'KR', 'ACTIVE', ?, 'ko-KR', 'Asia/Seoul', 'gh178-preference-user')
-			RETURNING id
-			""", Long.class, REGION);
+				INSERT INTO user_account
+					(role, country_code, status, coarse_region_code, locale, timezone, nickname)
+				VALUES ('USER', 'KR', 'ACTIVE', ?, 'ko-KR', 'Asia/Seoul', 'gh178-preference-user')
+				RETURNING id
+				""", Long.class, REGION);
 	}
 
 	@Test
-	@DisplayName("설정 행이 없으면 global과 6종은 ON이고 quiet는 없다")
+	@DisplayName("설정 행이 없으면 global과 7종은 ON이고 quiet는 없다")
 	void readsSparseDefaults() {
 		NotificationPreferenceSnapshot snapshot = preferences.findByUserId(userId);
 
@@ -98,23 +99,25 @@ class NotificationPreferencePersistenceIntegrationTest extends PostgisContainerI
 		assertThat(snapshot.pushEnabled()).isTrue();
 		assertThat(snapshot.quietHours()).isNull();
 		assertThat(snapshot.typeEnabled()).hasSize(NotificationType.values().length);
+		assertThat(snapshot.typeEnabled()).hasSize(7).containsEntry(NotificationType.valueOf("ANSWER_REJECTED"), true);
 		assertThat(snapshot.typeEnabled().values()).containsOnly(true);
 	}
 
 	@Test
-	@DisplayName("사용자 설정과 6종 설정을 round-trip하고 effective push gate를 계산한다")
+	@DisplayName("사용자 설정과 7종 설정을 round-trip하고 effective push gate를 계산한다")
 	void savesAndReadsRoundTrip() {
 		NotificationQuietHours quietHours = new NotificationQuietHours(
-			LocalTime.of(22, 0),
-			LocalTime.of(7, 0),
-			ZoneId.of("Asia/Seoul"));
+				LocalTime.of(22, 0),
+				LocalTime.of(7, 0),
+				ZoneId.of("Asia/Seoul"));
 		Map<NotificationType, Boolean> typeEnabled = Map.ofEntries(
-			Map.entry(NotificationType.ANSWER_RECEIVED, true),
-			Map.entry(NotificationType.ANSWER_REACTED, false),
-			Map.entry(NotificationType.DIRECTION_POST_RECEIVED, true),
-			Map.entry(NotificationType.REPORT_RESOLVED, false),
-			Map.entry(NotificationType.QUESTION_PROPOSAL_REVIEWED, true),
-			Map.entry(NotificationType.QUESTION_RECOMMENDED, true));
+				Map.entry(NotificationType.ANSWER_RECEIVED, true),
+				Map.entry(NotificationType.ANSWER_REACTED, false),
+				Map.entry(NotificationType.DIRECTION_POST_RECEIVED, true),
+				Map.entry(NotificationType.REPORT_RESOLVED, false),
+				Map.entry(NotificationType.QUESTION_PROPOSAL_REVIEWED, true),
+				Map.entry(NotificationType.QUESTION_RECOMMENDED, true),
+				Map.entry(NotificationType.valueOf("ANSWER_REJECTED"), false));
 
 		transactions.executeWithoutResult(status -> {
 			preferences.lockUser(userId);
@@ -134,9 +137,10 @@ class NotificationPreferencePersistenceIntegrationTest extends PostgisContainerI
 
 		assertThat(preferences.isPushEnabled(userId, NotificationType.ANSWER_RECEIVED)).isTrue();
 		assertThat(preferences.isPushEnabled(userId, NotificationType.ANSWER_REACTED)).isFalse();
+		assertThat(preferences.isPushEnabled(userId, NotificationType.valueOf("ANSWER_REJECTED"))).isFalse();
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_user_setting", Long.class)).isEqualTo(1L);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_preference WHERE user_id = ?",
-			Long.class, userId)).isEqualTo((long) NotificationType.values().length);
+				Long.class, userId)).isEqualTo((long) NotificationType.values().length);
 	}
 
 	@Test
@@ -145,16 +149,16 @@ class NotificationPreferencePersistenceIntegrationTest extends PostgisContainerI
 		NotificationPreferenceSnapshot original = persist(snapshot(false, mixedTypesA(), overnightQuietHours()));
 		doAnswer(invocation -> {
 			SqlParameterSource[] batch = invocation.getArgument(1);
-			if (containsType(batch, NotificationType.QUESTION_RECOMMENDED)) {
+			if (containsType(batch, NotificationType.valueOf("ANSWER_REJECTED"))) {
 				throw new DataAccessResourceFailureException("forced last type write failure");
 			}
 			return invocation.callRealMethod();
 		}).when(namedJdbc).batchUpdate(
-			eq(NotificationPreferenceSql.UPSERT_TYPE_PREFERENCE), any(SqlParameterSource[].class));
+				eq(NotificationPreferenceSql.UPSERT_TYPE_PREFERENCE), any(SqlParameterSource[].class));
 
 		try {
 			assertThatThrownBy(() -> preferenceService.replaceMine(userId, command(true, mixedTypesB(), null)))
-				.isInstanceOf(DataAccessException.class);
+					.isInstanceOf(DataAccessException.class);
 
 			assertThat(preferences.findByUserId(userId)).isEqualTo(original);
 		} finally {
@@ -168,8 +172,8 @@ class NotificationPreferencePersistenceIntegrationTest extends PostgisContainerI
 		long missingUserId = userId + 9_999L;
 
 		assertThatThrownBy(() -> transactions.executeWithoutResult(status -> preferences.lockUser(missingUserId)))
-			.isInstanceOf(NotificationException.class)
-			.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.ACCOUNT_NOT_FOUND);
+				.isInstanceOf(NotificationException.class)
+				.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.ACCOUNT_NOT_FOUND);
 	}
 
 	@Test
@@ -177,16 +181,16 @@ class NotificationPreferencePersistenceIntegrationTest extends PostgisContainerI
 	void concurrentPutsLeaveOnlyOneCompleteSnapshot() throws Exception {
 		NotificationPreferenceSnapshot snapshotA = snapshot(false, mixedTypesA(), overnightQuietHours());
 		NotificationPreferenceSnapshot snapshotB = snapshot(true, mixedTypesB(), new NotificationQuietHours(
-			LocalTime.of(1, 30), LocalTime.of(8, 45), ZoneId.of("Asia/Tokyo")));
+				LocalTime.of(1, 30), LocalTime.of(8, 45), ZoneId.of("Asia/Tokyo")));
 		ExecutorService executor = Executors.newFixedThreadPool(2);
 		CountDownLatch ready = new CountDownLatch(2);
 		CountDownLatch start = new CountDownLatch(1);
 		try {
 			List<Future<NotificationPreferenceSnapshot>> results = List.of(
-				executor.submit(() -> replaceAfterSignal(command(
-					snapshotA.pushEnabled(), snapshotA.typeEnabled(), snapshotA.quietHours()), ready, start)),
-				executor.submit(() -> replaceAfterSignal(command(
-					snapshotB.pushEnabled(), snapshotB.typeEnabled(), snapshotB.quietHours()), ready, start)));
+					executor.submit(() -> replaceAfterSignal(command(
+							snapshotA.pushEnabled(), snapshotA.typeEnabled(), snapshotA.quietHours()), ready, start)),
+					executor.submit(() -> replaceAfterSignal(command(
+							snapshotB.pushEnabled(), snapshotB.typeEnabled(), snapshotB.quietHours()), ready, start)));
 			assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
 			start.countDown();
 
@@ -226,7 +230,7 @@ class NotificationPreferencePersistenceIntegrationTest extends PostgisContainerI
 			assertThat(replaceStarted.await(5, TimeUnit.SECONDS)).isTrue();
 
 			assertThatThrownBy(() -> blockedReplace.get(300, TimeUnit.MILLISECONDS))
-				.isInstanceOf(TimeoutException.class);
+					.isInstanceOf(TimeoutException.class);
 			assertThat(preferences.findByUserId(userId)).isEqualTo(original);
 
 			release.countDown();
@@ -267,7 +271,7 @@ class NotificationPreferencePersistenceIntegrationTest extends PostgisContainerI
 			});
 
 			assertThatThrownBy(() -> blockedReplace.get(300, TimeUnit.MILLISECONDS))
-				.isInstanceOf(TimeoutException.class);
+					.isInstanceOf(TimeoutException.class);
 			assertThat(preferences.findByUserId(userId)).isEqualTo(original);
 
 			commitStateChange.countDown();
@@ -275,8 +279,8 @@ class NotificationPreferencePersistenceIntegrationTest extends PostgisContainerI
 			Throwable rejection = blockedReplace.get(5, TimeUnit.SECONDS);
 
 			assertThat(rejection)
-				.isInstanceOf(NotificationException.class)
-				.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.ACCOUNT_NOT_ELIGIBLE);
+					.isInstanceOf(NotificationException.class)
+					.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.ACCOUNT_NOT_ELIGIBLE);
 			assertThat(preferences.findByUserId(userId)).isEqualTo(original);
 		} finally {
 			executor.shutdownNow();
@@ -284,9 +288,9 @@ class NotificationPreferencePersistenceIntegrationTest extends PostgisContainerI
 	}
 
 	private NotificationPreferenceSnapshot replaceAfterSignal(
-		UpdateNotificationPreferences command,
-		CountDownLatch ready,
-		CountDownLatch start) throws Exception {
+			UpdateNotificationPreferences command,
+			CountDownLatch ready,
+			CountDownLatch start) throws Exception {
 		ready.countDown();
 		assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
 		return preferenceService.replaceMine(userId, command);
@@ -304,8 +308,8 @@ class NotificationPreferencePersistenceIntegrationTest extends PostgisContainerI
 	private void awaitOrFail(CountDownLatch latch, String name) {
 		try {
 			assertThat(latch.await(5, TimeUnit.SECONDS))
-				.as("%s latch timed out", name)
-				.isTrue();
+					.as("%s latch timed out", name)
+					.isTrue();
 		} catch (InterruptedException exception) {
 			Thread.currentThread().interrupt();
 			throw new IllegalStateException(exception);
@@ -322,43 +326,45 @@ class NotificationPreferencePersistenceIntegrationTest extends PostgisContainerI
 	}
 
 	private NotificationPreferenceSnapshot snapshot(
-		boolean pushEnabled,
-		Map<NotificationType, Boolean> typeEnabled,
-		NotificationQuietHours quietHours) {
+			boolean pushEnabled,
+			Map<NotificationType, Boolean> typeEnabled,
+			NotificationQuietHours quietHours) {
 		return new NotificationPreferenceSnapshot(userId, pushEnabled, quietHours, typeEnabled);
 	}
 
 	private UpdateNotificationPreferences command(
-		boolean pushEnabled,
-		Map<NotificationType, Boolean> typeEnabled,
-		NotificationQuietHours quietHours) {
+			boolean pushEnabled,
+			Map<NotificationType, Boolean> typeEnabled,
+			NotificationQuietHours quietHours) {
 		return new UpdateNotificationPreferences(pushEnabled, quietHours, typeEnabled);
 	}
 
 	private Map<NotificationType, Boolean> mixedTypesA() {
 		return Map.ofEntries(
-			Map.entry(NotificationType.ANSWER_RECEIVED, true),
-			Map.entry(NotificationType.ANSWER_REACTED, false),
-			Map.entry(NotificationType.DIRECTION_POST_RECEIVED, true),
-			Map.entry(NotificationType.REPORT_RESOLVED, false),
-			Map.entry(NotificationType.QUESTION_PROPOSAL_REVIEWED, true),
-			Map.entry(NotificationType.QUESTION_RECOMMENDED, true));
+				Map.entry(NotificationType.ANSWER_RECEIVED, true),
+				Map.entry(NotificationType.ANSWER_REACTED, false),
+				Map.entry(NotificationType.DIRECTION_POST_RECEIVED, true),
+				Map.entry(NotificationType.REPORT_RESOLVED, false),
+				Map.entry(NotificationType.QUESTION_PROPOSAL_REVIEWED, true),
+				Map.entry(NotificationType.QUESTION_RECOMMENDED, true),
+				Map.entry(NotificationType.valueOf("ANSWER_REJECTED"), false));
 	}
 
 	private Map<NotificationType, Boolean> mixedTypesB() {
 		return Map.ofEntries(
-			Map.entry(NotificationType.ANSWER_RECEIVED, false),
-			Map.entry(NotificationType.ANSWER_REACTED, true),
-			Map.entry(NotificationType.DIRECTION_POST_RECEIVED, false),
-			Map.entry(NotificationType.REPORT_RESOLVED, true),
-			Map.entry(NotificationType.QUESTION_PROPOSAL_REVIEWED, false),
-			Map.entry(NotificationType.QUESTION_RECOMMENDED, false));
+				Map.entry(NotificationType.ANSWER_RECEIVED, false),
+				Map.entry(NotificationType.ANSWER_REACTED, true),
+				Map.entry(NotificationType.DIRECTION_POST_RECEIVED, false),
+				Map.entry(NotificationType.REPORT_RESOLVED, true),
+				Map.entry(NotificationType.QUESTION_PROPOSAL_REVIEWED, false),
+				Map.entry(NotificationType.QUESTION_RECOMMENDED, false),
+				Map.entry(NotificationType.valueOf("ANSWER_REJECTED"), true));
 	}
 
 	private NotificationQuietHours overnightQuietHours() {
 		return new NotificationQuietHours(
-			LocalTime.of(22, 0),
-			LocalTime.of(7, 0),
-			ZoneId.of("Asia/Seoul"));
+				LocalTime.of(22, 0),
+				LocalTime.of(7, 0),
+				ZoneId.of("Asia/Seoul"));
 	}
 }

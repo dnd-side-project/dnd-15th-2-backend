@@ -290,13 +290,19 @@ cursor는 불투명 토큰이 아니라 명시적 두 파라미터다 — 정렬
   "navigable": false,
   "reason": "EXPIRED",
   "target": { "kind": "DIRECTION_POST", "id": 771, "state": "EXPIRED" },
-  "fallback": "FEED_HOME"
+  "postRecipientId": null,
+  "fallback": "INBOX"
 }
 ```
 
 `reason`은 `state`가 `AVAILABLE`이 아닐 때만 채운다. `fallback`은 `NONE`(이동 가능),
 `FEED_HOME`(삭제·차단), `INBOX`(만료된 수신 질문글) 셋이다. F07의 "빈 상세 화면으로
 보내지 않는다"를 서버가 결정한다.
+
+#487에서 `postRecipientId`는 본인이 그 받은 질문의 상세를 열 수 있을 때만 반환한다.
+질문글 ID인 `target.id`와 별개이며 알림 목록이나 공통 대상 요약에는 넣지 않는다.
+넘김이 확정되는 등 수신 상세를 열 수 없으면 이 값만 `null`이고, 대상 상태와 `navigable`의
+기존 판정은 바뀌지 않는다.
 
 ### 8.5 인가와 오류 코드
 
@@ -370,6 +376,14 @@ CREATE INDEX notification_recipient_feed_idx
 * `src/integrationTest/java/.../RecipientNotificationFanOutWorkerIntegrationTest.java`
 
 PR 본문에 이 계약 변경을 명시한다.
+
+### 10.4 답변 거절 알림 예외 (#487 결정 7)
+
+`ANSWER_REJECTED`는 상대가 한 활동이 아니라 **작성자 자신의 검토 결과**다. 질문자가 탈퇴했거나
+어느 방향으로든 차단했더라도 활성 작성자에게 알림함 기록을 남긴다. 질문이 만료된 뒤에도 기록은 남는다.
+기록 단계는 질문자를 알림 행위자로 넣지 않고, 알림 대상은 거절된 비공개 답변이 아닌 질문글로 지정한다.
+발송 단계는 최신 질문글에서 질문자를 확인해 탈퇴·차단·대상 만료 또는 삭제라면 푸시를 취소한다.
+작성자가 비활성이면 새 기록도 만들지 않는다. 기존 6종의 기록·푸시 게이트에는 이 예외를 적용하지 않는다.
 
 ## 11. 실패 모드와 위험
 

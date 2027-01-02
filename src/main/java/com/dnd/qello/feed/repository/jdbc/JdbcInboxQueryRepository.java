@@ -11,6 +11,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.dnd.qello.answer.domain.AnswerStatus;
 import com.dnd.qello.direction.config.DirectionSchemeProperties;
 import com.dnd.qello.direction.domain.PostRecipientStatus;
 import com.dnd.qello.feed.config.FeedDistanceProperties;
@@ -18,6 +19,7 @@ import com.dnd.qello.feed.repository.FeedMediaViewIssuer;
 import com.dnd.qello.feed.repository.InboxQueryRepository;
 import com.dnd.qello.feed.repository.jdbc.sql.InboxQuerySql;
 import com.dnd.qello.feed.view.DirectionChip;
+import com.dnd.qello.feed.view.InboxAnswer;
 import com.dnd.qello.feed.view.InboxCard;
 import com.dnd.qello.feed.view.InboxCategory;
 import com.dnd.qello.feed.view.InboxDetail;
@@ -77,16 +79,26 @@ public class JdbcInboxQueryRepository implements InboxQueryRepository {
 
 	@Override
 	public Optional<InboxDetail> findDetail(long recipientId, long postRecipientId, Instant at) {
+		MapSqlParameterSource params = params(recipientId).addValue("postRecipientId", postRecipientId)
+				.addValue("at", Timestamp.from(at));
 		return jdbc.query(InboxQuerySql.SELECT_CARD + """
 				WHERE pr.id = :postRecipientId
 				  AND pr.recipient_id = :recipientId
 				""" + InboxQuerySql.DETAIL_SCOPE_FILTER,
-				params(recipientId).addValue("postRecipientId", postRecipientId)
-						.addValue("at", Timestamp.from(at)),
+				params,
 				rs -> rs.next()
 						? Optional.of(new InboxDetail(card(rs), FeedRowMappers.instant(rs, "opened_at"),
-								FeedRowMappers.instant(rs, "skip_requested_at")))
+								FeedRowMappers.instant(rs, "skip_requested_at"), findMyAnswer(params)))
 						: Optional.empty());
+	}
+
+	private InboxAnswer findMyAnswer(MapSqlParameterSource params) {
+		return jdbc.query(InboxQuerySql.SELECT_MY_ANSWER, params, rs -> rs.next()
+				? new InboxAnswer(rs.getLong("id"), rs.getString("body_text"),
+						mediaViewIssuer.issue(FeedRowMappers.attachedMedia(rs)),
+						rs.getTimestamp("submitted_at").toInstant(),
+						AnswerStatus.valueOf(rs.getString("status")))
+				: null);
 	}
 
 	private static String statusFilter(InboxCategory category) {

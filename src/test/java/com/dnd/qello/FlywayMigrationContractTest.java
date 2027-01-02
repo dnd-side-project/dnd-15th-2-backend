@@ -10,6 +10,7 @@
  * Source scenario: TEST-PLAN-GH-404-SIGNUP-TERMS-CONSENT-UNIT-004
  * Source scenario: TEST-PLAN-GH-395-COORDINATE-PURGE-INT-009 (V38 latest migration, added 2026-12-03T18:14:02Z)
  * Source scenario: TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE-UNIT-004 (added 2026-12-08T21:41:36+09:00)
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-INT-013 (V44 latest migration, added 2027-01-02T12:42:47Z)
  */
 package com.dnd.qello;
 
@@ -77,6 +78,7 @@ class FlywayMigrationContractTest {
 			"V41__add_app_version_policy_and_notice.sql",
 			"V42__add_location_usage_record.sql",
 			"V43__add_user_account_age_over_14_confirmed_at.sql",
+			"V44__add_answer_rejected_notification.sql",
 			"V4__add_user_account_optimistic_lock.sql",
 			"V5__add_operator_credential.sql",
 			"V6__add_spring_session_tables.sql",
@@ -103,7 +105,7 @@ class FlywayMigrationContractTest {
 	}
 
 	@Test
-	@DisplayName("TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-UNIT-026: V43까지 존재하며 V33은 유예 상태 값, 요청 시각 CHECK, sweep 부분 인덱스를 함께 추가한다")
+	@DisplayName("TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-UNIT-026: V44까지 존재하며 V33은 유예 상태 값, 요청 시각 CHECK, sweep 부분 인덱스를 함께 추가한다")
 	void v33AddsWithdrawalStateContract() throws IOException {
 		List<Integer> versions = sqlMigrationNames().stream()
 				.map(name -> Integer.parseInt(name.substring(1, name.indexOf("__"))))
@@ -112,7 +114,7 @@ class FlywayMigrationContractTest {
 		String v33 = Files.readString(Path.of("src/main/resources/db/migration/V33__add_user_account_withdrawal.sql"));
 
 		assertThat(versions).contains(33, 41, 42, 43);
-		assertThat(versions.getLast()).isEqualTo(43);
+		assertThat(versions.getLast()).isEqualTo(44);
 		assertThat(v33)
 				.contains("CHECK (status IN ('ACTIVE', 'WITHDRAWAL_PENDING', 'BLOCKED', 'DELETED'))")
 				.contains("ADD COLUMN withdrawal_requested_at TIMESTAMPTZ")
@@ -133,7 +135,7 @@ class FlywayMigrationContractTest {
 	}
 
 	@Test
-	@DisplayName("TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001: V43까지 존재하며 V35는 기존 행을 TRUE로 채우는 변경 필요 컬럼만 추가한다")
+	@DisplayName("TEST-PLAN-GH-376-OPERATOR-PASSWORD-POLICY-INT-001: V44까지 존재하며 V35는 기존 행을 TRUE로 채우는 변경 필요 컬럼만 추가한다")
 	void v35AddsPasswordChangeRequiredContract() throws IOException {
 		List<Integer> versions = sqlMigrationNames().stream()
 				.map(name -> Integer.parseInt(name.substring(1, name.indexOf("__"))))
@@ -143,7 +145,7 @@ class FlywayMigrationContractTest {
 				Path.of("src/main/resources/db/migration/V35__add_operator_password_change_required.sql"));
 
 		assertThat(versions).contains(35, 41, 42, 43);
-		assertThat(versions.getLast()).isEqualTo(43);
+		assertThat(versions.getLast()).isEqualTo(44);
 		assertThat(v35)
 				.contains("ALTER TABLE operator_credential")
 				.contains("ADD COLUMN password_change_required BOOLEAN NOT NULL DEFAULT TRUE")

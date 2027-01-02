@@ -281,6 +281,7 @@ Enum notification_type {
   REPORT_RESOLVED [note: '내 신고의 처리 결과가 확정됐음을 알리는 종류']
   QUESTION_PROPOSAL_REVIEWED [note: '내 질문 제안의 검토가 끝났음을 알리는 종류']
   QUESTION_RECOMMENDED [note: '새 질문이 추천됐음을 알리는 종류. 배정이 아니라 추천이므로 사용자는 고르지 않아도 된다']
+  ANSWER_REJECTED [note: '본인 답변의 거절 결과. 대상은 답변이 속한 질문글이다']
 }
 
 Enum outbox_aggregate_type {
@@ -308,6 +309,7 @@ Enum outbox_event_type {
   MODERATION_VERDICT_READY [note: '필터링 판정 완료']
   MODERATION_DEADLINE_ELAPSED [note: '필터링 기한 경과']
   MODERATION_APPEAL_RESOLVED [note: '필터링 이의제기 결과 확정']
+  ANSWER_REJECTED [note: '답변 거절과 같은 트랜잭션에서 기록하며 작성자에게 거절 알림 생성을 요청한다']
 }
 
 Enum outbox_status {
@@ -1085,7 +1087,7 @@ Table notification_preference [headercolor: #B07AA1] {
 테이블 설명: 사용자별 알림 종류 수신 여부 override를 관리하는 설정 테이블이다. 필요 이유: 사용자 공통 push master와 quiet schedule은 notification_user_setting이 맡고, 이 테이블은 종류별 enabled만 독립적으로 저장한다.
 
 Flyway CHECK constraints (SQL):
-ck_notification_preference_type: CHECK (notification_type::text = ANY (ARRAY['ANSWER_RECEIVED'::character varying, 'ANSWER_REACTED'::character varying, 'DIRECTION_POST_RECEIVED'::character varying, 'REPORT_RESOLVED'::character varying, 'QUESTION_PROPOSAL_REVIEWED'::character varying, 'QUESTION_RECOMMENDED'::character varying]::text[]))
+ck_notification_preference_type: CHECK (notification_type::text = ANY (ARRAY['ANSWER_RECEIVED'::character varying, 'ANSWER_REACTED'::character varying, 'DIRECTION_POST_RECEIVED'::character varying, 'REPORT_RESOLVED'::character varying, 'QUESTION_PROPOSAL_REVIEWED'::character varying, 'QUESTION_RECOMMENDED'::character varying, 'ANSWER_REJECTED'::character varying]::text[]))
 '''
 }
 
@@ -1137,7 +1139,7 @@ Table outbox_event [headercolor: #B07AA1] {
 Flyway CHECK constraints (SQL):
 ck_outbox_event_aggregate_type: CHECK (aggregate_type::text = ANY (ARRAY['DIRECTION_POST'::character varying, 'POST_RECIPIENT'::character varying, 'ANSWER'::character varying, 'QUESTION_ASSIGNMENT'::character varying, 'QUESTION_PROPOSAL'::character varying, 'REPORT'::character varying, 'FILTER_JOB'::character varying, 'APPEAL_CASE'::character varying]::text[]))
 ck_outbox_event_attempt_count: CHECK (attempt_count >= 0)
-ck_outbox_event_event_type: CHECK (event_type::text = ANY (ARRAY['RECIPIENT_MATCH_REQUESTED'::character varying, 'RECIPIENTS_CONFIRMED'::character varying, 'DIRECTION_POST_EXPIRED'::character varying, 'ANSWER_PUBLISHED'::character varying, 'ANSWER_REACTED'::character varying, 'SKIP_CONFIRMATION_DUE'::character varying, 'QUESTION_RECOMMENDED'::character varying, 'QUESTION_PROPOSAL_REVIEWED'::character varying, 'REPORT_RESOLVED'::character varying, 'MODERATION_EXECUTION_REQUESTED'::character varying, 'MODERATION_VERDICT_READY'::character varying, 'MODERATION_DEADLINE_ELAPSED'::character varying, 'MODERATION_APPEAL_RESOLVED'::character varying]::text[]))
+ck_outbox_event_event_type: CHECK (event_type::text = ANY (ARRAY['RECIPIENT_MATCH_REQUESTED'::character varying, 'RECIPIENTS_CONFIRMED'::character varying, 'DIRECTION_POST_EXPIRED'::character varying, 'ANSWER_PUBLISHED'::character varying, 'ANSWER_REACTED'::character varying, 'SKIP_CONFIRMATION_DUE'::character varying, 'QUESTION_RECOMMENDED'::character varying, 'QUESTION_PROPOSAL_REVIEWED'::character varying, 'REPORT_RESOLVED'::character varying, 'MODERATION_EXECUTION_REQUESTED'::character varying, 'MODERATION_VERDICT_READY'::character varying, 'MODERATION_DEADLINE_ELAPSED'::character varying, 'MODERATION_APPEAL_RESOLVED'::character varying, 'ANSWER_REJECTED'::character varying]::text[]))
 ck_outbox_event_lease_generation: CHECK (lease_generation >= 0)
 ck_outbox_event_lease_state: CHECK ((status::text = 'PROCESSING'::text) = (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL) AND (lease_owner IS NULL) = (lease_expires_at IS NULL))
 ck_outbox_event_match_round: CHECK ((aggregate_type::text = 'DIRECTION_POST'::text AND event_type::text = 'RECIPIENT_MATCH_REQUESTED'::text) = (match_round IS NOT NULL) AND (match_round IS NULL OR match_round > 0))
@@ -1177,7 +1179,7 @@ Flyway CHECK constraints (SQL):
 ck_notification_read_at: CHECK (read_at IS NULL OR read_at >= created_at AND (status::text = ANY (ARRAY['READ'::character varying, 'DISMISSED'::character varying]::text[])))
 ck_notification_status: CHECK (status::text = ANY (ARRAY['UNREAD'::character varying, 'READ'::character varying, 'DISMISSED'::character varying, 'REVOKED'::character varying]::text[]))
 ck_notification_target: CHECK (num_nonnulls(direction_post_id, answer_id, report_id) <= 1)
-ck_notification_type: CHECK (notification_type::text = ANY (ARRAY['ANSWER_RECEIVED'::character varying, 'ANSWER_REACTED'::character varying, 'DIRECTION_POST_RECEIVED'::character varying, 'REPORT_RESOLVED'::character varying, 'QUESTION_PROPOSAL_REVIEWED'::character varying, 'QUESTION_RECOMMENDED'::character varying]::text[]))
+ck_notification_type: CHECK (notification_type::text = ANY (ARRAY['ANSWER_RECEIVED'::character varying, 'ANSWER_REACTED'::character varying, 'DIRECTION_POST_RECEIVED'::character varying, 'REPORT_RESOLVED'::character varying, 'QUESTION_PROPOSAL_REVIEWED'::character varying, 'QUESTION_RECOMMENDED'::character varying, 'ANSWER_REJECTED'::character varying]::text[]))
 '''
 }
 
@@ -1622,7 +1624,7 @@ ck_push_dispatch_group_budget: CHECK ((budget_local_date IS NULL) = (budget_cons
 ck_push_dispatch_group_completed_at: CHECK ((status::text = ANY (ARRAY['COMPLETED'::character varying, 'CANCELLED'::character varying, 'DEAD'::character varying]::text[])) = (completed_at IS NOT NULL))
 ck_push_dispatch_group_first_attempt: CHECK (first_attempted_at IS NULL OR budget_consumed_at IS NOT NULL)
 ck_push_dispatch_group_status: CHECK (status::text = ANY (ARRAY['COLLECTING'::character varying, 'PENDING'::character varying, 'PROCESSING'::character varying, 'FAILED'::character varying, 'COMPLETED'::character varying, 'CANCELLED'::character varying, 'DEAD'::character varying]::text[]))
-ck_push_dispatch_group_type: CHECK (notification_type::text = ANY (ARRAY['ANSWER_RECEIVED'::character varying, 'ANSWER_REACTED'::character varying, 'DIRECTION_POST_RECEIVED'::character varying, 'REPORT_RESOLVED'::character varying, 'QUESTION_PROPOSAL_REVIEWED'::character varying, 'QUESTION_RECOMMENDED'::character varying]::text[]))
+ck_push_dispatch_group_type: CHECK (notification_type::text = ANY (ARRAY['ANSWER_RECEIVED'::character varying, 'ANSWER_REACTED'::character varying, 'DIRECTION_POST_RECEIVED'::character varying, 'REPORT_RESOLVED'::character varying, 'QUESTION_PROPOSAL_REVIEWED'::character varying, 'QUESTION_RECOMMENDED'::character varying, 'ANSWER_REJECTED'::character varying]::text[]))
 ck_push_dispatch_group_window: CHECK (collect_until >= window_started_at AND policy_expires_at >= collect_until)
 '''
 }

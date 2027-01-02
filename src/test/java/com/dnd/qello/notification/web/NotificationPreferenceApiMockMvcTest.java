@@ -2,19 +2,9 @@
  * Created at: 2026-08-21T20:20:00+09:00
  * Source scenario: TEST-PLAN-GH-178-NOTIFICATION-PREFERENCES-UNIT-014 through
  * TEST-PLAN-GH-178-NOTIFICATION-PREFERENCES-UNIT-016
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-UNIT-005 (added 2027-01-02T12:42:47Z)
  */
 package com.dnd.qello.notification.web;
-
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -60,6 +50,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 @ExtendWith(MockitoExtension.class)
 class NotificationPreferenceApiMockMvcTest {
 
@@ -85,17 +86,18 @@ class NotificationPreferenceApiMockMvcTest {
 	private MockMvc buildMockMvc(boolean authenticated) {
 		Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 		return MockMvcBuilders.standaloneSetup(
-				new NotificationController(inboxService, preferenceService, pushDeviceService, new ApiResponseFactory(clock)))
-			.setCustomArgumentResolvers(new AuthenticationResolver(authenticated))
-			.setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper()))
-			.setValidator(new LocalValidatorFactoryBean())
-			.setControllerAdvice(new GlobalExceptionHandler(
-				new ApiErrorResponseFactory(clock), new ConstraintExceptionMapper()))
-			.build();
+				new NotificationController(inboxService, preferenceService, pushDeviceService,
+						new ApiResponseFactory(clock)))
+				.setCustomArgumentResolvers(new AuthenticationResolver(authenticated))
+				.setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper()))
+				.setValidator(new LocalValidatorFactoryBean())
+				.setControllerAdvice(new GlobalExceptionHandler(
+						new ApiErrorResponseFactory(clock), new ConstraintExceptionMapper()))
+				.build();
 	}
 
 	@Test
-	@DisplayName("인증 사용자는 전체·6종·quiet와 ALWAYS_RECORD 정책을 조회한다")
+	@DisplayName("인증 사용자는 전체·7종·quiet와 ALWAYS_RECORD 정책을 조회한다")
 	void getsOwnPreferences() throws Exception {
 		when(preferenceService.findMine(eq(USER_ID))).thenReturn(snapshot(true, overnightQuietHours(), mixedTypes()));
 
@@ -105,13 +107,15 @@ class NotificationPreferenceApiMockMvcTest {
 			.andExpect(jsonPath("$.data.quietHours.start").value("22:00"))
 			.andExpect(jsonPath("$.data.quietHours.end").value("07:00"))
 			.andExpect(jsonPath("$.data.quietHours.zoneId").value("Asia/Seoul"))
-			.andExpect(jsonPath("$.data.preferences.length()").value(6))
+			.andExpect(jsonPath("$.data.preferences.length()").value(7))
 			.andExpect(jsonPath("$.data.preferences[0].type").value("ANSWER_RECEIVED"))
 			.andExpect(jsonPath("$.data.preferences[1].type").value("ANSWER_REACTED"))
 			.andExpect(jsonPath("$.data.preferences[2].type").value("DIRECTION_POST_RECEIVED"))
 			.andExpect(jsonPath("$.data.preferences[3].type").value("REPORT_RESOLVED"))
 			.andExpect(jsonPath("$.data.preferences[4].type").value("QUESTION_PROPOSAL_REVIEWED"))
 			.andExpect(jsonPath("$.data.preferences[5].type").value("QUESTION_RECOMMENDED"))
+			.andExpect(jsonPath("$.data.preferences[6].type").value("ANSWER_REJECTED"))
+			.andExpect(jsonPath("$.data.preferences[6].enabled").value(false))
 			.andExpect(jsonPath("$.data.inboxRecordingPolicy").value("ALWAYS_RECORD"));
 
 		verify(preferenceService).findMine(USER_ID);
@@ -120,18 +124,20 @@ class NotificationPreferenceApiMockMvcTest {
 	@Test
 	@DisplayName("유효한 PUT은 인증 subject만 service에 전달하고 canonical snapshot과 ALWAYS_RECORD 정책을 반환한다")
 	void replacesOwnPreferences() throws Exception {
-		ArgumentCaptor<UpdateNotificationPreferences> commandCaptor =
-			ArgumentCaptor.forClass(UpdateNotificationPreferences.class);
+		ArgumentCaptor<UpdateNotificationPreferences> commandCaptor = ArgumentCaptor
+				.forClass(UpdateNotificationPreferences.class);
 		when(preferenceService.replaceMine(eq(USER_ID), org.mockito.ArgumentMatchers.any()))
-			.thenReturn(snapshot(false, overnightQuietHours(), mixedTypes()));
+				.thenReturn(snapshot(false, overnightQuietHours(), mixedTypes()));
 
 		mockMvc.perform(put("/api/v1/notifications/preferences")
 				.contentType("application/json")
 				.content(validRequestJson()))
-			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.data.pushEnabled").value(false))
-			.andExpect(jsonPath("$.data.preferences.length()").value(6))
-			.andExpect(jsonPath("$.data.inboxRecordingPolicy").value("ALWAYS_RECORD"));
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.pushEnabled").value(false))
+				.andExpect(jsonPath("$.data.preferences.length()").value(7))
+				.andExpect(jsonPath("$.data.preferences[6].type").value("ANSWER_REJECTED"))
+				.andExpect(jsonPath("$.data.preferences[6].enabled").value(false))
+				.andExpect(jsonPath("$.data.inboxRecordingPolicy").value("ALWAYS_RECORD"));
 
 		verify(preferenceService).replaceMine(eq(USER_ID), commandCaptor.capture());
 		UpdateNotificationPreferences command = commandCaptor.getValue();
@@ -143,19 +149,19 @@ class NotificationPreferenceApiMockMvcTest {
 	@Test
 	@DisplayName("quietHours가 null이면 방해 금지를 끈 canonical snapshot으로 저장한다")
 	void replacesOwnPreferencesWithQuietHoursOff() throws Exception {
-		ArgumentCaptor<UpdateNotificationPreferences> commandCaptor =
-			ArgumentCaptor.forClass(UpdateNotificationPreferences.class);
+		ArgumentCaptor<UpdateNotificationPreferences> commandCaptor = ArgumentCaptor
+				.forClass(UpdateNotificationPreferences.class);
 		when(preferenceService.replaceMine(eq(USER_ID), any()))
-			.thenReturn(snapshot(true, null, mixedTypes()));
+				.thenReturn(snapshot(true, null, mixedTypes()));
 
 		mockMvc.perform(put("/api/v1/notifications/preferences")
 				.contentType("application/json")
 				.content(noQuietHoursRequestJson()))
-			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.data.pushEnabled").value(true))
-			.andExpect(jsonPath("$.data.quietHours").doesNotExist())
-			.andExpect(jsonPath("$.data.preferences.length()").value(6))
-			.andExpect(jsonPath("$.data.inboxRecordingPolicy").value("ALWAYS_RECORD"));
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.pushEnabled").value(true))
+				.andExpect(jsonPath("$.data.quietHours").doesNotExist())
+				.andExpect(jsonPath("$.data.preferences.length()").value(7))
+				.andExpect(jsonPath("$.data.inboxRecordingPolicy").value("ALWAYS_RECORD"));
 
 		verify(preferenceService).replaceMine(eq(USER_ID), commandCaptor.capture());
 		org.assertj.core.api.Assertions.assertThat(commandCaptor.getValue().quietHours()).isNull();
@@ -167,11 +173,11 @@ class NotificationPreferenceApiMockMvcTest {
 		MockMvc unauthenticated = buildMockMvc(false);
 
 		unauthenticated.perform(get("/api/v1/notifications/preferences"))
-			.andExpect(status().isUnauthorized());
+				.andExpect(status().isUnauthorized());
 		unauthenticated.perform(put("/api/v1/notifications/preferences")
 				.contentType("application/json")
 				.content(validRequestJson()))
-			.andExpect(status().isUnauthorized());
+				.andExpect(status().isUnauthorized());
 
 		verify(preferenceService, never()).findMine(anyLong());
 		verify(preferenceService, never()).replaceMine(anyLong(), any());
@@ -201,40 +207,40 @@ class NotificationPreferenceApiMockMvcTest {
 		mockMvc.perform(put("/api/v1/notifications/preferences")
 				.contentType("application/json")
 				.content(validRequestJson().replace("\"pushEnabled\": false", "\"pushEnabled\": null")))
-			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
 
 		mockMvc.perform(put("/api/v1/notifications/preferences")
 				.contentType("application/json")
 				.content(validRequestJson().replace(
-					"{\"type\": \"ANSWER_RECEIVED\", \"enabled\": true}",
-					"{\"type\": \"ANSWER_RECEIVED\", \"enabled\": null}")))
-			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
+						"{\"type\": \"ANSWER_RECEIVED\", \"enabled\": true}",
+						"{\"type\": \"ANSWER_RECEIVED\", \"enabled\": null}")))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
 
 		mockMvc.perform(put("/api/v1/notifications/preferences")
 				.contentType("application/json")
 				.content(validRequestJson().replace("\"zoneId\": \"Asia/Seoul\"", "\"zoneId\": null")))
-			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
 
 		mockMvc.perform(put("/api/v1/notifications/preferences")
 				.contentType("application/json")
 				.content(validRequestJson().replace("\"zoneId\": \"Asia/Seoul\"", "\"zoneId\": \"Mars/Olympus\"")))
-			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
 
 		mockMvc.perform(put("/api/v1/notifications/preferences")
 				.contentType("application/json")
 				.content(validRequestJson().replace("\"zoneId\": \"Asia/Seoul\"", "\"zoneId\": \"+09:00\"")))
-			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
 
 		mockMvc.perform(put("/api/v1/notifications/preferences")
 				.contentType("application/json")
 				.content(validRequestJson().replace("\"end\": \"07:00:00\"", "\"end\": \"22:00:00\"")))
-			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
 
 		verify(preferenceService, never()).replaceMine(anyLong(), any());
 	}
@@ -245,8 +251,8 @@ class NotificationPreferenceApiMockMvcTest {
 		mockMvc.perform(put("/api/v1/notifications/preferences")
 				.contentType("application/json")
 				.content("null"))
-			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
 
 		verify(preferenceService, never()).replaceMine(anyLong(), any());
 	}
@@ -257,35 +263,54 @@ class NotificationPreferenceApiMockMvcTest {
 		mockMvc.perform(put("/api/v1/notifications/preferences")
 				.contentType("application/json")
 				.content(duplicateTypeRequestJson()))
-			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"))
-			.andExpect(jsonPath("$.errorDetail.reason").value("알림 종류를 중복 지정할 수 없습니다."));
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"))
+				.andExpect(jsonPath("$.errorDetail.reason").value("알림 종류를 중복 지정할 수 없습니다."));
+
+		mockMvc.perform(put("/api/v1/notifications/preferences")
+				.contentType("application/json")
+				.content(validRequestJson().replace("\"QUESTION_RECOMMENDED\"", "\"ANSWER_REJECTED\"")))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"))
+				.andExpect(jsonPath("$.errorDetail.reason").value("알림 종류를 중복 지정할 수 없습니다."));
 
 		mockMvc.perform(put("/api/v1/notifications/preferences")
 				.contentType("application/json")
 				.content(missingTypeRequestJson()))
-			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
 
 		mockMvc.perform(put("/api/v1/notifications/preferences")
 				.contentType("application/json")
 				.content(invalidTypeRequestJson()))
-			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
+
+		verify(preferenceService, never()).replaceMine(anyLong(), any());
+	}
+
+	@Test
+	@DisplayName("UNIT-005 기존 6종만 포함한 PUT은 400 NOT-VAL-008이며 service를 호출하지 않는다")
+	void rejectsLegacyPreferenceTypeList() throws Exception {
+		mockMvc.perform(put("/api/v1/notifications/preferences")
+				.contentType("application/json")
+				.content(validRequestJson().replace(",\n    {\"type\": \"ANSWER_REJECTED\", \"enabled\": false}", "")))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errorDetail.code").value("NOT-VAL-008"));
 
 		verify(preferenceService, never()).replaceMine(anyLong(), any());
 	}
 
 	private static ObjectMapper objectMapper() {
 		return new ObjectMapper()
-			.registerModule(new JavaTimeModule())
-			.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+				.registerModule(new JavaTimeModule())
+				.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 	}
 
 	private static NotificationPreferenceSnapshot snapshot(
-		boolean pushEnabled,
-		NotificationQuietHours quietHours,
-		Map<NotificationType, Boolean> typeEnabled) {
+			boolean pushEnabled,
+			NotificationQuietHours quietHours,
+			Map<NotificationType, Boolean> typeEnabled) {
 		return new NotificationPreferenceSnapshot(USER_ID, pushEnabled, quietHours, typeEnabled);
 	}
 
@@ -297,6 +322,7 @@ class NotificationPreferenceApiMockMvcTest {
 		values.put(NotificationType.REPORT_RESOLVED, false);
 		values.put(NotificationType.QUESTION_PROPOSAL_REVIEWED, true);
 		values.put(NotificationType.QUESTION_RECOMMENDED, false);
+		values.put(NotificationType.valueOf("ANSWER_REJECTED"), false);
 		return values;
 	}
 
@@ -306,66 +332,68 @@ class NotificationPreferenceApiMockMvcTest {
 
 	private static String validRequestJson() {
 		return """
-			{
-			  "pushEnabled": false,
-			  "quietHours": {
-			    "start": "22:00:00",
-			    "end": "07:00:00",
-			    "zoneId": "Asia/Seoul"
-			  },
-			  "preferences": [
-			    {"type": "ANSWER_RECEIVED", "enabled": true},
-			    {"type": "ANSWER_REACTED", "enabled": false},
-			    {"type": "DIRECTION_POST_RECEIVED", "enabled": true},
-			    {"type": "REPORT_RESOLVED", "enabled": false},
-			    {"type": "QUESTION_PROPOSAL_REVIEWED", "enabled": true},
-			    {"type": "QUESTION_RECOMMENDED", "enabled": false}
-			  ]
-			}
-			""";
+				{
+				  "pushEnabled": false,
+				  "quietHours": {
+				    "start": "22:00:00",
+				    "end": "07:00:00",
+				    "zoneId": "Asia/Seoul"
+				  },
+				  "preferences": [
+				    {"type": "ANSWER_RECEIVED", "enabled": true},
+				    {"type": "ANSWER_REACTED", "enabled": false},
+				    {"type": "DIRECTION_POST_RECEIVED", "enabled": true},
+				    {"type": "REPORT_RESOLVED", "enabled": false},
+				    {"type": "QUESTION_PROPOSAL_REVIEWED", "enabled": true},
+				    {"type": "QUESTION_RECOMMENDED", "enabled": false},
+				    {"type": "ANSWER_REJECTED", "enabled": false}
+				  ]
+				}
+				""";
 	}
 
 	private static String duplicateTypeRequestJson() {
 		return validRequestJson()
-			.replace("\"QUESTION_RECOMMENDED\"", "\"ANSWER_RECEIVED\"");
+				.replace("\"QUESTION_RECOMMENDED\"", "\"ANSWER_RECEIVED\"");
 	}
 
 	private static String noQuietHoursRequestJson() {
 		return """
-			{
-			  "pushEnabled": true,
-			  "quietHours": null,
-			  "preferences": [
-			    {"type": "ANSWER_RECEIVED", "enabled": true},
-			    {"type": "ANSWER_REACTED", "enabled": false},
-			    {"type": "DIRECTION_POST_RECEIVED", "enabled": true},
-			    {"type": "REPORT_RESOLVED", "enabled": false},
-			    {"type": "QUESTION_PROPOSAL_REVIEWED", "enabled": true},
-			    {"type": "QUESTION_RECOMMENDED", "enabled": false}
-			  ]
-			}
-			""";
+				{
+				  "pushEnabled": true,
+				  "quietHours": null,
+				  "preferences": [
+				    {"type": "ANSWER_RECEIVED", "enabled": true},
+				    {"type": "ANSWER_REACTED", "enabled": false},
+				    {"type": "DIRECTION_POST_RECEIVED", "enabled": true},
+				    {"type": "REPORT_RESOLVED", "enabled": false},
+				    {"type": "QUESTION_PROPOSAL_REVIEWED", "enabled": true},
+				    {"type": "QUESTION_RECOMMENDED", "enabled": false},
+				    {"type": "ANSWER_REJECTED", "enabled": false}
+				  ]
+				}
+				""";
 	}
 
 	private static String missingTypeRequestJson() {
 		return """
-			{
-			  "pushEnabled": true,
-			  "quietHours": null,
-			  "preferences": [
-			    {"type": "ANSWER_RECEIVED", "enabled": true},
-			    {"type": "ANSWER_REACTED", "enabled": false},
-			    {"type": "DIRECTION_POST_RECEIVED", "enabled": true},
-			    {"type": "REPORT_RESOLVED", "enabled": false},
-			    {"type": "QUESTION_PROPOSAL_REVIEWED", "enabled": true}
-			  ]
-			}
-			""";
+				{
+				  "pushEnabled": true,
+				  "quietHours": null,
+				  "preferences": [
+				    {"type": "ANSWER_RECEIVED", "enabled": true},
+				    {"type": "ANSWER_REACTED", "enabled": false},
+				    {"type": "DIRECTION_POST_RECEIVED", "enabled": true},
+				    {"type": "REPORT_RESOLVED", "enabled": false},
+				    {"type": "QUESTION_PROPOSAL_REVIEWED", "enabled": true}
+				  ]
+				}
+				""";
 	}
 
 	private static String invalidTypeRequestJson() {
 		return validRequestJson()
-			.replace("\"QUESTION_RECOMMENDED\"", "\"UNKNOWN_TYPE\"");
+				.replace("\"QUESTION_RECOMMENDED\"", "\"UNKNOWN_TYPE\"");
 	}
 
 	private static final class AuthenticationResolver implements HandlerMethodArgumentResolver {
@@ -382,10 +410,10 @@ class NotificationPreferenceApiMockMvcTest {
 
 		@Override
 		public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
-			NativeWebRequest webRequest, org.springframework.web.bind.support.WebDataBinderFactory binderFactory) {
+				NativeWebRequest webRequest, org.springframework.web.bind.support.WebDataBinderFactory binderFactory) {
 			return authenticated
-				? UsernamePasswordAuthenticationToken.authenticated(String.valueOf(USER_ID), null, List.of())
-				: null;
+					? UsernamePasswordAuthenticationToken.authenticated(String.valueOf(USER_ID), null, List.of())
+					: null;
 		}
 	}
 }

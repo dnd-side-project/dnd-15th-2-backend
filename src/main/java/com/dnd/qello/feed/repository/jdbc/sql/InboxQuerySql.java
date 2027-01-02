@@ -85,6 +85,23 @@ public final class InboxQuerySql {
 			AND\s""" + FeedScopeSql.RECIPIENT_VIEW_ELIGIBILITY + """
 			""";
 
+	/** 상태를 걸러내기 전에 최신 행을 고른다. 숨김·삭제된 최신 답변을 이전 답변으로 대체하지 않는다. */
+	public static final String SELECT_MY_ANSWER = """
+			SELECT """ + FeedMediaSql.attachedMediaColumns("ma.answer_id = latest.id") + """
+			       latest.id, latest.body_text, latest.submitted_at, latest.status
+			FROM (
+				SELECT a.id, a.body_text, a.submitted_at, a.status, a.deleted_at
+				FROM answer a
+				JOIN post_recipient pr ON pr.id = a.post_recipient_id
+				WHERE pr.id = :postRecipientId
+				  AND pr.recipient_id = :recipientId
+				  AND a.author_id = :recipientId
+				ORDER BY a.submitted_at DESC, a.id DESC
+				LIMIT 1
+			) latest
+			WHERE latest.status NOT IN ('HIDDEN', 'DELETED') AND latest.deleted_at IS NULL
+			""";
+
 	/**
 	 * 방향 칩 집계의 SELECT/FROM/JOIN. 카테고리별 상태 필터, SCOPE_FILTER, GROUP BY는 리포지토리가 조립한다.
 	 * 방향 필터를 받지 않는다 — 칩 집계는 항상 category 스코프 전체를 본다.

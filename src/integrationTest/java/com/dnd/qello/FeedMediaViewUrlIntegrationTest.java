@@ -3,6 +3,8 @@
  * Source scenario: TEST-PLAN-GH-300-FEED-MEDIA-VIEW-URL-INT-001 through INT-007,
  * INT-009, INT-010 (added 2026-10-02T17:33:49+09:00),
  * TEST-PLAN-GH-325-EXIF-STRIP-INT-008 (added 2026-10-07T23:26:00+09:00)
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-INT-002, INT-003
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-INT-001 (§7)
  */
 package com.dnd.qello;
 
@@ -18,36 +20,57 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.dnd.qello.answer.config.MediaStorageProperties;
 import com.dnd.qello.answer.domain.MediaAsset;
 import com.dnd.qello.answer.domain.MediaAssetStatus;
+import com.dnd.qello.answer.error.AnswerErrorCode;
 import com.dnd.qello.answer.service.MediaUploadService;
 import com.dnd.qello.answer.service.MediaUploadService.IssueUploadUrlCommand;
 import com.dnd.qello.answer.service.MediaUploadService.UploadUrl;
+import com.dnd.qello.feed.service.InboxQueryService;
+import com.dnd.qello.feed.view.InboxCategory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -74,6 +97,12 @@ class FeedMediaViewUrlIntegrationTest extends LocalStackContainerIntegrationTest
 	private Feed170MutableClock clock;
 	@Autowired
 	private MediaUploadService mediaUploadService;
+	@MockitoSpyBean
+	private S3Presigner presigner;
+	@MockitoSpyBean
+	private NamedParameterJdbcTemplate namedJdbc;
+	@Autowired
+	private InboxQueryService inboxQueries;
 
 	private Feed170IntegrationFixtures fixtures;
 	private long senderId;
@@ -102,6 +131,122 @@ class FeedMediaViewUrlIntegrationTest extends LocalStackContainerIntegrationTest
 		postId = fixtures.post(senderId, "gh300-post", NOW.plusSeconds(3600));
 		postRecipientId = fixtures.recipient(postId, recipientId, "OPENED", NOW.minusSeconds(30));
 		answerId = fixtures.answer(postRecipientId, recipientId, "gh300-answer", NOW.minusSeconds(10));
+	}
+
+	@Test
+	@Transactional
+	@DisplayName("GH-487 §7 사진 포함 내 답변 조회는 허용된 상세에서만 SELECT 한 번을 추가한다")
+	void onlyAuthorizedDetailAddsOneQueryIncludingPhoto() {
+		Attached latest = attachResubmission();
+		clearInvocations(namedJdbc);
+		assertThat(inboxQueries.list(recipientId, InboxCategory.ALL, null, NOW).cards()).hasSize(1);
+		assertThat(queryBindings()).as("cards + direction chips").hasSize(2);
+
+		clearInvocations(namedJdbc);
+		assertThat(inboxQueries.detail(senderId, postRecipientId, NOW)).isEmpty();
+		assertThat(queryBindings()).as("scope check only").hasSize(1);
+		verify(presigner, never()).presignGetObject(any(GetObjectPresignRequest.class));
+
+		clearInvocations(namedJdbc);
+		assertThat(inboxQueries.detail(recipientId, postRecipientId, NOW)).isPresent();
+		assertThat(queryBindings()).as("card + latest answer with media").hasSize(2)
+				.allSatisfy(params -> {
+					assertThat(params.getValue("recipientId")).isEqualTo(recipientId);
+					assertThat(params.getValue("postRecipientId")).isEqualTo(postRecipientId);
+				});
+		ArgumentCaptor<GetObjectPresignRequest> request = ArgumentCaptor.forClass(GetObjectPresignRequest.class);
+		verify(presigner).presignGetObject(request.capture());
+		assertThat(request.getValue().getObjectRequest().key()).isEqualTo(latest.storageKey());
+	}
+
+	private List<SqlParameterSource> queryBindings() {
+		return mockingDetails(namedJdbc).getInvocations().stream()
+				.filter(call -> call.getMethod().getName().equals("query"))
+				.map(call -> call.getArgument(1, SqlParameterSource.class)).toList();
+	}
+
+	@Test
+	@Transactional
+	@DisplayName("GH-487 INT-002 최신 검토 답변의 READY 사진만 매번 서명하며 비READY가 되면 이전 사진도 발급하지 않는다")
+	void reissuesOnlyLatestReadyAnswerPhoto() throws Exception {
+		Attached latest = attachResubmission();
+		assertMediaContract(myAnswer(), latest);
+		assertMediaContract(myAnswer(), latest);
+
+		markDeleted(latest.mediaId());
+		JsonNode current = myAnswer();
+		assertThat(current.required("answerId").longValue()).isEqualTo(answerId);
+		assertThat(current.required("media")).isEqualTo(objectMapper.createArrayNode());
+		ArgumentCaptor<GetObjectPresignRequest> requests = ArgumentCaptor.forClass(GetObjectPresignRequest.class);
+		verify(presigner, times(2)).presignGetObject(requests.capture());
+		assertThat(requests.getAllValues()).extracting(request -> request.getObjectRequest().key())
+				.containsExactly(latest.storageKey(), latest.storageKey());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"HIDDEN", "DELETED"})
+	@Transactional
+	@DisplayName("GH-487 INT-002 숨김·삭제된 최신 답변은 null이며 이전 거절 답변을 포함해 어떤 사진도 서명하지 않는다")
+	void suppressedLatestAnswerHasNoFallbackOrSigning(String state) throws Exception {
+		attachResubmission();
+		jdbc.update("""
+				UPDATE answer SET status = ?, moderation_status = 'PASSED', published_at = submitted_at,
+					deleted_at = CASE WHEN ? = 'DELETED' THEN submitted_at END WHERE id = ?
+				""", state, state, answerId);
+
+		assertThat(myAnswer().isNull()).isTrue();
+		verify(presigner, never()).presignGetObject(any(GetObjectPresignRequest.class));
+	}
+
+	@Test
+	@Transactional
+	@DisplayName("GH-487 INT-002 답변 사진 서명 실패는 빈 사진이 아니라 STORAGE_UNAVAILABLE 응답이다")
+	void signingFailureRejectsDetail() throws Exception {
+		attachResubmission();
+		doThrow(SdkClientException.create("local signing failure")).when(presigner)
+				.presignGetObject(any(GetObjectPresignRequest.class));
+
+		mockMvc.perform(detailRequest(recipientId))
+				.andExpect(status().isServiceUnavailable())
+				.andExpect(jsonPath("$.errorDetail.code").value(AnswerErrorCode.STORAGE_UNAVAILABLE.code()));
+	}
+
+	@Test
+	@Transactional
+	@DisplayName("GH-487 INT-003 다른 수신자와 질문자는 미공개 답변 사진을 조회하거나 서명받지 못한다")
+	void privatePhotosAreNotSignedForOtherViewers() throws Exception {
+		attachResubmission();
+		long other = fixtures.account("gh487-other");
+		long otherRow = fixtures.recipient(postId, other, "OPENED", NOW.minusSeconds(20));
+		for (long viewer : List.of(other, senderId)) {
+			mockMvc.perform(detailRequest(viewer)).andExpect(status().isNotFound());
+			JsonNode answers = data(get("/api/v1/direction/posts/{postId}/answers", postId), viewer);
+			assertThat(answers.required("answers")).isEqualTo(objectMapper.createArrayNode());
+		}
+		assertThat(data(get("/api/v1/direction/inbox/{id}", otherRow), other).required("myAnswer").isNull()).isTrue();
+		inboxCard();
+		sentPostCard();
+		verify(presigner, never()).presignGetObject(any(GetObjectPresignRequest.class));
+	}
+
+	private MockHttpServletRequestBuilder detailRequest(long viewer) {
+		return get("/api/v1/direction/inbox/{id}", postRecipientId).with(AppRequestHeaders.android())
+				.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
+						.jwt(token -> token.subject(Long.toString(viewer))));
+	}
+
+	private JsonNode myAnswer() throws Exception {
+		return data(get("/api/v1/direction/inbox/{id}", postRecipientId), recipientId).required("myAnswer");
+	}
+
+	private Attached attachResubmission() {
+		attachToAnswer(0);
+		jdbc.update("""
+				UPDATE answer SET status = 'REJECTED', moderation_status = 'REJECTED', published_at = NULL
+				WHERE id = ?
+				""", answerId);
+		answerId = fixtures.answerPending(postRecipientId, recipientId, "gh487-retry", NOW.minusSeconds(1));
+		return attachToAnswer(0);
 	}
 
 	@Test

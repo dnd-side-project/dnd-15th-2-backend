@@ -3,6 +3,7 @@
  * Source scenario: TEST-PLAN-GH-176-NOTIFICATION-INBOX-READ-UNIT-016,
  * UNIT-017,
  * TEST-PLAN-GH-332-NOTIFICATION-CLEAR-UNIT-008 (added 2026-10-08T02:53:18+09:00)
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-UNIT-004 (added 2027-01-02T21:41:51+09:00)
  */
 package com.dnd.qello.notification.web;
 
@@ -91,7 +92,9 @@ class NotificationWebContractTest {
 		assertThat(recordComponentNames(NotificationTargetSummaryResponse.class)).noneMatch(this::isSensitive);
 		assertThat(recordComponentNames(UnreadSignalResponse.class)).noneMatch(this::isSensitive);
 		assertThat(recordComponentNames(NotificationSeenResponse.class)).noneMatch(this::isSensitive);
-		assertThat(recordComponentNames(NotificationTargetResponse.class)).noneMatch(this::isSensitive);
+		// 이 값은 수신자 계정 ID가 아니라, 권한을 통과한 수신 상세 행의 ID다.
+		assertThat(recordComponentNames(NotificationTargetResponse.class))
+				.filteredOn(this::isSensitive).containsExactly("postRecipientId");
 		assertThat(recordComponentNames(NotificationPreferenceResponse.class)).noneMatch(this::isSensitive);
 		assertThat(recordComponentNames(NotificationTypePreferenceResponse.class)).noneMatch(this::isSensitive);
 	}

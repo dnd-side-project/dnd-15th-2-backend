@@ -1,6 +1,7 @@
 /**
  * Created at: 2026-12-23T23:12:29+09:00
  * Source scenario: TEST-PLAN-GH-435-LOCATION-USAGE-RECORD-INT-007 through INT-009
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-INT-013 (latest migration count, added 2027-01-02T21:41:51+09:00)
  */
 package com.dnd.qello;
 
@@ -216,7 +217,7 @@ class LocationUsagePurgeIntegrationTest extends PostgisContainerIntegrationTestS
 		List<String> expected;
 		try (var database = CoordinateEncryptionTestFixture.database()) {
 			var fresh = database.flyway(null);
-			assertThat(fresh.migrate().migrationsExecuted).isEqualTo(43);
+			assertThat(fresh.migrate().migrationsExecuted).isEqualTo(44);
 			expected = catalog(database.jdbc());
 			assertThat(expected).hasSize(15);
 			assertThat(fresh.migrate().migrationsExecuted).isZero();
@@ -226,7 +227,7 @@ class LocationUsagePurgeIntegrationTest extends PostgisContainerIntegrationTestS
 			var upgraded = database.jdbc();
 			assertThat(database.flyway("41").migrate().migrationsExecuted).isEqualTo(41);
 			var latest = database.flyway(null);
-			assertThat(latest.migrate().migrationsExecuted).isEqualTo(2);
+			assertThat(latest.migrate().migrationsExecuted).isEqualTo(3);
 			assertThat(catalog(upgraded)).isEqualTo(expected);
 			upgraded.update("""
 					INSERT INTO location_usage_record

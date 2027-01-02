@@ -20,6 +20,7 @@
  * Source scenario: TEST-PLAN-GH-479-APP-VERSION-GATE-INT-015 (added 2027-01-02T15:05:38+09:00)
  * Source scenario: TEST-PLAN-GH-480-ACCOUNT-WRITE-ELIGIBILITY-INT-007 (added 2027-01-02T05:55:14Z)
  * Source scenario: TEST-PLAN-GH-494-APPEAL-ELIGIBILITY-INT-004 (added 2027-01-02T17:30:02+09:00)
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-INT-014
  */
 package com.dnd.qello;
 
@@ -63,6 +64,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTestSupport {
 
 	private static final Path SPECIFICATION_PATH = Path.of("docs", "api", "openapi.json");
+	private static final List<String> NOTIFICATION_TYPES = List.of(
+			"ANSWER_RECEIVED", "ANSWER_REACTED", "DIRECTION_POST_RECEIVED", "REPORT_RESOLVED",
+			"QUESTION_PROPOSAL_REVIEWED", "QUESTION_RECOMMENDED", "ANSWER_REJECTED");
 
 	// 스펙 예시나 스키마 이름에 실제 비밀값이 새어 나오는지 본다. springdoc은 필드
 	// 이름만 노출하지만, 누군가 @Schema(example = ...)에 실제 값을 적으면 여기서 걸린다.
@@ -523,7 +527,58 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 	}
 
 	@Test
-	@DisplayName("notification preference GET·PUT은 본인 전용 snapshot 계약과 6종 enum을 문서화한다")
+	@DisplayName("수신 상세의 nullable myAnswer는 공개 상태 3종과 조회용 사진만 문서화한다")
+	void documentsOwnAnswerOnInboxDetail() throws Exception {
+		JsonNode spec = objectMapper.readTree(fetchSpecification());
+		String path = "/api/v1/direction/inbox/{postRecipientId}";
+		JsonNode detail = responseData(spec, operation(spec, path, "get"));
+		assertThat(fieldNames(detail)).contains("card", "openedAt", "skipRequestedAt", "myAnswer");
+		assertThat(fieldNames(resolveSchema(spec, detail.at("/properties/card")))).doesNotContain("myAnswer");
+		JsonNode answer = nullableValueSchema(spec, detail.at("/properties/myAnswer"));
+		assertThat(fieldNames(answer)).containsExactlyInAnyOrder("answerId", "bodyText", "media", "submittedAt",
+				"status");
+		assertThat(enumValues(resolveSchema(spec, answer.at("/properties/status"))))
+				.containsExactlyInAnyOrder("UNDER_REVIEW", "PUBLISHED", "REJECTED");
+		assertMediaSchema(spec, answer, path);
+	}
+
+	@Test
+	@DisplayName("nullable postRecipientId는 알림 대상 응답 최상위에만 있고 목록과 대상 요약에는 없다")
+	void documentsRecipientIdOnlyOnNotificationTarget() throws Exception {
+		JsonNode spec = objectMapper.readTree(fetchSpecification());
+		JsonNode target = responseData(spec, operation(spec, "/api/v1/notifications/{notificationId}/target", "get"));
+		JsonNode recipient = nullableValueSchema(spec, target.at("/properties/postRecipientId"));
+		assertThat(recipient.path("format").asText()).isEqualTo("int64");
+		assertThat(fieldNames(resolveSchema(spec, target.at("/properties/target"))))
+				.containsExactlyInAnyOrder("kind", "id", "state");
+		JsonNode listing = responseData(spec, operation(spec, "/api/v1/notifications", "get"));
+		JsonNode card = resolveSchema(spec, listing.at("/properties/notifications/items"));
+		assertThat(fieldNames(card)).contains("target").doesNotContain("postRecipientId");
+		assertThat(fieldNames(resolveSchema(spec, card.at("/properties/target"))))
+				.containsExactlyInAnyOrder("kind", "id", "state");
+		assertThat(enumValues(card.at("/properties/type"))).containsExactlyElementsOf(NOTIFICATION_TYPES);
+	}
+
+	private JsonNode responseData(JsonNode spec, JsonNode operation) {
+		JsonNode envelope = resolveSchema(spec, operation.at("/responses/200/content/application~1json/schema"));
+		return resolveSchema(spec, envelope.at("/properties/data"));
+	}
+
+	private JsonNode nullableValueSchema(JsonNode spec, JsonNode property) {
+		JsonNode resolved = resolveSchema(spec, property);
+		assertThat(allowsNull(property) || allowsNull(resolved)).as("nullable property: %s", property).isTrue();
+		for (String composition : List.of("oneOf", "anyOf", "allOf")) {
+			for (JsonNode variant : property.path(composition)) {
+				if (!"null".equals(variant.path("type").asText())) {
+					return resolveSchema(spec, variant);
+				}
+			}
+		}
+		return resolved;
+	}
+
+	@Test
+	@DisplayName("notification preference GET·PUT은 본인 전용 snapshot 계약과 7종 enum을 문서화한다")
 	void documentsNotificationPreferenceContract() throws Exception {
 		JsonNode specification = objectMapper.readTree(fetchSpecification());
 		JsonNode getOperation = operation(specification, "/api/v1/notifications/preferences", "get");
@@ -543,13 +598,7 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 		JsonNode responsePreferenceItemSchema = resolveSchema(specification,
 				getResponseData.at("/properties/preferences/items"));
 		assertThat(enumValues(responsePreferenceItemSchema.at("/properties/type")))
-				.containsExactly(
-						"ANSWER_RECEIVED",
-						"ANSWER_REACTED",
-						"DIRECTION_POST_RECEIVED",
-						"REPORT_RESOLVED",
-						"QUESTION_PROPOSAL_REVIEWED",
-						"QUESTION_RECOMMENDED");
+				.containsExactlyElementsOf(NOTIFICATION_TYPES);
 
 		assertThat(putOperation.isMissingNode()).isFalse();
 		assertAppAuthentication(putOperation);
@@ -570,15 +619,28 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 		assertThat(fieldNames(preferenceItemSchema)).containsExactlyInAnyOrder("type", "enabled");
 		assertThat(requiredFields(preferenceItemSchema)).containsExactlyInAnyOrder("type", "enabled");
 		assertThat(enumValues(preferenceItemSchema.at("/properties/type")))
-				.containsExactly(
-						"ANSWER_RECEIVED",
-						"ANSWER_REACTED",
-						"DIRECTION_POST_RECEIVED",
-						"REPORT_RESOLVED",
-						"QUESTION_PROPOSAL_REVIEWED",
-						"QUESTION_RECOMMENDED");
+				.containsExactlyElementsOf(NOTIFICATION_TYPES);
+		JsonNode putItem = resolveSchema(specification,
+				responseData(specification, putOperation).at("/properties/preferences/items"));
+		assertThat(enumValues(putItem.at("/properties/type"))).containsExactlyElementsOf(NOTIFICATION_TYPES);
+		assertPreferenceExamples(putOperation.at("/requestBody/content/application~1json/examples"),
+				"/value/preferences");
+		assertPreferenceExamples(putOperation.at("/responses/200/content/application~1json/examples"),
+				"/value/data/preferences");
 		assertNoPrivateFields(getOperation);
 		assertNoPrivateFields(putOperation);
+	}
+
+	private void assertPreferenceExamples(JsonNode examples, String pointer) {
+		assertThat(examples.size()).as(pointer).isPositive();
+		for (JsonNode example : examples) {
+			List<String> types = new java.util.ArrayList<>();
+			for (JsonNode preference : example.at(pointer)) {
+				types.add(preference.path("type").asText());
+				assertThat(preference.path("enabled").isBoolean()).isTrue();
+			}
+			assertThat(types).as(pointer).containsExactlyInAnyOrderElementsOf(NOTIFICATION_TYPES);
+		}
 	}
 
 	@Test

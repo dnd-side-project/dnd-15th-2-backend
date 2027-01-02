@@ -11,19 +11,28 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 final class NotificationFanOutPayloads {
 
-	private NotificationFanOutPayloads() { }
+	private NotificationFanOutPayloads() {
+	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	record AnswerPublished(long answerId) { }
+	record AnswerPublished(long answerId) {
+	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	record AnswerReacted(long answerId, long reactorId) { }
+	record AnswerRejected(long answerId) {
+	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	record ProposalReviewed(long proposalId, long proposerId, String decision) { }
+	record AnswerReacted(long answerId, long reactorId) {
+	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	record QuestionRecommended(long assignmentId) { }
+	record ProposalReviewed(long proposalId, long proposerId, String decision) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record QuestionRecommended(long assignmentId) {
+	}
 
 	static <T> T read(ObjectMapper objectMapper, String payload, Class<T> type) {
 		try {
@@ -34,15 +43,15 @@ final class NotificationFanOutPayloads {
 	}
 
 	static void requireEvent(OutboxEvent event, OutboxAggregateType aggregateType,
-		OutboxEventType eventType, long payloadId) {
+			OutboxEventType eventType, long payloadId) {
 		if (event == null || event.aggregateType() != aggregateType || event.eventType() != eventType
-			|| payloadId <= 0 || payloadId != event.aggregateId()) {
+				|| payloadId <= 0 || payloadId != event.aggregateId()) {
 			throw invalidPayload(null);
 		}
 	}
 
 	static NotificationException invalidPayload(Throwable cause) {
 		return new NotificationException(NotificationErrorCode.INVALID_PAYLOAD, "payload",
-			"notification fan-out payload가 유효하지 않습니다", cause);
+				"notification fan-out payload가 유효하지 않습니다", cause);
 	}
 }

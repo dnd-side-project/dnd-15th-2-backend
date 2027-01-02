@@ -2,6 +2,7 @@
  * Created at: 2026-08-08T14:19:39+09:00
  * Source scenario: TEST-PLAN-GH-79-ANSWER-VISIBILITY-RECIPIENTS-INT-001 through INT-003, INT-006
  * Source scenario: TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-INT-017 (added 2026-10-09T18:47:28+09:00)
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-INT-003
  */
 package com.dnd.qello;
 
@@ -19,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.dnd.qello.account.service.AccountWithdrawalCompletionService;
 import com.dnd.qello.feed.service.PostAnswerQueryService;
@@ -147,6 +149,37 @@ class PostAnswerQueryIntegrationTest extends PostgisContainerIntegrationTestSupp
 				RETURNING id
 				""", Long.class, postRecipientId, authorId, key, REGION, distanceM,
 				Timestamp.from(NOW), Timestamp.from(publishedAt));
+	}
+
+	@Test
+	@Transactional
+	@DisplayName("GH-487 INT-003 검토 중·거절 답변을 추가해도 질문자와 각 작성자의 답변 목록은 공개 한 건 그대로다")
+	void unpublishedAnswersNeverEnterPublicLists() {
+		long postId = post("mixed", NOW, NOW.plusSeconds(3600));
+		long publicAuthor = account("aq-public");
+		long publicId = answer(recipient(postId, publicAuthor, "ANSWERED"), publicAuthor, "public", NOW.plusSeconds(1));
+		long pending = recipient(postId, recipientId, "OPENED");
+		long rejected = recipient(postId, outsiderId, "OPENED");
+		assertPublicAnswerOnly(postId, publicId, publicAuthor);
+
+		jdbc.update(
+				"""
+						INSERT INTO answer (post_recipient_id, author_id, status, idempotency_key, body_text,
+							coarse_region_code, bearing_from_sender_deg, distance_band, distance_m, moderation_status, submitted_at)
+						VALUES (?, ?, 'SAFETY_CHECKING', 'pending', '검토 중', ?, 45, 'NEAR', 5000, 'PENDING', ?),
+						       (?, ?, 'REJECTED', 'rejected', '거절', ?, 45, 'NEAR', 5000, 'REJECTED', ?)
+						""",
+				pending, recipientId, REGION, Timestamp.from(NOW.plusSeconds(2)),
+				rejected, outsiderId, REGION, Timestamp.from(NOW.plusSeconds(3)));
+
+		assertPublicAnswerOnly(postId, publicId, publicAuthor);
+	}
+
+	private void assertPublicAnswerOnly(long postId, long publicId, long publicAuthor) {
+		for (long viewer : List.of(senderId, recipientId, outsiderId, publicAuthor)) {
+			assertThat(postAnswerQueryService.answers(viewer, postId, null, 10, NOW.plusSeconds(10)))
+					.extracting(AnswerCard::answerId).containsExactly(publicId);
+		}
 	}
 
 	@Test

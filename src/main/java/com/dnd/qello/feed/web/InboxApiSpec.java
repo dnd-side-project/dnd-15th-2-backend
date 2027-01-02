@@ -40,7 +40,11 @@ public interface InboxApiSpec {
 			@Parameter(description = "특정 방향의 질문글을 조회할 때 사용합니다 (N, NE, E, SE, S, SW, W, NW). 생략하면 전체 방향을 조회합니다. chips는 이 값과 무관하게 전체 미답변 항목만 집계합니다") @RequestParam(required = false) String directionSegmentKey,
 			@Parameter(hidden = true) Authentication authentication);
 
-	@Operation(summary = "수신함 상세 조회", description = "질문을 상세 조회합니다.\n앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요합니다.")
+	@Operation(summary = "수신함 상세 조회", description = """
+			받은 질문을 상세 조회합니다.
+			앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요합니다.
+			내가 제출한 최신 답변의 본문과 사진, 접수 시각, 검토 상태를 함께 반환합니다.
+			답변이 없거나 최신 답변이 숨김·삭제되었으면 myAnswer는 null입니다. 거절 사유는 반환하지 않습니다.""")
 	@ApiResponses({
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "수신 질문 상세를 반환합니다."),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "앱 액세스 토큰이 유효하지 않습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
