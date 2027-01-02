@@ -32,7 +32,7 @@ Issue #N + Project item + <type>/gh-<N>-<slug> 브랜치 + TASK.md
    │  변경 분석 → 분할 초안 승인 → 순차 커밋
    ▼
 /harness-pr               마무리
-   │  ./harness pr-ready --project-tests → 옵션 질문 → 초안 승인
+   │  ./harness pr-ready → ./gradlew javaConventionCheck test → 옵션 질문 → 초안 승인
    │  → push → PR 생성
    ▼
 /harness-review           머지 전 검토 (사람이 머지)
@@ -116,8 +116,10 @@ Sprint iteration은 주기적으로 새로 생기므로, 캐시가 오래됐으�
 rebase한다(0.5 단계). 충돌이 나면 멈추고 사용자에게 보고한다 — 자동으로
 해결하지 않는다.
 
-먼저 `./harness pr-ready --project-tests`(규약·훅·라벨·워크플로 검사 +
-`./gradlew check` + `git diff --check`)를 돌린다. 실패하면 PR을 만들지 않는다.
+pre-push와 같은 순서로 `./harness pr-ready`(base 동기화·하네스 정책·diff 검사)와
+`./gradlew javaConventionCheck test`(Java 컨벤션·단위 테스트)를 실행한다.
+실패하면 PR을 만들지 않는다. 통합·배포 테스트까지 로컬에서 확인하는 전체 검증은
+선택 사항이며 `./harness pr-ready --project-tests`로 실행한다.
 
 PR 제목은 커밋과 형식이 다르다.
 
@@ -136,7 +138,8 @@ PR:     feat: add direction post API              scope 없음
 기준이며 이와 구분한다.
 
 체크박스는 실제로 한 것만 체크한다. 실행하지 못한 검증은 이유와 남은 위험을
-본문에 적고, 통과했다고 표현하지 않는다.
+본문에 적고, 통과했다고 표현하지 않는다. 로컬에서 실행하지 않은 통합·배포
+테스트도 PR 본문에 남기고 GitHub Actions 결과와 구분한다.
 
 `type: *` 라벨은 Label Policy 워크플로가 브랜치 접두사에서 자동으로 붙이므로
 직접 붙이지 않는다.

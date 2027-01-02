@@ -57,10 +57,15 @@ PR body: Closes #42
 ./harness check
 ./harness base
 ./harness sync
-./harness pr-ready --project-tests
+./harness pr-ready
+./gradlew javaConventionCheck test
 npm run hooks:validate
 git diff --check
 ```
+
+pre-push는 `pr-ready`와 Java 컨벤션·단위 테스트를 실행한다. 통합·배포 테스트는
+GitHub Actions에서 실행하며, 로컬 전체 검증은 `./harness pr-ready --project-tests`로
+실행할 수 있다.
 
 ## 인프라 apply
 

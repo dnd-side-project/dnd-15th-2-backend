@@ -419,8 +419,8 @@ rebase한 직후 재push할 때는 `git push --force-with-lease`만 예외로
   * 커밋 형식과 branch 문맥 검사
 * `pre-push`
 
-  * 전체 하네스 실행
-  * Gradle `check` 실행
+  * `./harness pr-ready`로 base 동기화, 하네스 정책과 diff 확인
+  * `./gradlew javaConventionCheck test`로 Java 컨벤션과 단위 테스트 실행
 
 개발자는 요약만 입력할 수 있다.
 
@@ -468,10 +468,14 @@ GitHub Actions를 최종 강제 기준으로 둔다.
 
 ```bash
 ./harness check
-./harness pr-ready --project-tests
+./harness pr-ready
+./gradlew javaConventionCheck test
 npm run hooks:validate
 git diff --check
 ```
+
+통합·배포 테스트는 GitHub Actions에서 실행한다. 로컬에서도 Gradle `check`를
+포함한 전체 검증이 필요하면 `./harness pr-ready --project-tests`를 실행한다.
 
 인프라 변경은 최소한 다음 검증을 추가로 수행한다.
 

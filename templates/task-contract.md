@@ -40,7 +40,8 @@
 
 ```bash
 ./harness check
-./harness pr-ready --project-tests
+./harness pr-ready
+./gradlew javaConventionCheck test
 git diff --check
 ```
 

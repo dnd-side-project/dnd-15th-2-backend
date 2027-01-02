@@ -41,8 +41,8 @@ flowchart LR
     Message --> Format["GitHub Issue validation"]
     Format --> Commit["Commit created"]
     Commit --> Push["pre-push"]
-    Push --> Full["Harness checks + Gradle check"]
-    Full --> Remote["Remote push"]
+    Push --> Local["PR readiness + Java conventions + unit tests"]
+    Local --> Remote["Remote push"]
 ```
 
 ### pre-commit
@@ -115,11 +115,18 @@ chore(hooks): add Husky convention gates (#42)
 ### pre-push
 
 ```bash
-python3 scripts/harness.py pr-ready --project-tests
+./harness pr-ready
+./gradlew javaConventionCheck test
 ```
 
-전체 비밀정보, 테스트 메타데이터, 컨벤션, workflow, Husky 구성과 Gradle
-`check`를 실행한다. 시간이 필요한 검사는 commit보다 push 직전에 배치한다.
+base 동기화, 하네스 정책과 diff 검사가 성공한 뒤 Java 컨벤션과 단위 테스트를
+실행한다. 어느 단계든 실패하면 push를 중단한다. 통합·배포 테스트는 이 훅에서
+실행하지 않으며 GitHub Actions에서 검증한다.
+
+로컬에서 통합·배포 테스트까지 포함해 전체 검증을 하려면
+`./harness pr-ready --project-tests`를 실행한다. DB 쿼리·마이그레이션·배포
+스크립트를 바꿀 때는 변경과 관련된 통합·배포 테스트를 골라 로컬에서도 실행하는
+것을 권장한다.
 
 ## 수동 실행
 
