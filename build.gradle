@@ -280,6 +280,10 @@ tasks.register('integrationTest', Test) {
 	}
 	shouldRunAfter tasks.named('test')
 
+	// 기본 상한 32에서는 캐시가 잡고 있는 컨텍스트가 힙 512MB를 채워 Full GC가 반복된다. 컨텍스트 대부분은
+	// 한 클래스만 써서, 16으로 줄여도 다시 만드는 횟수는 71번에서 76번으로만 늘었다(GH-497).
+	systemProperty 'spring.test.context.cache.maxSize', '16'
+
 	// CI 시간 측정 기록(GH-330). 컨텍스트 캐시 통계는 테스트 stdout이라 JUnit XML의 system-out에 남고,
 	// 가비지 컬렉션 로그는 fork마다 build/gc 아래 파일로 남는다. 둘 다 테스트 동작은 바꾸지 않는다.
 	systemProperty 'logging.level.org.springframework.test.context.cache', 'DEBUG'
