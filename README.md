@@ -168,7 +168,8 @@ type label을 붙입니다. PR type label은 branch 접두사에서 자동 산�
 
 ```bash
 ./harness check
-./harness pr-ready --project-tests
+./harness pr-ready
+./gradlew javaConventionCheck test
 npm run hooks:validate
 git diff --check
 ```
@@ -178,9 +179,11 @@ Husky는 다음 시점에 빠른 검사를 실행합니다.
 - `pre-commit`: branch, staged 공백·비밀정보, 테스트·workflow 정책
 - `prepare-commit-msg`: 규칙형 커밋 메시지 조립
 - `commit-msg`: 커밋 형식과 Issue 문맥
-- `pre-push`: 전체 하네스와 Gradle `check`
+- `pre-push`: base 동기화·하네스 정책·diff 검사 후 Java 컨벤션과 단위 테스트 실행
 
-GitHub Actions는 Hook 우회와 관계없이 같은 핵심 규칙을 다시 검사합니다.
+GitHub Actions는 Hook 우회와 관계없이 핵심 규칙을 다시 검사하고 통합·배포
+테스트도 실행합니다. 로컬에서 전체 검증을 하려면
+`./harness pr-ready --project-tests`를 실행합니다.
 
 ## 인프라 안전 원칙
 

@@ -36,7 +36,7 @@ h task-init --title "방향 글 API" --replace
 
 ```bash
 ./harness check
-./gradlew test
+./gradlew javaConventionCheck test
 npm run hooks:validate
 ```
 
@@ -44,10 +44,15 @@ PR 전:
 
 ```bash
 ./harness sync
-./harness pr-ready --project-tests
+./harness pr-ready
+./gradlew javaConventionCheck test
 git diff --check
 git status --short
 ```
+
+PR 준비와 pre-push는 하네스 정책, Java 컨벤션, 단위 테스트를 확인한다.
+통합·배포 테스트는 GitHub Actions에서 실행한다. 로컬에서 전체 검증이 필요하면
+`./harness pr-ready --project-tests`를 실행한다.
 
 ## 5. 커밋
 

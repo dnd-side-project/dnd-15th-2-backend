@@ -57,15 +57,22 @@ PR을 올리기 전에 base 브랜치(`./harness base`, 보통 `main`)를 rebase
 PR 생성 전에 반드시 실행한다.
 
 ```bash
-./harness pr-ready --project-tests
+./harness pr-ready
+./gradlew javaConventionCheck test
 ```
 
-`./harness check`(규약·훅·라벨·워크플로 검사) + `./gradlew check` + `git diff --check`를
-한 번에 돌린다. 시간이 오래 걸리므로 백그라운드 실행을 고려한다.
+pre-push와 같은 순서다. `pr-ready`는 base 동기화, 하네스 정책, diff를 검사한다.
+성공한 뒤 Java 컨벤션과 단위 테스트를 실행한다. 통합·배포 테스트까지 포함한
+전체 검증은 선택 사항이며 `./harness pr-ready --project-tests`로 실행한다.
+각 명령의 실제 종료 코드와 미실행 범위를 구분해 보고한다.
 
-실패하면 **PR을 만들지 않고 멈춘다.** 실패 로그를 그대로 보고하고 지시를 받는다.
+실패하면 **PR을 만들지 않고 멈춘다.** 민감값을 제거한 명령·종료 코드·
+오류 요약·재현 조건을 보고한다. 원문 로그를 PR 본문이나 공개 보고서에
+복사하지 않는다.
 검증을 건너뛰기로 사용자가 결정하면 그 사실과 남은 위험을 PR 본문 `## 참고`에
 명시한다 — 실행하지 않은 검증을 통과했다고 쓰지 않는다.
+로컬에서 실행하지 않은 통합·배포 테스트는 PR 본문 `## 테스트`에 적고
+GitHub Actions 결과와 구분한다.
 
 인프라 변경이 포함되면 추가로 실행한다.
 
@@ -134,7 +141,8 @@ Closes #39
 - [x] 단위 또는 통합 테스트를 실행했습니다.
 - [x] 기존 기능에 미치는 영향을 확인했습니다.
 
-실행 결과: ./harness pr-ready --project-tests 통과
+실행 결과: ./harness pr-ready, ./gradlew javaConventionCheck test 통과
+로컬 미실행: 통합·배포 테스트(GitHub Actions에서 확인)
 
 ## 참고
 

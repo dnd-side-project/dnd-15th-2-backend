@@ -2,8 +2,8 @@ name: Branch Policy
 
 # Harness Policy에서 분리한 push 검사다. push run에서 test를 건너뛰게 하면 skipped
 # check가 PR head 커밋에 남고 GitHub는 이를 Success로 보고하므로, push는 policy job만
-# 있는 이 workflow가 받는다. 열린 PR이 있으면 test와 java-conventions는 Harness Policy의
-# PR run이 merge 커밋으로 검사하고, PR이 없는 브랜치는 pre-push hook의 ./gradlew check에 맡긴다.
+# 있는 이 workflow가 받는다. test, deployment-test, java-conventions는 Harness Policy의
+# PR run이 검사한다. 로컬 pre-push는 javaConventionCheck와 test만 실행한다.
 # policy step은 Harness Policy의 policy job과 같게 유지한다(커밋 메시지 검사만 이쪽에 있다).
 on:
   push:
