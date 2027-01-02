@@ -32,11 +32,8 @@ public final class InboxQuerySql {
 			(SELECT count(*) FROM answer a
 			   JOIN post_recipient pra ON pra.id = a.post_recipient_id
 			  WHERE pra.post_id = dp.id AND a.status = 'PUBLISHED' AND a.deleted_at IS NULL
-			    AND NOT EXISTS (SELECT 1 FROM user_block ub
-			                    WHERE ub.blocker_id = :recipientId
-			                      AND ub.blocked_id = a.author_id
-			                      AND ub.released_at IS NULL)
-			    """ + ContentSuppressionSql.notReportedByViewer(":recipientId", "a.id") + """
+			    """ + AnswerVisibilitySql.notBlockedBetween(":recipientId", "a.author_id") + """
+			""" + ContentSuppressionSql.notReportedByViewer(":recipientId", "a.id") + """
 			    ) AS answer_count,
 			EXISTS (SELECT 1 FROM post_reaction prm
 			         WHERE prm.post_id = dp.id AND prm.reactor_id = :recipientId) AS reacted_by_me,
@@ -46,11 +43,8 @@ public final class InboxQuerySql {
 			  WHERE pru.post_id = dp.id AND a.status = 'PUBLISHED' AND a.deleted_at IS NULL
 			    AND a.published_at > COALESCE(pr.answers_read_at, '-infinity'::timestamptz)
 			    AND a.author_id <> :recipientId
-			    AND NOT EXISTS (SELECT 1 FROM user_block ub
-			                    WHERE ub.blocker_id = :recipientId
-			                      AND ub.blocked_id = a.author_id
-			                      AND ub.released_at IS NULL)
-			    """ + ContentSuppressionSql.notReportedByViewer(":recipientId", "a.id") + """
+			    """ + AnswerVisibilitySql.notBlockedBetween(":recipientId", "a.author_id") + """
+			""" + ContentSuppressionSql.notReportedByViewer(":recipientId", "a.id") + """
 			           ) AS unread_answer_count
 			FROM post_recipient pr
 			JOIN direction_post dp ON dp.id = pr.post_id
