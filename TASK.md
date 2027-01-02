@@ -1,44 +1,52 @@
-# GitHub Issue #429 Task Contract
+# GitHub Issue #479 Task Contract
 
-> Generated at: `2026-12-30T23:08:27+09:00`
+> Generated at: `2027-01-02T14:40:53+09:00`
 >
 > 이 파일은 현재 작업 브랜치의 계약이다. 저장소 전역 정책은 `AGENTS.md`를
 > 따른다.
 
 ## Work gate
 
-- Title: `test-server access token 서명 키·FCM 발송 계정 키·DB 비밀번호 교체`
-- GitHub Issue: `#429`
-- Branch: `infra/gh-429-db-password-rotation-v2`
-- Base branch: `main` (#483을 되돌린 PR의 병합 이후)
-- DESIGN-ID: `D-14` · Terraform · 설계 상태 `APPROVED_FOR_BUILD`(개정 3, 개정 2 독립 검토 보안·비용 PASS). D-12의 B(DB 비밀번호)를 이어받는다.
-- 방향 결정: 2026-12-30 Byuntil 발언 `"전부 추천으로 진행해줘"`. (1) 배포 스크립트가 교체한다. (2) 백업·복원 시험 대신 교체 직전 실제 서버의 소켓 복구 경로 확인을 필수 조건으로 둔다. (3) 이 세션이 조율하고 OmO가 설계·구현한다. **이 결정은 설계 승인이 아니다.**
-- 설계 승인: `D-14` 개정 2, Byuntil 발언 `"설계와 테스트 계획 승인"` (2026-12-31T14:36:59+09:00).
-- 테스트 계획 승인: `TEST-PLAN-GH-429-DB-PASSWORD`, 같은 발언. plan·적용·배포와 커밋·PR은 포함하지 않는다.
-- 수정 범위 추가 승인: `infra/environments/dev/test-server/tests/antivirus-access.tftest.hcl`의 합성 `db_password` 한 줄, Byuntil 발언 `"시험 파일 한 줄 수정 승인"` (2026-12-31T14:46:56+09:00). 시험 내용과 기대값은 바꾸지 않는다.
-- 설계 개정 3과 시험 추가 승인: 교체·복구 세션의 `password_encryption=scram-sha-256` 고정과 서버 기본값 `md5` 회귀 시험, `PushSecretEncodingTest`의 조회 목록 기대값에 `"db-password"` 추가. Byuntil 발언 `"두 가지 승인"` (2026-12-31T15:16:47+09:00).
-- 단위 시험 fixture 추가 승인: `PushSecretEncodingTest`의 별도 조회 키 기대값과 합성 SSM 데이터에 DB 항목을 넣는 두 줄. Byuntil 발언 `"세 가지 승인"` (2026-12-31T17:06:38+09:00).
-- 커밋·push·PR 생성 승인: 커밋 4개 분할, push, `infra: test-server DB 비밀번호 교체` PR. 같은 발언. plan·적용·배포는 포함하지 않는다.
-- 재제출: #483은 승인 리뷰 없이 병합돼 되돌렸고, 같은 변경을 이 브랜치로 다시 올린다. 2026-12-31 Byuntil 발언 `"#483 되돌린후에 실제 변경을 담은 PR 다시 올려줘 KiriKoo02가 PR 올리도록 하고 Byuntil이 승인할게"`. 설계와 코드는 #483과 같고, #488이 더한 배포 시험 태그와 실행 잠금만 추가로 포함한다. plan·적용·배포는 포함하지 않는다.
-- 교체 사유와 실제 값은 저장소·이슈·PR에 적지 않는다.
+- Title: `최소 지원 버전 미만 앱의 서비스 API 요청 차단`
+- GitHub Issue: `#479`
+- Branch: `fix/gh-479-app-version-gate`
+- Base branch: `main`
+- 테스트 계획 승인: `TEST-PLAN-GH-479-APP-VERSION-GATE`, Byuntil 발언 `"테스트 계획과 세 가지 모두 승인, 구현 진행해줘"` (2027-01-02T14:49:06+09:00). 세 가지는 캐시 동시 조회 병합을 범위에 추가, 공지 조회 장애가 앱 API 503으로 이어지는 영향 수용, 앱 외 직접 호출에도 헤더 요구다. 커밋·push·PR·배포는 포함하지 않는다.
+- 커밋·push·PR 승인: Byuntil 발언 `"응 백엔드 커밋하고 PR까지 올려줘"` (2027-01-02). 배포는 포함하지 않는다.
 
 ## Objective
 
-test-server의 DB 비밀번호를 새 값으로 바꾸고 옛 값으로 접속할 수 없게 한다.
+최소 지원 버전 미만 앱의 앱 API 요청을 인증 상태와 무관하게 426으로 거절하고, 거절된 요청이 컨트롤러와 저장에 닿지 않게 한다.
+
+## Contract decisions
+
+2027-01-02 사용자 발언 `"아직 사용자들한테 배포하기 전이야"`와, 제안한 계약에 대한 `"진행해줘"`로 확정했다. Issue #479와 Android #98에 댓글로 기록했다. 테스트 계획과 구현의 승인은 아니다.
+
+| # | 결정 |
+| --- | --- |
+| 1 | 헤더는 `X-App-Platform`(`ANDROID`·`IOS`)과 `X-App-Version`(`major.minor.patch`)이다. |
+| 2 | 최소 지원 버전 미만은 426과 새 오류 코드 `APP-APP-001`이다. 권장 업데이트 대상은 허용한다. |
+| 3 | 헤더 누락과 형식 오류는 400이다. 호환 기간을 두지 않는다. 버전은 `APP-VAL-001`을 재사용하고, 플랫폼 오류 코드는 테스트 계획에서 확정한다. |
+| 4 | 해당 플랫폼 정책이 없으면 헤더 형식만 검사하고 허용한다. |
+| 5 | 정책 조회에 실패하면 503이다. |
+| 6 | 앱 API 체인(`/api/**`) 전체에 적용하며 가입·토큰 재발급·탈퇴도 포함한다. `GET /api/v1/app/bootstrap`과 `OPTIONS`만 예외다. |
+| 7 | 인증보다 먼저 검사한다. Android는 재발급이 401로 실패하면 로컬 계정을 지우므로 버전 거절에 401을 쓰지 않는다. |
+| 8 | 배포는 Android #98 병합 뒤에 한다. Android PR #102가 2027-01-02에 병합되어 이 조건은 충족됐다. 실제 배포는 별도 승인을 받는다. |
 
 ## Scope
 
-- `db_password`의 쓰기 버전 상향과 입력 보호
-- 정상 배포가 SSM의 새 값을 읽어 PostgreSQL 역할 비밀번호와 앱 구성을 함께 바꾸는 runtime 변경
-- 중단·실패 때의 복구와 옛 값이 든 보관 세트의 rollback 제한
-- 새 값의 Environment secret 등록과 저장소 수준 `TF_VAR_DB_PASSWORD` 제거 순서
-- 필요한 테스트·README 변경(파일 목록은 설계에서 확정)
+- 앱 API 보안 체인의 버전 검사와 오류 응답. 기존 `AppVersion` 비교와 `BootstrapCache` 정책을 재사용한다.
+- `APP-*` 오류 코드와 `docs/error-codes.md`
+- OpenAPI의 공통 요청 헤더와 426·400·503 응답, `docs/api/openapi.json`
+- 단위·통합 테스트와 앱 API를 호출하는 기존 테스트의 헤더 보완
+- `BootstrapCache`의 플랫폼별 동시 조회 병합
+- 테스트 계획과 보고서
 
 ## Explicit exclusions
 
-- 앱 서명 키·dev FCM 키(A, 완료), 좌표 key·push token key(#430), 운영자 OTP key, 운영(prod) 환경
-- DB 역할 분리, RDS 이전, 백업 체계 신설
-- 실제 비밀값 생성·등록·조회와 서버 접속. 사람이 직접 한다.
+- Android·iOS 앱 변경(Android #98), 오프라인 화면과 복구 처리
+- 운영자 API(`/api/v1/operator/**`, `/admin/**`)와 actuator·API 문서 경로의 동작 변경
+- DB 스키마 변경, 토큰 claim 변경, 실제 운영 버전 정책 변경
 - 인프라 apply, 배포, 프로덕션 변경은 별도 승인 없이는 실행하지 않는다.
 - Secret, 계정 식별자, 토큰, `.env` 값은 기록하지 않는다.
 
@@ -46,15 +54,14 @@ test-server의 DB 비밀번호를 새 값으로 바꾸고 옛 값으로 접속�
 
 | Area | Owner | Required review |
 | --- | --- | --- |
-| 작업 계약, 검토, 커밋·PR | 오케스트레이터(Claude 세션) | 사람 승인 |
-| 설계 보고서, 시험 계획 | 설계 터미널 `omo-429b-plan` | 독립 보안·비용 검토, 사람 승인 |
-| 구현·테스트 | 구현 터미널 `omo-429b-impl` | 독립 검증, PR 승인 |
-| PR 작성자 확인 | KiriKoo02 | 병합 전 변경 전체 직접 검토와 PR 댓글 |
-| 비밀값 준비, plan·적용·배포, 서버 확인 | Byuntil | 작성자가 아닌 PR 승인, Environment 승인 |
+| 작업 계약, 계획 검토, 커밋·PR | 오케스트레이터(Claude 세션) | 사람 승인 |
+| 테스트 계획 | 계획 터미널 `omo-479-plan` | 오케스트레이터 검토, 사람 승인 |
+| 구현·테스트 | 구현 터미널 `omo-479-impl`(승인 후 시작) | 독립 검증, PR 승인 |
 
 ## Existing user-owned changes
 
 - 작업 시작 시 `git status --short` 결과: 비어 있음(`origin/main`에서 분기한 새 worktree).
+- 병렬 작업 #480도 오류 코드와 `docs/api/openapi.json`을 바꾼다. 나중에 병합하는 쪽이 rebase 후 OpenAPI를 재생성한다.
 
 ## Validation
 
@@ -62,15 +69,13 @@ test-server의 DB 비밀번호를 새 값으로 바꾸고 옛 값으로 접속�
 ./harness check
 ./harness pr-ready --project-tests
 npm run hooks:validate
-terraform fmt -check -recursive
-terraform init -backend=false
-terraform validate
 git diff --check
 ```
 
 ## Completion criteria
 
-- 설계 상태가 `APPROVED_FOR_BUILD`이고 사람의 승인 증거가 있다.
-- 사람이 실행한 plan이 `aws_ssm_parameter.db_password` 제자리 갱신 1건만 포함한다.
-- 배포 뒤 app health와 DB 연결이 정상이고, 앱과 같은 TCP 경로에서 옛 DB 비밀번호가 거부된다.
-- 결과는 성공 여부와 날짜만 기록한다.
+- 최소 버전 미만이면 유효한 인증 상태에서도 받은 질문·보낸 질문 조회가 426이고, 질문 등록은 426이며 저장되지 않는다.
+- 최소 버전과 같거나 높으면 기존 인증·업무 규칙이 유지되고, 권장 업데이트 대상은 차단되지 않는다.
+- 차단 대상도 bootstrap에서 정책과 스토어 정보를 받는다. 운영자 API와 다른 플랫폼 정책에 영향이 없다.
+- 정책 없음, 헤더 누락·형식 오류, 정책 변경 직후, 정책 조회 실패의 동작이 경계값과 함께 검증된다.
+- 병합 후 RC-06 · APP-10(BUG-022) 절차 재검증은 Android #98 병합 뒤 진행한다. 2027-01-02에 격리 환경의 에뮬레이터에서 확인했고 결과는 테스트 보고서 4.1에 있다. 실물 기기와 배포된 서버의 확인은 남아 있다.
