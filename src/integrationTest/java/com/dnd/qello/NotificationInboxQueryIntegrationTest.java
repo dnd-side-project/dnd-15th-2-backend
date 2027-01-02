@@ -2,6 +2,7 @@
  * Created at: 2026-08-20T16:00:00+09:00
  * Source scenario: TEST-PLAN-GH-176-NOTIFICATION-INBOX-READ-INT-001 through
  * INT-012, INT-022 through INT-026
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-INT-008, INT-014
  */
 package com.dnd.qello;
 
@@ -14,9 +15,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.dnd.qello.notification.domain.Notification;
 import com.dnd.qello.notification.domain.NotificationStatus;
@@ -31,8 +38,15 @@ import com.dnd.qello.notification.view.NotificationTargetKind;
 import com.dnd.qello.notification.view.NotificationTargetState;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+@AutoConfigureMockMvc
+@Import(Inbox124TestClockConfiguration.class)
 @ActiveProfiles("test")
 class NotificationInboxQueryIntegrationTest extends PostgisContainerIntegrationTestSupport {
 
@@ -47,6 +61,10 @@ class NotificationInboxQueryIntegrationTest extends PostgisContainerIntegrationT
 	private OutboxEventRepository outboxEvents;
 	@Autowired
 	private NotificationInboxQueryRepository queryRepository;
+	@Autowired
+	private MockMvc mockMvc;
+	@Autowired
+	private Inbox124MutableClock clock;
 
 	private Notification176IntegrationFixtures fixtures;
 	private long senderId;
@@ -55,11 +73,54 @@ class NotificationInboxQueryIntegrationTest extends PostgisContainerIntegrationT
 
 	@BeforeEach
 	void resetFixtures() {
+		clock.setInstant(NOW);
 		fixtures = new Notification176IntegrationFixtures(jdbc, notifications, outboxEvents, NOW);
 		fixtures.reset();
 		senderId = fixtures.account("gh176-sender");
 		recipientId = fixtures.account("gh176-recipient");
 		outsiderId = fixtures.account("gh176-outsider");
+	}
+
+	@Test
+	@Transactional
+	@DisplayName("GH-487 INT-008 보낸 질문과 수신행 없는 질문의 대상은 유지하되 다른 수신자의 ID는 주지 않는다")
+	void omitsRecipientForSenderAndUnmatchedViewer() throws Exception {
+		long postId = fixtures.activePost(senderId, "gh487-no-row", NOW.plusSeconds(3600));
+		fixtures.answeredRecipient(postId, recipientId);
+		for (long viewer : List.of(senderId, outsiderId)) {
+			Notification notification = fixtures.directionPostNotification(viewer, postId, NOW);
+			targetWithoutRecipient(notification)
+					.andExpect(jsonPath("$.data.target.kind").value("DIRECTION_POST"))
+					.andExpect(jsonPath("$.data.target.id").value(postId))
+					.andExpect(jsonPath("$.data.target.state").value("AVAILABLE"))
+					.andExpect(jsonPath("$.data.navigable").value(true));
+		}
+	}
+
+	@Test
+	@Transactional
+	@DisplayName("GH-487 INT-008 답변과 대상 없는 알림은 본인 수신행이 있어도 상세 이동 ID를 주지 않는다")
+	void omitsRecipientForAnswerAndTargetlessNotification() throws Exception {
+		long postId = fixtures.activePost(senderId, "gh487-answer", NOW.plusSeconds(3600));
+		long row = fixtures.answeredRecipient(postId, recipientId);
+		long answer = fixtures.publishedAnswer(row, recipientId, "gh487-answer");
+		targetWithoutRecipient(fixtures.answerNotification(recipientId, answer, NOW))
+				.andExpect(jsonPath("$.data.target.kind").value("ANSWER"))
+				.andExpect(jsonPath("$.data.target.id").value(answer))
+				.andExpect(jsonPath("$.data.target.state").value("AVAILABLE"))
+				.andExpect(jsonPath("$.data.navigable").value(true));
+		targetWithoutRecipient(fixtures.targetlessNotification(recipientId, NotificationType.QUESTION_RECOMMENDED, NOW))
+				.andExpect(jsonPath("$.data.target.kind").value("NONE"))
+				.andExpect(jsonPath("$.data.navigable").value(false));
+	}
+
+	private ResultActions targetWithoutRecipient(Notification notification) throws Exception {
+		return mockMvc.perform(get("/api/v1/notifications/{id}/target", notification.id())
+				.with(AppRequestHeaders.android()).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
+						.jwt(token -> token.subject(Long.toString(notification.recipientId())))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.postRecipientId").value(nullValue()))
+				.andExpect(jsonPath("$.data.target.postRecipientId").doesNotHaveJsonPath());
 	}
 
 	@Test
@@ -345,6 +406,12 @@ class NotificationInboxQueryIntegrationTest extends PostgisContainerIntegrationT
 		NotificationListing listing = queryRepository.list(recipientId, null, 20, NOW, RETENTION_FLOOR);
 
 		assertThat(listing.items()).hasSize(6);
+		assertThat(listing.items()).extracting(NotificationCard::type).containsExactlyInAnyOrder(
+				NotificationType.DIRECTION_POST_RECEIVED, NotificationType.ANSWER_RECEIVED,
+				NotificationType.ANSWER_REACTED, NotificationType.REPORT_RESOLVED,
+				NotificationType.QUESTION_PROPOSAL_REVIEWED, NotificationType.QUESTION_RECOMMENDED);
+		assertThat(listing.items()).filteredOn(card -> card.type() == NotificationType.DIRECTION_POST_RECEIVED)
+				.extracting(NotificationCard::targetId).containsExactly(postId);
 		assertThat(listing.items()).filteredOn(card -> card.type() != NotificationType.DIRECTION_POST_RECEIVED)
 				.extracting(NotificationCard::targetKind)
 				.containsOnly(NotificationTargetKind.NONE);

@@ -9,15 +9,15 @@ import com.dnd.qello.notification.error.NotificationErrorCode;
 import com.dnd.qello.notification.error.NotificationException;
 
 public record NotificationPreferenceSnapshot(
-	long userId,
-	boolean pushEnabled,
-	NotificationQuietHours quietHours,
-	Map<NotificationType, Boolean> typeEnabled) {
+		long userId,
+		boolean pushEnabled,
+		NotificationQuietHours quietHours,
+		Map<NotificationType, Boolean> typeEnabled) {
 
 	public NotificationPreferenceSnapshot {
 		if (userId <= 0) {
 			throw new NotificationException(NotificationErrorCode.INVALID_PREFERENCE, "userId",
-				"알림 설정 대상 사용자가 올바르지 않습니다.");
+					"알림 설정 대상 사용자가 올바르지 않습니다.");
 		}
 		EnumMap<NotificationType, Boolean> copy = requireNonNullEntries(typeEnabled);
 		requireComplete(copy);
@@ -40,13 +40,13 @@ public record NotificationPreferenceSnapshot(
 
 	public static void requireComplete(Map<NotificationType, Boolean> typeEnabled) {
 		if (typeEnabled.size() != NotificationType.values().length
-			|| !typeEnabled.keySet().equals(EnumSet.allOf(NotificationType.class))) {
+				|| !typeEnabled.keySet().equals(EnumSet.allOf(NotificationType.class))) {
 			throw invalidPreference();
 		}
 	}
 
 	private static NotificationException invalidPreference() {
 		return new NotificationException(NotificationErrorCode.INVALID_PREFERENCE, "preferences",
-			"알림 6종 설정을 정확히 한 번씩 지정해야 합니다.");
+				"알림 %d종 설정을 정확히 한 번씩 지정해야 합니다.".formatted(NotificationType.values().length));
 	}
 }

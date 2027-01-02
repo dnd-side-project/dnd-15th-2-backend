@@ -1,6 +1,7 @@
 /*
  * Created at: 2026-08-03T17:45:39+09:00
  * Source scenario: TEST-PLAN-GH-404-SIGNUP-TERMS-CONSENT-INT-007 (V40 catalog and V39 upgrade)
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-INT-013 (latest migration version, added 2027-01-02T21:41:51+09:00)
  * Source scenario: TEST-PLAN-GH-36-FLYWAY-BASELINE-INT-001 through INT-004,
  * TEST-PLAN-GH-78-SCHEMA-REVISION-V7-INT-001,
  * TEST-PLAN-GH-88-COUNTRY-ONBOARDING-INT-003,
@@ -190,7 +191,7 @@ class FlywayMigrationIntegrationTest extends PostgisContainerIntegrationTestSupp
 			"ct_media_status_preserves_content",
 			"ct_answer_reaction_reactor_can_view");
 
-	private static final int LATEST_MIGRATION_VERSION = 43;
+	private static final int LATEST_MIGRATION_VERSION = 44;
 
 	@Autowired
 	private Flyway flyway;

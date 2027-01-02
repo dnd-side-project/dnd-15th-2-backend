@@ -2,12 +2,12 @@
  * Created at: 2026-08-17T19:00:00+09:00
  * Source scenario: TEST-PLAN-GH-125-ANSWER-SUBMISSION-PUBLICATION-API-INT-010 through INT-014,
  * INT-017, INT-018, INT-021
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-INT-005 (added 2027-01-02T21:48:05+09:00)
  */
 package com.dnd.qello;
 
-import static org.assertj.core.api.Assertions.assertThat;
-
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -22,6 +22,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
+import javax.sql.DataSource;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,6 +35,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.dnd.qello.answer.domain.Answer;
@@ -40,20 +43,34 @@ import com.dnd.qello.answer.domain.AnswerStatus;
 import com.dnd.qello.answer.service.AnswerSubmissionApplicationService;
 import com.dnd.qello.filtering.domain.FilterTargetType;
 import com.dnd.qello.filtering.domain.FilterVerdict;
+import com.dnd.qello.filtering.domain.ManualReviewBand;
+import com.dnd.qello.filtering.domain.ManualReviewCase;
+import com.dnd.qello.filtering.domain.ManualReviewPriorityDecision;
+import com.dnd.qello.filtering.domain.ManualReviewPriorityReasonCode;
+import com.dnd.qello.filtering.domain.OperatorReason;
 import com.dnd.qello.filtering.moderation.AnswerModerationEventPayloadsTestSupport;
 import com.dnd.qello.filtering.moderation.AnswerModerationVerdictWorker;
+import com.dnd.qello.filtering.moderation.ManualReviewDecisionService;
+import com.dnd.qello.filtering.repository.FilterJobRepository;
+import com.dnd.qello.filtering.repository.ManualReviewCaseRepository;
 import com.dnd.qello.filtering.service.FilterReleaseRegistryService;
 import com.dnd.qello.notification.domain.OutboxAggregateType;
 import com.dnd.qello.notification.domain.OutboxEvent;
 import com.dnd.qello.notification.domain.OutboxEventType;
 import com.dnd.qello.notification.domain.OutboxRetryDecision;
+import com.dnd.qello.notification.domain.OutboxRetryPolicy;
+import com.dnd.qello.notification.fanout.NotificationFanOutWorker;
 import com.dnd.qello.notification.repository.OutboxEventRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 @SpringBootTest
 @ActiveProfiles("test")
-@Import({AnswerPublication125TestClockConfiguration.class, AnswerPublication125FaultInjectionConfiguration.class})
-class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegrationTestSupport {
+@DirtiesContext
+@Import({AnswerPublication125TestClockConfiguration.class, AnswerPublication125FaultInjectionConfiguration.class,
+		AnswerReviewDatabaseConfiguration.class})
+class AnswerModerationPublicationIntegrationTest {
 
 	private static final Instant NOW = Instant.parse("2026-08-17T07:00:00.123456Z");
 
@@ -63,6 +80,14 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 	private AnswerSubmissionApplicationService submissionApplicationService;
 	@Autowired
 	private AnswerModerationVerdictWorker verdictWorker;
+	@Autowired
+	private NotificationFanOutWorker fanOut;
+	@Autowired
+	private FilterJobRepository jobs;
+	@Autowired
+	private ManualReviewCaseRepository reviews;
+	@Autowired
+	private ManualReviewDecisionService decisions;
 	@Autowired
 	private OutboxEventRepository outboxEventRepository;
 	@Autowired
@@ -81,6 +106,7 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		clock.setInstant(NOW);
 		FaultInjectingOutboxEventRepository.reset();
 		fixtures = new Answer125IntegrationFixtures(jdbc, NOW);
+		jdbc.update("DELETE FROM notification WHERE notification_type = 'ANSWER_REJECTED'");
 		fixtures.reset();
 		senderId = fixtures.account("publication125-sender");
 		recipientId = fixtures.account("publication125-recipient");
@@ -93,7 +119,8 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		long postId = fixtures.post(senderId, "int010", NOW.plusSeconds(3600), "ACTIVE", null);
 		long postRecipientId = fixtures.available(postId, recipientId, NOW.minusSeconds(10), 0);
 		fixtures.receiveState(recipientId, 1);
-		Answer submitted = submissionApplicationService.submit(recipientId, "int010-key", postRecipientId, "본문", List.of());
+		Answer submitted = submissionApplicationService.submit(recipientId, "int010-key", postRecipientId, "본문",
+				List.of());
 		long filterJobId = fixtures.filterJobIdFor(submitted.getId());
 		seedVerdictReady(filterJobId, submitted.getId(), FilterVerdict.ALLOW, 1L);
 
@@ -104,8 +131,9 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		assertThat(fixtures.status(postRecipientId)).isEqualTo("ANSWERED");
 		assertThat(fixtures.activeCount(recipientId)).isEqualTo(0);
 		assertThat(jdbc.queryForObject(
-			"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED' AND aggregate_id = ?",
-			Integer.class, submitted.getId())).isEqualTo(1);
+				"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED' AND aggregate_id = ?",
+				Integer.class, submitted.getId())).isEqualTo(1);
+		assertThat(rejectedAnswers()).isEmpty();
 	}
 
 	@Test
@@ -114,7 +142,8 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		long postId = fixtures.post(senderId, "int012", NOW.plusSeconds(3600), "ACTIVE", null);
 		long postRecipientId = fixtures.available(postId, recipientId, NOW.minusSeconds(10), 0);
 		fixtures.receiveState(recipientId, 1);
-		Answer submitted = submissionApplicationService.submit(recipientId, "int012-key", postRecipientId, "본문", List.of());
+		Answer submitted = submissionApplicationService.submit(recipientId, "int012-key", postRecipientId, "본문",
+				List.of());
 		long filterJobId = fixtures.filterJobIdFor(submitted.getId());
 		seedVerdictReady(filterJobId, submitted.getId(), FilterVerdict.ALLOW, 2L);
 		FaultInjectingOutboxEventRepository.failNextSaveOfType(OutboxEventType.ANSWER_PUBLISHED);
@@ -132,7 +161,7 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		assertThat(fixtures.status(postRecipientId)).isEqualTo("AVAILABLE");
 		assertThat(fixtures.activeCount(recipientId)).isEqualTo(1);
 		assertThat(jdbc.queryForObject(
-			"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED'", Integer.class)).isEqualTo(0);
+				"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED'", Integer.class)).isEqualTo(0);
 	}
 
 	@Test
@@ -141,7 +170,8 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		long postId = fixtures.post(senderId, "int013", NOW.plusSeconds(3600), "ACTIVE", null);
 		long postRecipientId = fixtures.available(postId, recipientId, NOW.minusSeconds(10), 0);
 		fixtures.receiveState(recipientId, 1);
-		Answer submitted = submissionApplicationService.submit(recipientId, "int013-key", postRecipientId, "본문", List.of());
+		Answer submitted = submissionApplicationService.submit(recipientId, "int013-key", postRecipientId, "본문",
+				List.of());
 		long filterJobId = fixtures.filterJobIdFor(submitted.getId());
 		seedVerdictReady(filterJobId, submitted.getId(), FilterVerdict.ALLOW, 3L);
 
@@ -174,7 +204,7 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		assertThat(fixtures.status(postRecipientId)).isEqualTo("ANSWERED");
 		assertThat(fixtures.activeCount(recipientId)).isEqualTo(0);
 		assertThat(jdbc.queryForObject(
-			"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED'", Integer.class)).isEqualTo(1);
+				"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED'", Integer.class)).isEqualTo(1);
 	}
 
 	@Test
@@ -183,7 +213,8 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		long postId = fixtures.post(senderId, "int014", NOW.plusSeconds(3600), "ACTIVE", null);
 		long postRecipientId = fixtures.available(postId, recipientId, NOW.minusSeconds(10), 0);
 		fixtures.receiveState(recipientId, 1);
-		Answer submitted = submissionApplicationService.submit(recipientId, "int014-key", postRecipientId, "본문", List.of());
+		Answer submitted = submissionApplicationService.submit(recipientId, "int014-key", postRecipientId, "본문",
+				List.of());
 		long filterJobId = fixtures.filterJobIdFor(submitted.getId());
 		seedVerdictReady(filterJobId, submitted.getId(), FilterVerdict.ALLOW, 4L);
 		verdictWorker.processBatch(workerCommand("worker-1", 1));
@@ -199,7 +230,7 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		assertThat(fixtures.status(postRecipientId)).isEqualTo("ANSWERED");
 		assertThat(fixtures.activeCount(recipientId)).isEqualTo(0);
 		assertThat(jdbc.queryForObject(
-			"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED'", Integer.class)).isEqualTo(1);
+				"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED'", Integer.class)).isEqualTo(1);
 	}
 
 	@Test
@@ -208,7 +239,8 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		long postId = fixtures.post(senderId, "int017", NOW.plusSeconds(3600), "ACTIVE", null);
 		long postRecipientId = fixtures.available(postId, recipientId, NOW.minusSeconds(10), 0);
 		fixtures.receiveState(recipientId, 1);
-		Answer submitted = submissionApplicationService.submit(recipientId, "int017-key", postRecipientId, "본문", List.of());
+		Answer submitted = submissionApplicationService.submit(recipientId, "int017-key", postRecipientId, "본문",
+				List.of());
 		long filterJobId = fixtures.filterJobIdFor(submitted.getId());
 		seedVerdictReady(filterJobId, submitted.getId(), FilterVerdict.BLOCK, 6L);
 
@@ -218,11 +250,81 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		assertThat(fixtures.status(postRecipientId)).isEqualTo("AVAILABLE");
 		assertThat(fixtures.activeCount(recipientId)).isEqualTo(1);
 		assertThat(jdbc.queryForObject(
-			"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED'", Integer.class)).isEqualTo(0);
+				"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED'", Integer.class)).isEqualTo(0);
 
 		Answer resubmitted = submissionApplicationService.submit(
-			recipientId, "int017-key-2", postRecipientId, "다른 본문", List.of());
+				recipientId, "int017-key-2", postRecipientId, "다른 본문", List.of());
 		assertThat(resubmitted.getId()).isNotEqualTo(submitted.getId());
+		assertThat(rejectedAnswers()).containsExactly(submitted.getId());
+	}
+
+	@Test
+	@DisplayName("INT-005: 같은 질문의 자동·운영자 BLOCK을 재전달해도 답변별 거절 이벤트만 하나씩 남고 슬롯은 유지된다")
+	void automaticAndOperatorBlocksRemainDistinctAcrossRetries() {
+		long postId = fixtures.post(senderId, "int005", NOW.plusSeconds(3600), "ACTIVE", null);
+		long slot = fixtures.available(postId, recipientId, NOW.minusSeconds(10), 0);
+		fixtures.receiveState(recipientId, 1);
+		long first = submissionApplicationService.submit(recipientId, "auto", slot, "첫 답변", List.of()).getId();
+		applyBlock(first, 1);
+		applyBlock(first, 2);
+
+		long second = submissionApplicationService.submit(recipientId, "manual", slot, "새 답변", List.of()).getId();
+		var job = jobs.save(jobs.findById(fixtures.filterJobIdFor(second)).orElseThrow()
+				.exhaustRetries(NOW).openManualReview(NOW));
+		var priority = new ManualReviewPriorityDecision(ManualReviewBand.STANDARD,
+				ManualReviewPriorityReasonCode.DEFAULT);
+		var review = reviews.save(ManualReviewCase.open(job.target(), job.filterReleaseId(), job.id(),
+				priority, 0, "v1", NOW));
+		decisions.decide(review.id(), FilterVerdict.BLOCK, fixtures.account("reviewer487"),
+				new OperatorReason("TEST", "테스트 근거"));
+		assertThat(verdictWorker.processBatch(workerCommand("operator", 1)).outcomes())
+				.containsExactly(AnswerModerationVerdictWorker.Outcome.RESOLVED);
+		assertThat(fixtures.answerStatus(second)).isEqualTo("REJECTED");
+		assertThat(rejectedAnswers()).containsExactlyInAnyOrder(first, second);
+		applyBlock(second, 3);
+
+		assertThat(rejectedAnswers()).containsExactlyInAnyOrder(first, second);
+		assertThat(fixtures.status(slot)).isEqualTo("AVAILABLE");
+		assertThat(fixtures.activeCount(recipientId)).isEqualTo(1);
+
+		var batch = fanOut.processBatch(new NotificationFanOutWorker.BatchCommand(10, "fanout487", NOW.plusSeconds(31),
+				NOW.plusSeconds(91), new OutboxRetryPolicy(3, attempt -> Duration.ofSeconds(1))));
+		assertThat(batch.outcomes()).containsExactly(NotificationFanOutWorker.Outcome.PROCESSED,
+				NotificationFanOutWorker.Outcome.PROCESSED);
+		assertThat(jdbc.queryForList("""
+				SELECT e.aggregate_id FROM notification n JOIN outbox_event e ON e.id = n.outbox_event_id
+				WHERE n.notification_type = 'ANSWER_REJECTED' AND n.recipient_id = ? AND n.direction_post_id = ?
+				""", Long.class, recipientId, postId)).containsExactlyInAnyOrder(first, second);
+	}
+
+	@Test
+	@DisplayName("INT-005: 이벤트가 없는 과거 거절에 BLOCK을 재전달해도 소급 발행하지 않는다")
+	void historicalRejectionIsNotBackfilled() {
+		long postId = fixtures.post(senderId, "historical", NOW.plusSeconds(3600), "ACTIVE", null);
+		long slot = fixtures.available(postId, recipientId, NOW.minusSeconds(10), 0);
+		fixtures.receiveState(recipientId, 1);
+		long id = submissionApplicationService.submit(recipientId, "old", slot, "이전 답변", List.of()).getId();
+		assertThat(
+				jdbc.update("UPDATE answer SET status = 'REJECTED', moderation_status = 'REJECTED' WHERE id = ?", id))
+				.isOne();
+
+		applyBlock(id, 1);
+
+		assertThat(rejectedAnswers()).isEmpty();
+		assertThat(fixtures.status(slot)).isEqualTo("AVAILABLE");
+		assertThat(fixtures.activeCount(recipientId)).isEqualTo(1);
+	}
+
+	private void applyBlock(long answerId, long suffix) {
+		seedVerdictReady(fixtures.filterJobIdFor(answerId), answerId, FilterVerdict.BLOCK, suffix);
+		assertThat(verdictWorker.processBatch(workerCommand("block", 1)).outcomes())
+				.containsExactly(AnswerModerationVerdictWorker.Outcome.RESOLVED);
+		assertThat(fixtures.answerStatus(answerId)).isEqualTo("REJECTED");
+	}
+
+	private List<Long> rejectedAnswers() {
+		return jdbc.queryForList("SELECT aggregate_id FROM outbox_event WHERE event_type = 'ANSWER_REJECTED'",
+				Long.class);
 	}
 
 	@Test
@@ -231,7 +333,8 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		long postId = fixtures.post(senderId, "int018", NOW.plusSeconds(3600), "ACTIVE", null);
 		long postRecipientId = fixtures.available(postId, recipientId, NOW.minusSeconds(10), 0);
 		fixtures.receiveState(recipientId, 1);
-		Answer submitted = submissionApplicationService.submit(recipientId, "int018-key", postRecipientId, "본문", List.of());
+		Answer submitted = submissionApplicationService.submit(recipientId, "int018-key", postRecipientId, "본문",
+				List.of());
 		long filterJobId = fixtures.filterJobIdFor(submitted.getId());
 		seedDeadlineElapsed(filterJobId, submitted.getId(), 7L);
 
@@ -250,7 +353,7 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		assertThat(fixtures.status(postRecipientId)).isEqualTo("ANSWERED");
 		assertThat(fixtures.activeCount(recipientId)).isEqualTo(0);
 		assertThat(jdbc.queryForObject(
-			"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED'", Integer.class)).isEqualTo(1);
+				"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED'", Integer.class)).isEqualTo(1);
 	}
 
 	@Test
@@ -259,17 +362,19 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		long postId = fixtures.post(senderId, "int-preempt", NOW.plusSeconds(3600), "ACTIVE", null);
 		long postRecipientId = fixtures.available(postId, recipientId, NOW.minusSeconds(10), 0);
 		fixtures.receiveState(recipientId, 1);
-		Answer submitted = submissionApplicationService.submit(recipientId, "int-preempt-key", postRecipientId, "본문", List.of());
+		Answer submitted = submissionApplicationService.submit(recipientId, "int-preempt-key", postRecipientId, "본문",
+				List.of());
 		long filterJobId = fixtures.filterJobIdFor(submitted.getId());
 		long eventId = seedVerdictReady(filterJobId, submitted.getId(), FilterVerdict.ALLOW, 11L);
 
 		// 검사 중(SUBMITTED) 답변이 있는 상태에서 다른 전이(차단)가 먼저 recipient를 선점한다.
-		// AnswerNotificationService.releaseSlot()은 이 경우 isOpenForTransition()이 false라 슬롯을
+		// AnswerNotificationService.releaseSlot()은 이 경우 isOpenForTransition()이 false라
+		// 슬롯을
 		// 확보하지 못하고 publish()가 INVALID_ANSWER_STATUS를 던진다 — applyAllow가 의도적으로
 		// 흡수하는 "정책상 예상된 실패" 경로다(processVerdictReady 주석 참고).
 		jdbc.update(
-			"UPDATE post_recipient SET status = 'BLOCKED', blocked_at = ?, capacity_released_at = ? WHERE id = ?",
-			java.sql.Timestamp.from(NOW), java.sql.Timestamp.from(NOW), postRecipientId);
+				"UPDATE post_recipient SET status = 'BLOCKED', blocked_at = ?, capacity_released_at = ? WHERE id = ?",
+				java.sql.Timestamp.from(NOW), java.sql.Timestamp.from(NOW), postRecipientId);
 
 		AnswerModerationVerdictWorker.BatchResult result = verdictWorker.processBatch(workerCommand("worker-1", 1));
 
@@ -281,10 +386,10 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		assertThat(fixtures.answerStatus(submitted.getId())).isEqualTo("SUBMITTED");
 		assertThat(fixtures.status(postRecipientId)).isEqualTo("BLOCKED");
 		assertThat(jdbc.queryForObject(
-			"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED'", Integer.class)).isEqualTo(0);
+				"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED'", Integer.class)).isEqualTo(0);
 		assertThat(jdbc.queryForObject(
-			"SELECT status FROM outbox_event WHERE id = ?", String.class, eventId))
-			.isEqualTo("PROCESSED");
+				"SELECT status FROM outbox_event WHERE id = ?", String.class, eventId))
+				.isEqualTo("PROCESSED");
 	}
 
 	@Test
@@ -309,7 +414,7 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		AnswerModerationVerdictWorker.BatchResult firstBatch = verdictWorker.processBatch(workerCommand("worker-1", 2));
 		assertThat(firstBatch.claimed()).isEqualTo(2);
 		assertThat(firstBatch.outcomes()).containsExactlyInAnyOrder(
-			AnswerModerationVerdictWorker.Outcome.FAILED, AnswerModerationVerdictWorker.Outcome.RESOLVED);
+				AnswerModerationVerdictWorker.Outcome.FAILED, AnswerModerationVerdictWorker.Outcome.RESOLVED);
 		assertThat(fixtures.answerStatus(answerB.getId())).isEqualTo("PUBLISHED");
 
 		// A의 publish()는 completeClaimOrThrow와 별도 물리 transaction으로 실행되므로(rollback-only
@@ -325,21 +430,23 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 		assertThat(fixtures.answerStatus(answerA.getId())).isEqualTo("PUBLISHED");
 		assertThat(fixtures.answerStatus(answerB.getId())).isEqualTo("PUBLISHED");
 		assertThat(jdbc.queryForObject(
-			"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED' AND aggregate_id IN (?, ?)",
-			Integer.class, answerA.getId(), answerB.getId())).isEqualTo(2);
+				"SELECT count(*) FROM outbox_event WHERE event_type = 'ANSWER_PUBLISHED' AND aggregate_id IN (?, ?)",
+				Integer.class, answerA.getId(), answerB.getId())).isEqualTo(2);
 	}
 
 	private long seedVerdictReady(long filterJobId, long answerId, FilterVerdict verdict, long dedupSuffix) {
 		OutboxEvent event = OutboxEvent.pending(OutboxAggregateType.FILTER_JOB, filterJobId,
-			OutboxEventType.MODERATION_VERDICT_READY, "filter-job:" + filterJobId + ":VERDICT_READY:" + dedupSuffix,
-			AnswerModerationEventPayloadsTestSupport.verdictReadyJson(objectMapper, filterJobId, answerId, verdict), NOW);
+				OutboxEventType.MODERATION_VERDICT_READY, "filter-job:" + filterJobId + ":VERDICT_READY:" + dedupSuffix,
+				AnswerModerationEventPayloadsTestSupport.verdictReadyJson(objectMapper, filterJobId, answerId, verdict),
+				NOW);
 		return outboxEventRepository.save(event).id();
 	}
 
 	private long seedDeadlineElapsed(long filterJobId, long answerId, long dedupSuffix) {
 		OutboxEvent event = OutboxEvent.pending(OutboxAggregateType.FILTER_JOB, filterJobId,
-			OutboxEventType.MODERATION_DEADLINE_ELAPSED, "filter-job:" + filterJobId + ":DEADLINE_ELAPSED:" + dedupSuffix,
-			AnswerModerationEventPayloadsTestSupport.deadlineElapsedJson(objectMapper, filterJobId, answerId), NOW);
+				OutboxEventType.MODERATION_DEADLINE_ELAPSED,
+				"filter-job:" + filterJobId + ":DEADLINE_ELAPSED:" + dedupSuffix,
+				AnswerModerationEventPayloadsTestSupport.deadlineElapsedJson(objectMapper, filterJobId, answerId), NOW);
 		return outboxEventRepository.save(event).id();
 	}
 
@@ -353,6 +460,21 @@ class AnswerModerationPublicationIntegrationTest extends PostgisContainerIntegra
 
 	private void promotedRelease() {
 		AnswerModerationReleaseTestFixture.promotedRelease(releaseRegistryService, senderId);
+	}
+}
+
+// C: 워커가 독립 커밋하므로 공유 DB 대신 컨텍스트 종료 시 폐기되는 전용 DB를 쓴다.
+@TestConfiguration(proxyBeanMethods = false)
+class AnswerReviewDatabaseConfiguration {
+
+	@Bean(destroyMethod = "close")
+	CoordinateEncryptionTestFixture.Database answerReviewDatabase() {
+		return CoordinateEncryptionTestFixture.database();
+	}
+
+	@Bean
+	DataSource dataSource(CoordinateEncryptionTestFixture.Database database) {
+		return database.source();
 	}
 }
 
@@ -402,16 +524,16 @@ class AnswerPublication125FaultInjectionConfiguration {
 	@Bean
 	@Primary
 	OutboxEventRepository faultInjectingOutboxEventRepository(
-		@Qualifier("jdbcNotificationRepository") OutboxEventRepository delegate) {
+			@Qualifier("jdbcNotificationRepository") OutboxEventRepository delegate) {
 		return new FaultInjectingOutboxEventRepository(delegate);
 	}
 }
 
 /**
- * 실제 {@code jdbcNotificationRepository} 빈에 모든 호출을 위임하되, 테스트가 지정한 조건에서만
- * 강제로 예외를 던진다(GitHub #125 INT-012, INT-021). 정적 상태를 쓰는 이유는 테스트 메서드가
- * {@code @TestConfiguration}이 만든 빈 인스턴스에 직접 접근할 방법이 없기 때문이다 — 각 테스트
- * 시작 시 {@link #reset()}으로 초기화한다.
+ * 실제 {@code jdbcNotificationRepository} 빈에 모든 호출을 위임하되, 테스트가 지정한 조건에서만 강제로 예외를
+ * 던진다(GitHub #125 INT-012, INT-021). 정적 상태를 쓰는 이유는 테스트 메서드가
+ * {@code @TestConfiguration}이 만든 빈 인스턴스에 직접 접근할 방법이 없기 때문이다 — 각 테스트 시작 시
+ * {@link #reset()}으로 초기화한다.
  */
 final class FaultInjectingOutboxEventRepository implements OutboxEventRepository {
 
@@ -468,7 +590,7 @@ final class FaultInjectingOutboxEventRepository implements OutboxEventRepository
 
 	@Override
 	public List<OutboxEvent> claimDue(Set<OutboxEventType> eventTypes, int limit, String leaseOwner,
-		Instant at, Instant leaseExpiresAt) {
+			Instant at, Instant leaseExpiresAt) {
 		return delegate.claimDue(eventTypes, limit, leaseOwner, at, leaseExpiresAt);
 	}
 
@@ -482,7 +604,7 @@ final class FaultInjectingOutboxEventRepository implements OutboxEventRepository
 
 	@Override
 	public boolean fail(long id, String leaseOwner, long leaseGeneration, Instant at,
-		Instant nextAttemptAt, boolean dead) {
+			Instant nextAttemptAt, boolean dead) {
 		return delegate.fail(id, leaseOwner, leaseGeneration, at, nextAttemptAt, dead);
 	}
 

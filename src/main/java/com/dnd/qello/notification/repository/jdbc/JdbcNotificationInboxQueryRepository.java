@@ -51,17 +51,18 @@ public class JdbcNotificationInboxQueryRepository implements NotificationInboxQu
 
 	@Override
 	public Optional<NotificationCard> findCard(long recipientId, long notificationId, Instant at) {
-		return findOne(recipientId, notificationId, at, NotificationRowMappers::card);
+		return findOne(NotificationInboxQuerySql.SELECT_ROW + "WHERE sub.notification_id = :notificationId\n",
+				recipientId, notificationId, at, NotificationRowMappers::card);
 	}
 
 	@Override
 	public Optional<NotificationTargetDecision> findTargetDecision(long recipientId, long notificationId, Instant at) {
-		return findOne(recipientId, notificationId, at, NotificationRowMappers::targetDecision);
+		return findOne(NotificationInboxQuerySql.SELECT_TARGET, recipientId, notificationId, at,
+				NotificationRowMappers::targetDecision);
 	}
 
 	private <T> Optional<T> findOne(
-			long recipientId, long notificationId, Instant at, ResultSetMapper<T> mapper) {
-		String sql = NotificationInboxQuerySql.SELECT_ROW + "WHERE sub.notification_id = :notificationId\n";
+			String sql, long recipientId, long notificationId, Instant at, ResultSetMapper<T> mapper) {
 		MapSqlParameterSource params = new MapSqlParameterSource()
 				.addValue("recipientId", recipientId)
 				.addValue("at", Timestamp.from(at))

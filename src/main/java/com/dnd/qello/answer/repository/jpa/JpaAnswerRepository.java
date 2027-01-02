@@ -8,17 +8,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.dnd.qello.answer.domain.Answer;
 import com.dnd.qello.answer.domain.AnswerStatus;
-import com.dnd.qello.answer.repository.AnswerRepository;
+import com.dnd.qello.answer.repository.AnswerModerationRepository;
+
+import lombok.RequiredArgsConstructor;
 
 @Repository
 @Transactional(readOnly = true)
-public class JpaAnswerRepository implements AnswerRepository {
+@RequiredArgsConstructor
+public class JpaAnswerRepository implements AnswerModerationRepository {
 
 	private final SpringDataAnswerRepository repository;
-
-	public JpaAnswerRepository(SpringDataAnswerRepository repository) {
-		this.repository = repository;
-	}
 
 	@Override
 	@Transactional
@@ -32,9 +31,14 @@ public class JpaAnswerRepository implements AnswerRepository {
 	}
 
 	@Override
+	public Optional<Answer> findByIdForUpdate(long id) {
+		return repository.findByIdForUpdate(id).map(AnswerJpaMapper::toDomain);
+	}
+
+	@Override
 	public Optional<Answer> findByAuthorAndIdempotencyKey(long authorId, String idempotencyKey) {
 		return repository.findByAuthorIdAndIdempotencyKey(authorId, idempotencyKey)
-			.map(AnswerJpaMapper::toDomain);
+				.map(AnswerJpaMapper::toDomain);
 	}
 
 	@Override
@@ -45,6 +49,6 @@ public class JpaAnswerRepository implements AnswerRepository {
 	@Override
 	public boolean hasPendingAnswerForPostRecipient(long postRecipientId) {
 		return repository.existsByPostRecipientIdAndStatusIn(
-			postRecipientId, List.of(AnswerStatus.SUBMITTED, AnswerStatus.SAFETY_CHECKING));
+				postRecipientId, List.of(AnswerStatus.SUBMITTED, AnswerStatus.SAFETY_CHECKING));
 	}
 }

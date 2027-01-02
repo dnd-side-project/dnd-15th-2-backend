@@ -4,6 +4,7 @@
  * UNIT-002, UNIT-003, UNIT-004, UNIT-005, UNIT-006, UNIT-007, UNIT-008,
  * UNIT-009, UNIT-010, UNIT-011
  * Source scenario: TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-UNIT-024 (added 2026-10-09T18:14:46+09:00)
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-UNIT-003 (added 2027-01-02T12:43:11Z)
  */
 package com.dnd.qello.notification.fanout;
 
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.RecoverableDataAccessException;
@@ -31,6 +33,7 @@ import com.dnd.qello.account.domain.AccountRole;
 import com.dnd.qello.account.domain.AccountStatus;
 import com.dnd.qello.notification.domain.Notification;
 import com.dnd.qello.notification.domain.NotificationDelivery;
+import com.dnd.qello.notification.domain.NotificationStatus;
 import com.dnd.qello.notification.domain.NotificationType;
 import com.dnd.qello.notification.domain.OutboxAggregateType;
 import com.dnd.qello.notification.domain.OutboxEvent;
@@ -49,6 +52,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -162,6 +166,64 @@ class NotificationFanOutWorkerTest {
 		verify(notifications).saveIfAbsent(any(Notification.class));
 		verify(notifications, never()).findActiveDeviceIdsByUserId(anyLong());
 		verify(notifications, never()).saveDeliveryIfAbsent(any(NotificationDelivery.class));
+	}
+
+	@Test
+	@DisplayName("ANSWER_REJECTED는 푸시를 뮤트해도 답변 작성자에게 질문글 대상 알림만 저장한다")
+	void persistsQuestionTargetWhenRejectionPushIsMuted() {
+		when(resolver.eventTypes()).thenReturn(Set.of(OutboxEventType.ANSWER_REJECTED));
+		NotificationFanOutWorker worker = worker();
+		OutboxEvent event = claimedEvent(OutboxEventType.ANSWER_REJECTED, 91L, "{\"answerId\":91}");
+		when(outbox.claimDue(Set.of(OutboxEventType.ANSWER_REJECTED), 10, "notification-fanout-expansion",
+			NOW, NOW.plusSeconds(30))).thenReturn(List.of(event));
+		when(resolver.resolve(event)).thenReturn(FanOutInstruction.question(
+			NotificationType.ANSWER_REJECTED, 3L, 41L, "answer-rejected:91").withoutPush());
+		when(accounts.findById(3L)).thenReturn(Optional.of(account(3L)));
+		when(notifications.saveIfAbsent(any(Notification.class))).thenReturn(new Notification(
+			900L, 3L, event.id(), NotificationType.ANSWER_REJECTED, "answer-rejected:91",
+			41L, null, null, NotificationStatus.UNREAD, NOW, null));
+		when(outbox.complete(event.id(), event.leaseOwner(), event.leaseGeneration(), NOW)).thenReturn(true);
+
+		var result = worker.processBatch(command());
+
+		assertThat(result.outcomes()).containsExactly(NotificationFanOutWorker.Outcome.PROCESSED);
+		var saved = ArgumentCaptor.forClass(Notification.class);
+		verify(notifications).saveIfAbsent(saved.capture());
+		assertThat(saved.getValue()).isEqualTo(new Notification(
+			null, 3L, event.id(), NotificationType.ANSWER_REJECTED, "answer-rejected:91",
+			41L, null, null, NotificationStatus.UNREAD, NOW, null));
+		verifyNoInteractions(preferences);
+		verify(notifications, never()).findActiveDeviceIdsByUserId(anyLong());
+		verify(notifications, never()).saveDeliveryIfAbsent(any(NotificationDelivery.class));
+		verify(outbox).complete(event.id(), event.leaseOwner(), event.leaseGeneration(), NOW);
+	}
+
+	@Test
+	@DisplayName("ANSWER_PUBLISHED는 질문 작성자에게 답변 대상 알림과 활성 기기 전달을 저장한다")
+	void persistsAnswerTargetAndDeliveryForPublishedAnswer() {
+		when(resolver.eventTypes()).thenReturn(Set.of(OutboxEventType.ANSWER_PUBLISHED));
+		NotificationFanOutWorker worker = worker();
+		OutboxEvent event = claimedEvent(OutboxEventType.ANSWER_PUBLISHED, 91L, "{\"answerId\":91}");
+		when(outbox.claimDue(Set.of(OutboxEventType.ANSWER_PUBLISHED), 10, "notification-fanout-expansion",
+			NOW, NOW.plusSeconds(30))).thenReturn(List.of(event));
+		when(resolver.resolve(event)).thenReturn(FanOutInstruction.notification(
+			NotificationType.ANSWER_RECEIVED, 7L, 3L, 91L, "answer-received:91"));
+		when(accounts.findById(7L)).thenReturn(Optional.of(account(7L)));
+		when(accounts.findById(3L)).thenReturn(Optional.of(account(3L)));
+		when(notifications.saveIfAbsent(any(Notification.class))).thenReturn(new Notification(
+			900L, 7L, event.id(), NotificationType.ANSWER_RECEIVED, "answer-received:91",
+			null, 91L, null, NotificationStatus.UNREAD, NOW, null));
+		when(preferences.isPushEnabled(7L, NotificationType.ANSWER_RECEIVED)).thenReturn(true);
+		when(notifications.findActiveDeviceIdsByUserId(7L)).thenReturn(List.of(1001L));
+		when(outbox.complete(event.id(), event.leaseOwner(), event.leaseGeneration(), NOW)).thenReturn(true);
+
+		var result = worker.processBatch(command());
+
+		assertThat(result.outcomes()).containsExactly(NotificationFanOutWorker.Outcome.PROCESSED);
+		verify(notifications).saveIfAbsent(new Notification(
+			null, 7L, event.id(), NotificationType.ANSWER_RECEIVED, "answer-received:91",
+			null, 91L, null, NotificationStatus.UNREAD, NOW, null));
+		verify(notifications).saveDeliveryIfAbsent(NotificationDelivery.pending(900L, 1001L, NOW));
 	}
 
 	@Test

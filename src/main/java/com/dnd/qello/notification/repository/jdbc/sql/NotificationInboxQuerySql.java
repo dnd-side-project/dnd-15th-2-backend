@@ -1,5 +1,7 @@
 package com.dnd.qello.notification.repository.jdbc.sql;
 
+import com.dnd.qello.feed.repository.jdbc.sql.FeedScopeSql;
+
 /**
  * JdbcNotificationInboxQueryRepository가 쓰는 SQL 상수. SELECT_ROW는 알림 한 줄과 그 줄의 대상
  * 생존 상태를 한 쿼리에서 함께 판정한다 — 목록과 진입 판정(target)이 같은 SELECT를 공유해야 우선순위(§7.2)가 두 경로에서
@@ -64,6 +66,21 @@ public final class NotificationInboxQuerySql {
 				  WHERE n.recipient_id = :recipientId
 				) sub
 				""";
+
+	/** 진입 API만 수신 상세 자격을 별도로 판정한다. 기존 대상의 생존 상태 판정은 그대로 둔다. */
+	public static final String SELECT_TARGET = """
+			SELECT t.*,
+			       (SELECT pr.id FROM post_recipient pr
+			        JOIN direction_post dp ON dp.id = pr.post_id
+			        WHERE t.target_kind = 'DIRECTION_POST' AND pr.post_id = t.target_id
+			          AND pr.recipient_id = :recipientId
+			""" + FeedScopeSql.ACTIVE_POST_VISIBILITY + " AND " + FeedScopeSql.RECIPIENT_VIEW_ELIGIBILITY + """
+			       ) AS post_recipient_id
+			FROM (
+			""" + SELECT_ROW + """
+			WHERE sub.notification_id = :notificationId
+			) t
+			""";
 
 	/**
 	 * 뷰어(:recipientId)와 {@code otherIdColumn} 사이 활성 차단 여부다. 질문글 대상은

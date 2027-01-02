@@ -23,21 +23,22 @@ final class NotificationRowMappers {
 	static NotificationCard card(ResultSet rs) throws SQLException {
 		NotificationTargetKind kind = NotificationTargetKind.valueOf(rs.getString("target_kind"));
 		return new NotificationCard(
-			rs.getLong("notification_id"),
-			NotificationType.valueOf(rs.getString("notification_type")),
-			instant(rs, "created_at"),
-			instant(rs, "read_at"),
-			NotificationStatus.valueOf(rs.getString("status")) == NotificationStatus.UNREAD,
-			kind,
-			nullableLong(rs, "target_id"),
-			nullableTargetState(rs, "target_state"),
-			instant(rs, "expires_at"));
+				rs.getLong("notification_id"),
+				NotificationType.valueOf(rs.getString("notification_type")),
+				instant(rs, "created_at"),
+				instant(rs, "read_at"),
+				NotificationStatus.valueOf(rs.getString("status")) == NotificationStatus.UNREAD,
+				kind,
+				nullableLong(rs, "target_id"),
+				nullableTargetState(rs, "target_state"),
+				instant(rs, "expires_at"));
 	}
 
 	static NotificationTargetDecision targetDecision(ResultSet rs) throws SQLException {
 		NotificationTargetKind kind = NotificationTargetKind.valueOf(rs.getString("target_kind"));
 		return new NotificationTargetDecision(
-			kind, nullableLong(rs, "target_id"), nullableTargetState(rs, "target_state"));
+				kind, nullableLong(rs, "target_id"), nullableTargetState(rs, "target_state"),
+				nullableLong(rs, "post_recipient_id"));
 	}
 
 	static Instant instant(ResultSet rs, String column) throws SQLException {

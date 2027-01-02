@@ -83,9 +83,10 @@ public interface NotificationApiSpec {
 	ResponseEntity<ApiResponse<UnreadSignalResponse>> unreadCount(
 			@Parameter(hidden = true) Authentication authentication);
 
-	@Operation(summary = "알림 설정 조회", description = "내 알림 설정을 조회(앱 푸시 전체 수신 여부, 알림 6종별 수신 여부, 알림을 받지 않을 시간대)\n"
-			+ "앱 로그인 필요(Authorization 헤더에 앱 액세스 토큰이 필요)\n"
-			+ "설정 저장한 적 없어도 기본값 반환(기본값: 모두 켜짐, 알림 받지 않을 시간대X)")
+	@Operation(summary = "알림 설정 조회", description = """
+			푸시 전체 수신 여부, 알림 7종별 수신 여부, 알림을 받지 않을 시간대를 조회합니다.
+			앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요합니다.
+			저장한 설정이 없으면 푸시는 모두 켜지고 알림을 받지 않을 시간대는 설정되지 않습니다.""")
 	@ApiResponses({
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "현재 알림 설정을 반환합니다."),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "앱 액세스 토큰이 유효하지 않습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
@@ -96,13 +97,14 @@ public interface NotificationApiSpec {
 	ResponseEntity<ApiResponse<NotificationPreferenceResponse>> preferences(
 			@Parameter(hidden = true) Authentication authentication);
 
-	@Operation(summary = "알림 설정 값들 수정", description = "알림 설정을 통째로 변경, 일부 설정을 수정하면 수정한 값이 반영된 전체 설정값이 전송\n"
-			+ "앱 로그인 필요(Authorization 헤더에 앱 액세스 토큰이 필요)\n"
-			+ "type : ANSWER_RECEIVED, ANSWER_REACTED, DIRECTION_POST_RECEIVED, REPORT_RESOLVED, "
-			+ "QUESTION_PROPOSAL_REVIEWED, QUESTION_RECOMMENDED")
+	@Operation(summary = "알림 설정 값들 수정", description = """
+			알림 설정 전체를 바꿉니다. 한 가지 설정만 바꿀 때도 7종을 각각 한 번씩 보내야 합니다.
+			앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요합니다.
+			종류는 ANSWER_RECEIVED, ANSWER_REACTED, DIRECTION_POST_RECEIVED, REPORT_RESOLVED,
+			QUESTION_PROPOSAL_REVIEWED, QUESTION_RECOMMENDED, ANSWER_REJECTED입니다.""")
 	@ApiResponses({
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "저장된 알림 설정을 반환합니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = NotificationPreferenceApiResponseSchema.class), examples = @io.swagger.v3.oas.annotations.media.ExampleObject(name = "설정 변경 응답", value = """
-					{"status":"success","data":{"pushEnabled":true,"quietHours":{"start":"22:00","end":"07:00","zoneId":"Asia/Seoul"},"preferences":[{"type":"ANSWER_RECEIVED","enabled":true},{"type":"ANSWER_REACTED","enabled":true},{"type":"DIRECTION_POST_RECEIVED","enabled":false},{"type":"REPORT_RESOLVED","enabled":true},{"type":"QUESTION_PROPOSAL_REVIEWED","enabled":false},{"type":"QUESTION_RECOMMENDED","enabled":true}],"inboxRecordingPolicy":"ALWAYS_RECORD"},"timestamp":"2026-09-23T10:00:00Z"}
+					{"status":"success","data":{"pushEnabled":true,"quietHours":{"start":"22:00","end":"07:00","zoneId":"Asia/Seoul"},"preferences":[{"type":"ANSWER_RECEIVED","enabled":true},{"type":"ANSWER_REACTED","enabled":true},{"type":"DIRECTION_POST_RECEIVED","enabled":false},{"type":"REPORT_RESOLVED","enabled":true},{"type":"QUESTION_PROPOSAL_REVIEWED","enabled":false},{"type":"QUESTION_RECOMMENDED","enabled":true},{"type":"ANSWER_REJECTED","enabled":true}],"inboxRecordingPolicy":"ALWAYS_RECORD"},"timestamp":"2026-09-23T10:00:00Z"}
 					"""))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "요청한 알림 설정 값이 계약을 만족하지 않습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "앱 액세스 토큰이 유효하지 않습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
@@ -112,7 +114,7 @@ public interface NotificationApiSpec {
 	@PutMapping("/notifications/preferences")
 	ResponseEntity<ApiResponse<NotificationPreferenceResponse>> replacePreferences(
 			@io.swagger.v3.oas.annotations.parameters.RequestBody(content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = UpdateNotificationPreferencesRequest.class), examples = @io.swagger.v3.oas.annotations.media.ExampleObject(name = "설정 변경 요청", value = """
-					{"pushEnabled":true,"quietHours":{"start":"22:00:00","end":"07:00:00","zoneId":"Asia/Seoul"},"preferences":[{"type":"ANSWER_RECEIVED","enabled":true},{"type":"ANSWER_REACTED","enabled":true},{"type":"DIRECTION_POST_RECEIVED","enabled":false},{"type":"REPORT_RESOLVED","enabled":true},{"type":"QUESTION_PROPOSAL_REVIEWED","enabled":false},{"type":"QUESTION_RECOMMENDED","enabled":true}]}
+					{"pushEnabled":true,"quietHours":{"start":"22:00:00","end":"07:00:00","zoneId":"Asia/Seoul"},"preferences":[{"type":"ANSWER_RECEIVED","enabled":true},{"type":"ANSWER_REACTED","enabled":true},{"type":"DIRECTION_POST_RECEIVED","enabled":false},{"type":"REPORT_RESOLVED","enabled":true},{"type":"QUESTION_PROPOSAL_REVIEWED","enabled":false},{"type":"QUESTION_RECOMMENDED","enabled":true},{"type":"ANSWER_REJECTED","enabled":true}]}
 					"""))) @Valid @RequestBody(required = false) UpdateNotificationPreferencesRequest request,
 			@Parameter(hidden = true) Authentication authentication);
 
@@ -170,6 +172,8 @@ public interface NotificationApiSpec {
 			알림이 가리키는 글로 넘어갈 수 있는지 확인
 			앱 로그인 필요(Authorization 헤더에 앱 액세스 토큰이 필요)
 			넘어갈 수 있으면 navigable이 true입니다. 갈 수 없으면 false와 함께 이유가 reason에, 대신 보여줄 화면이 fallback에 담깁니다.
+			받은 질문의 수신 상세를 본인이 열 수 있으면 그 ID가 postRecipientId에 담깁니다.
+			대상 글의 상태와 수신 상세를 열 수 있는지는 따로 판정합니다. 넘김이 확정된 경우 등에는 postRecipientId가 null입니다.
 
 			상태
 			- GONE (가리키던 글이 없음)

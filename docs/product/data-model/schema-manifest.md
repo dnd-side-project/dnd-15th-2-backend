@@ -391,6 +391,15 @@ V35가 위 인벤토리의 테이블에 더한 컬럼이다. 위 집계 수치�
 - V43 반영 문서 SHA-256: DBML `d6b706c74f076810f481c894345615de4faf0091a75538cc689ea778c3e0117b`,
   ERD `f82ca642028d66b250d8d2b18473efd2fe1ddd3d0391816c4431f4c5c11fd98f`.
 
+## V44 답변 거절 알림 (Issue #487)
+
+- `V44__add_answer_rejected_notification.sql` (SHA-256 `3dcc948e11925d657bec0f5df9145262feaff00c046e1d55b7a365998e7fe5ca`).
+- `ck_outbox_event_event_type`, `ck_notification_type`, `ck_notification_preference_type`,
+  `ck_push_dispatch_group_type`에 `ANSWER_REJECTED`를 추가한다. 기존 값과 기존 행을 유지한다.
+  `ck_notification_target` 및 V1~V43은 변경하지 않으며 과거 거절의 소급 알림도 만들지 않는다.
+- V44 반영 문서 SHA-256: DBML `cf1e9e3aea65808246487efd13839bc2dfc8bf961683854403d103083b6f4ffd`,
+  ERD `96eb5ccb10ee02db4c1f674565f336a669776157882ded06b1dc918798cdcea2`.
+
 ## 2026-09-29 검증 근거와 한계
 
 - Java 21에서 기존 `FlywayMigrationIntegrationTest` 11개 통과. 별도 빈 PostgreSQL 16/PostGIS 3.5에 변경하지 않은 V1~V28 migration 28개를 적용하고 전체 `public` 카탈로그를 추출했다. 생성 전후 migration 파일의 정렬된 SHA-256 목록은 일치했고 임시 DB는 제거했다.

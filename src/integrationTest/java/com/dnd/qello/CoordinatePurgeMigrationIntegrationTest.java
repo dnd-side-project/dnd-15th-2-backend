@@ -1,6 +1,7 @@
 /**
  * Created at: 2026-12-03T18:17:56Z
  * Source scenario: TEST-PLAN-GH-395-COORDINATE-PURGE-INT-009
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-INT-013 (latest migration count, added 2027-01-02T21:41:51+09:00)
  */
 package com.dnd.qello;
 
@@ -32,7 +33,7 @@ class CoordinatePurgeMigrationIntegrationTest extends PostgisContainerIntegratio
 		}
 		try (var database = CoordinateEncryptionTestFixture.database()) {
 			var flyway = database.flyway(null);
-			assertThat(flyway.migrate().migrationsExecuted).isEqualTo(43);
+			assertThat(flyway.migrate().migrationsExecuted).isEqualTo(44);
 			flyway.validate();
 			assertThat(flyway.migrate().migrationsExecuted).isZero();
 			assertThat(database.jdbc().queryForObject(

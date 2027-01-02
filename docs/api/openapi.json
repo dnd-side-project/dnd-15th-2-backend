@@ -1998,6 +1998,10 @@
             "$ref" : "#/components/schemas/InboxCard",
             "description" : "받은 질문 카드. list 응답의 카드와 같은 구조입니다"
           },
+          "myAnswer" : {
+            "$ref" : "#/components/schemas/InboxMyAnswer",
+            "description" : "내가 제출한 최신 답변입니다. 없거나 최신 답변이 숨김·삭제되었으면 null입니다"
+          },
           "openedAt" : {
             "description" : "이 항목을 처음 연 시각",
             "format" : "date-time",
@@ -2009,6 +2013,9 @@
             "type" : "string"
           }
         },
+        "required" : [
+          "myAnswer"
+        ],
         "type" : "object"
       },
       "InboxListingResponse" : {
@@ -2029,6 +2036,47 @@
           }
         },
         "type" : "object"
+      },
+      "InboxMyAnswer" : {
+        "properties" : {
+          "answerId" : {
+            "description" : "내 답변 식별자",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "bodyText" : {
+            "description" : "내 답변 본문",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "media" : {
+            "description" : "조회할 수 있는 내 답변의 사진입니다. 없으면 빈 배열입니다",
+            "items" : {
+              "$ref" : "#/components/schemas/FeedMedia"
+            },
+            "type" : "array"
+          },
+          "status" : {
+            "description" : "내 답변의 검토 상태입니다. 운영자 검토 대기도 UNDER_REVIEW입니다",
+            "enum" : [
+              "UNDER_REVIEW",
+              "PUBLISHED",
+              "REJECTED"
+            ],
+            "type" : "string"
+          },
+          "submittedAt" : {
+            "description" : "내 답변이 접수된 시각",
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : [
+          "object",
+          "null"
+        ]
       },
       "LocationConsentRequest" : {
         "properties" : {
@@ -2419,7 +2467,8 @@
               "DIRECTION_POST_RECEIVED",
               "REPORT_RESOLVED",
               "QUESTION_PROPOSAL_REVIEWED",
-              "QUESTION_RECOMMENDED"
+              "QUESTION_RECOMMENDED",
+              "ANSWER_REJECTED"
             ],
             "type" : "string"
           },
@@ -2514,7 +2563,7 @@
             "type" : "string"
           },
           "preferences" : {
-            "description" : "알림 6종별 허용 여부. 항상 6개가 모두 들어 있습니다",
+            "description" : "알림 7종별 푸시 허용 여부입니다. 항상 7종이 모두 들어 있습니다",
             "items" : {
               "$ref" : "#/components/schemas/NotificationTypePreferenceResponse"
             },
@@ -2556,6 +2605,14 @@
             "description" : "이 알림에서 원래 글로 넘어갈 수 있는지 여부",
             "type" : "boolean"
           },
+          "postRecipientId" : {
+            "description" : "본인이 받은 질문의 수신 상세 ID입니다. 그 상세를 열 수 없거나 받은 질문이 아니면 null입니다",
+            "format" : "int64",
+            "type" : [
+              "integer",
+              "null"
+            ]
+          },
           "reason" : {
             "description" : "넘어갈 수 없는 이유. 넘어갈 수 있으면 null입니다. EXPIRED는 기간이 끝난 질문글, HIDDEN은 숨겨진 글, BLOCKED는 차단한 상대의 글, GONE은 지워진 글입니다",
             "enum" : [
@@ -2571,6 +2628,9 @@
             "description" : "이 알림이 가리키는 글의 요약"
           }
         },
+        "required" : [
+          "postRecipientId"
+        ],
         "type" : "object"
       },
       "NotificationTargetSummaryResponse" : {
@@ -2617,7 +2677,8 @@
               "DIRECTION_POST_RECEIVED",
               "REPORT_RESOLVED",
               "QUESTION_PROPOSAL_REVIEWED",
-              "QUESTION_RECOMMENDED"
+              "QUESTION_RECOMMENDED",
+              "ANSWER_REJECTED"
             ],
             "type" : "string"
           }
@@ -2642,7 +2703,8 @@
               "DIRECTION_POST_RECEIVED",
               "REPORT_RESOLVED",
               "QUESTION_PROPOSAL_REVIEWED",
-              "QUESTION_RECOMMENDED"
+              "QUESTION_RECOMMENDED",
+              "ANSWER_REJECTED"
             ],
             "type" : "string"
           }
@@ -3713,7 +3775,7 @@
       "UpdateNotificationPreferencesRequest" : {
         "properties" : {
           "preferences" : {
-            "description" : "정확히 6종의 종류별 설정",
+            "description" : "알림 7종의 설정입니다. 각 종류를 정확히 한 번씩 지정합니다",
             "items" : {
               "$ref" : "#/components/schemas/NotificationTypePreferenceRequest"
             },
@@ -6888,7 +6950,7 @@
     },
     "/api/v1/direction/inbox/{postRecipientId}" : {
       "get" : {
-        "description" : "질문을 상세 조회합니다.\n앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요합니다.",
+        "description" : "받은 질문을 상세 조회합니다.\n앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요합니다.\n내가 제출한 최신 답변의 본문과 사진, 접수 시각, 검토 상태를 함께 반환합니다.\n답변이 없거나 최신 답변이 숨김·삭제되었으면 myAnswer는 null입니다. 거절 사유는 반환하지 않습니다.",
         "operationId" : "detail_1",
         "parameters" : [
           {
@@ -10624,7 +10686,7 @@
     },
     "/api/v1/notifications/preferences" : {
       "get" : {
-        "description" : "내 알림 설정을 조회(앱 푸시 전체 수신 여부, 알림 6종별 수신 여부, 알림을 받지 않을 시간대)\n앱 로그인 필요(Authorization 헤더에 앱 액세스 토큰이 필요)\n설정 저장한 적 없어도 기본값 반환(기본값: 모두 켜짐, 알림 받지 않을 시간대X)",
+        "description" : "푸시 전체 수신 여부, 알림 7종별 수신 여부, 알림을 받지 않을 시간대를 조회합니다.\n앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요합니다.\n저장한 설정이 없으면 푸시는 모두 켜지고 알림을 받지 않을 시간대는 설정되지 않습니다.",
         "operationId" : "preferences",
         "parameters" : [
           {
@@ -10744,7 +10806,7 @@
         ]
       },
       "put" : {
-        "description" : "알림 설정을 통째로 변경, 일부 설정을 수정하면 수정한 값이 반영된 전체 설정값이 전송\n앱 로그인 필요(Authorization 헤더에 앱 액세스 토큰이 필요)\ntype : ANSWER_RECEIVED, ANSWER_REACTED, DIRECTION_POST_RECEIVED, REPORT_RESOLVED, QUESTION_PROPOSAL_REVIEWED, QUESTION_RECOMMENDED",
+        "description" : "알림 설정 전체를 바꿉니다. 한 가지 설정만 바꿀 때도 7종을 각각 한 번씩 보내야 합니다.\n앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요합니다.\n종류는 ANSWER_RECEIVED, ANSWER_REACTED, DIRECTION_POST_RECEIVED, REPORT_RESOLVED,\nQUESTION_PROPOSAL_REVIEWED, QUESTION_RECOMMENDED, ANSWER_REJECTED입니다.",
         "operationId" : "replacePreferences",
         "parameters" : [
           {
@@ -10802,6 +10864,10 @@
                       {
                         "enabled" : true,
                         "type" : "QUESTION_RECOMMENDED"
+                      },
+                      {
+                        "enabled" : true,
+                        "type" : "ANSWER_REJECTED"
                       }
                     ],
                     "pushEnabled" : true,
@@ -10853,6 +10919,10 @@
                           {
                             "enabled" : true,
                             "type" : "QUESTION_RECOMMENDED"
+                          },
+                          {
+                            "enabled" : true,
+                            "type" : "ANSWER_REJECTED"
                           }
                         ],
                         "pushEnabled" : true,
@@ -11345,7 +11415,7 @@
     },
     "/api/v1/notifications/{notificationId}/target" : {
       "get" : {
-        "description" : "알림이 가리키는 글로 넘어갈 수 있는지 확인\n앱 로그인 필요(Authorization 헤더에 앱 액세스 토큰이 필요)\n넘어갈 수 있으면 navigable이 true입니다. 갈 수 없으면 false와 함께 이유가 reason에, 대신 보여줄 화면이 fallback에 담깁니다.\n\n상태\n- GONE (가리키던 글이 없음)\n- BLOCKED (글은 있지만 차단 당함)\n- HIDDEN (글은 있지만 볼 수 없음 - 예: 검수 중)\n- EXPIRED (질문 글이 만료된 상태)\n- AVAILABLE (위에 상태에 모두 해당하지 않은 상태 - 글로 넘어갈 수 있는 상태)",
+        "description" : "알림이 가리키는 글로 넘어갈 수 있는지 확인\n앱 로그인 필요(Authorization 헤더에 앱 액세스 토큰이 필요)\n넘어갈 수 있으면 navigable이 true입니다. 갈 수 없으면 false와 함께 이유가 reason에, 대신 보여줄 화면이 fallback에 담깁니다.\n받은 질문의 수신 상세를 본인이 열 수 있으면 그 ID가 postRecipientId에 담깁니다.\n대상 글의 상태와 수신 상세를 열 수 있는지는 따로 판정합니다. 넘김이 확정된 경우 등에는 postRecipientId가 null입니다.\n\n상태\n- GONE (가리키던 글이 없음)\n- BLOCKED (글은 있지만 차단 당함)\n- HIDDEN (글은 있지만 볼 수 없음 - 예: 검수 중)\n- EXPIRED (질문 글이 만료된 상태)\n- AVAILABLE (위에 상태에 모두 해당하지 않은 상태 - 글로 넘어갈 수 있는 상태)",
         "operationId" : "target",
         "parameters" : [
           {

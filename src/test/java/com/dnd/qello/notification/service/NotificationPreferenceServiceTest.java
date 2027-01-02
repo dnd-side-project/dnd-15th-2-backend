@@ -2,21 +2,9 @@
  * Created at: 2026-08-21T18:55:00+09:00
  * Source scenario: TEST-PLAN-GH-178-NOTIFICATION-PREFERENCES-UNIT-007 through
  * TEST-PLAN-GH-178-NOTIFICATION-PREFERENCES-UNIT-013
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-UNIT-005 (added 2027-01-02T12:42:47Z)
  */
 package com.dnd.qello.notification.service;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.inOrder;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.time.LocalTime;
@@ -44,13 +32,28 @@ import com.dnd.qello.notification.error.NotificationErrorCode;
 import com.dnd.qello.notification.error.NotificationException;
 import com.dnd.qello.notification.repository.NotificationPreferenceRepository;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
 @ExtendWith(MockitoExtension.class)
 class NotificationPreferenceServiceTest {
 
 	private static final long USER_ID = 37L;
 
-	@Mock private AccountEligibilityGate accountEligibilityGate;
-	@Mock private NotificationPreferenceRepository preferences;
+	@Mock
+	private AccountEligibilityGate accountEligibilityGate;
+	@Mock
+	private NotificationPreferenceRepository preferences;
 
 	private NotificationPreferenceService service;
 
@@ -60,9 +63,11 @@ class NotificationPreferenceServiceTest {
 	}
 
 	@Test
-	@DisplayName("UNIT-007 완성된 6종 command는 생성할 수 있다")
+	@DisplayName("UNIT-007 완성된 7종 command는 생성할 수 있다")
 	void acceptsCompleteTypeSetCommand() {
 		UpdateNotificationPreferences command = command(true, mixedTypes(), overnightQuietHours());
+
+		command.requireCompleteTypeSet();
 
 		assertThat(command.pushEnabled()).isTrue();
 		assertThat(command.typeEnabled()).isEqualTo(mixedTypes());
@@ -73,8 +78,8 @@ class NotificationPreferenceServiceTest {
 	@DisplayName("UNIT-008 type 설정이 null이면 command 생성 시점에 NOT-VAL-008이다")
 	void rejectsNullTypeSetAtCommandBoundary() {
 		assertThatThrownBy(() -> new UpdateNotificationPreferences(true, null, null))
-			.isInstanceOf(NotificationException.class)
-			.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.INVALID_PREFERENCE);
+				.isInstanceOf(NotificationException.class)
+				.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.INVALID_PREFERENCE);
 	}
 
 	@Test
@@ -83,8 +88,19 @@ class NotificationPreferenceServiceTest {
 		UpdateNotificationPreferences command = command(true, without(NotificationType.REPORT_RESOLVED), null);
 
 		assertThatThrownBy(() -> service.replaceMine(USER_ID, command))
-			.isInstanceOf(NotificationException.class)
-			.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.INVALID_PREFERENCE);
+				.isInstanceOf(NotificationException.class)
+				.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.INVALID_PREFERENCE);
+		verifyNoInteractions(preferences);
+	}
+
+	@Test
+	@DisplayName("UNIT-005 기존 6종만 포함한 PUT command는 저장 전에 거부한다")
+	void rejectsLegacyTypeSetBeforeWrite() {
+		UpdateNotificationPreferences command = command(true, legacyMixedTypes(), null);
+
+		assertThatThrownBy(() -> service.replaceMine(USER_ID, command))
+				.isInstanceOf(NotificationException.class)
+				.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.INVALID_PREFERENCE);
 		verifyNoInteractions(preferences);
 	}
 
@@ -128,7 +144,8 @@ class NotificationPreferenceServiceTest {
 		Map<NotificationType, Boolean> mixedTypes = mixedTypes();
 		NotificationQuietHours quietHours = overnightQuietHours();
 		UpdateNotificationPreferences command = command(true, mixedTypes, quietHours);
-		NotificationPreferenceSnapshot saved = new NotificationPreferenceSnapshot(USER_ID, true, quietHours, mixedTypes);
+		NotificationPreferenceSnapshot saved = new NotificationPreferenceSnapshot(USER_ID, true, quietHours,
+				mixedTypes);
 		when(preferences.findByUserId(USER_ID)).thenReturn(saved);
 
 		NotificationPreferenceSnapshot result = service.replaceMine(USER_ID, command);
@@ -145,15 +162,15 @@ class NotificationPreferenceServiceTest {
 		UpdateNotificationPreferences command = command(true, mixedTypes(), null);
 
 		assertThatThrownBy(() -> service.findMine(USER_ID))
-			.isInstanceOf(NotificationException.class)
-			.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.ACCOUNT_NOT_FOUND);
+				.isInstanceOf(NotificationException.class)
+				.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.ACCOUNT_NOT_FOUND);
 		verifyNoInteractions(preferences);
 
 		doThrow(new NotificationException(NotificationErrorCode.ACCOUNT_NOT_FOUND))
-			.when(preferences).lockUser(USER_ID);
+				.when(preferences).lockUser(USER_ID);
 		assertThatThrownBy(() -> service.replaceMine(USER_ID, command))
-			.isInstanceOf(NotificationException.class)
-			.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.ACCOUNT_NOT_FOUND);
+				.isInstanceOf(NotificationException.class)
+				.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.ACCOUNT_NOT_FOUND);
 		verify(preferences).lockUser(USER_ID);
 		verify(preferences, never()).saveUserSetting(anyLong(), anyBoolean(), any());
 		verify(preferences, never()).replaceTypePreferences(anyLong(), any());
@@ -166,11 +183,11 @@ class NotificationPreferenceServiceTest {
 		UpdateNotificationPreferences command = command(true, mixedTypes(), null);
 
 		assertThatThrownBy(() -> service.findMine(USER_ID))
-			.isInstanceOf(NotificationException.class)
-			.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.ACCOUNT_NOT_ELIGIBLE);
+				.isInstanceOf(NotificationException.class)
+				.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.ACCOUNT_NOT_ELIGIBLE);
 		assertThatThrownBy(() -> service.replaceMine(USER_ID, command))
-			.isInstanceOf(NotificationException.class)
-			.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.ACCOUNT_NOT_ELIGIBLE);
+				.isInstanceOf(NotificationException.class)
+				.hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.ACCOUNT_NOT_ELIGIBLE);
 		verify(preferences).lockUser(USER_ID);
 		verify(preferences, never()).saveUserSetting(anyLong(), anyBoolean(), any());
 		verify(preferences, never()).replaceTypePreferences(anyLong(), any());
@@ -191,9 +208,9 @@ class NotificationPreferenceServiceTest {
 	}
 
 	private static UpdateNotificationPreferences command(
-		boolean pushEnabled,
-		Map<NotificationType, Boolean> typeEnabled,
-		NotificationQuietHours quietHours) {
+			boolean pushEnabled,
+			Map<NotificationType, Boolean> typeEnabled,
+			NotificationQuietHours quietHours) {
 		return new UpdateNotificationPreferences(pushEnabled, quietHours, typeEnabled);
 	}
 
@@ -206,6 +223,12 @@ class NotificationPreferenceServiceTest {
 	}
 
 	private static Map<NotificationType, Boolean> mixedTypes() {
+		EnumMap<NotificationType, Boolean> values = legacyMixedTypes();
+		values.put(NotificationType.valueOf("ANSWER_REJECTED"), false);
+		return values;
+	}
+
+	private static EnumMap<NotificationType, Boolean> legacyMixedTypes() {
 		EnumMap<NotificationType, Boolean> values = new EnumMap<>(NotificationType.class);
 		values.put(NotificationType.ANSWER_RECEIVED, true);
 		values.put(NotificationType.ANSWER_REACTED, false);
@@ -228,8 +251,8 @@ class NotificationPreferenceServiceTest {
 
 	private static Account userAccount(AccountStatus status) {
 		return Account.restore(
-			USER_ID, AccountRole.USER, status, "KR", "KR-11", "ko-KR", "Asia/Seoul",
-			"notification-preference-user",
-			status == AccountStatus.DELETED ? Instant.parse("2026-08-01T00:00:00Z") : null);
+				USER_ID, AccountRole.USER, status, "KR", "KR-11", "ko-KR", "Asia/Seoul",
+				"notification-preference-user",
+				status == AccountStatus.DELETED ? Instant.parse("2026-08-01T00:00:00Z") : null);
 	}
 }

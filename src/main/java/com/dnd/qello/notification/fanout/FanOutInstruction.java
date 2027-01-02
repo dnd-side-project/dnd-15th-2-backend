@@ -9,6 +9,7 @@ record FanOutInstruction(
 		long recipientId,
 		Long actorId,
 		Long answerId,
+		Long directionPostId,
 		String dedupKey,
 		boolean suppressed,
 		boolean pushMuted) {
@@ -19,7 +20,7 @@ record FanOutInstruction(
 				throw new NotificationException(NotificationErrorCode.REQUIRED_VALUE_MISSING, null,
 						"fan-out instruction이 유효하지 않습니다");
 			}
-			if (hasInvalidId(actorId) || hasInvalidId(answerId)) {
+			if (hasInvalidId(actorId) || hasInvalidId(answerId) || hasInvalidId(directionPostId)) {
 				throw new NotificationException(NotificationErrorCode.INVALID_ID, null,
 						"fan-out instruction ID가 유효하지 않습니다");
 			}
@@ -28,16 +29,23 @@ record FanOutInstruction(
 
 	static FanOutInstruction notification(NotificationType notificationType, long recipientId,
 			Long actorId, Long answerId, String dedupKey) {
-		return new FanOutInstruction(notificationType, recipientId, actorId, answerId, dedupKey, false, false);
+		return new FanOutInstruction(notificationType, recipientId, actorId, answerId, null, dedupKey, false, false);
+	}
+
+	static FanOutInstruction question(NotificationType notificationType, long recipientId,
+			long directionPostId, String dedupKey) {
+		return new FanOutInstruction(notificationType, recipientId, null, null, directionPostId, dedupKey, false,
+				false);
 	}
 
 	/** 알림함 기록은 남기고 push delivery만 만들지 않는다. */
 	FanOutInstruction withoutPush() {
-		return new FanOutInstruction(notificationType, recipientId, actorId, answerId, dedupKey, suppressed, true);
+		return new FanOutInstruction(notificationType, recipientId, actorId, answerId, directionPostId, dedupKey,
+				suppressed, true);
 	}
 
 	static FanOutInstruction suppress() {
-		return new FanOutInstruction(null, 0, null, null, "suppressed", true, false);
+		return new FanOutInstruction(null, 0, null, null, null, "suppressed", true, false);
 	}
 
 	private static boolean hasInvalidId(Long id) {

@@ -2,6 +2,7 @@
  * Created at: 2026-08-20T17:05:00+09:00
  * Source scenario: TEST-PLAN-GH-176-NOTIFICATION-INBOX-READ-UNIT-018,
  * TEST-PLAN-GH-332-NOTIFICATION-CLEAR-UNIT-007 (added 2026-10-08T02:53:18+09:00)
+ * Source scenario: TEST-PLAN-GH-487-ANSWER-REVIEW-STATUS-UNIT-004 (added 2027-01-02T21:41:51+09:00)
  */
 package com.dnd.qello.notification.web;
 
@@ -34,6 +35,7 @@ import com.dnd.qello.notification.view.NotificationTargetKind;
 import com.dnd.qello.notification.view.NotificationTargetState;
 import com.dnd.qello.notification.view.UnreadSignal;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -87,6 +89,8 @@ class NotificationApiMockMvcTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.notifications[0].notificationId").value(NOTIFICATION_ID))
 				.andExpect(jsonPath("$.data.notifications[0].target.kind").value("DIRECTION_POST"))
+				.andExpect(jsonPath("$.data.notifications[0].target.postRecipientId").doesNotHaveJsonPath())
+				.andExpect(jsonPath("$.data.notifications[0].postRecipientId").doesNotHaveJsonPath())
 				.andExpect(jsonPath("$.data.nextCursor.notificationId").value(NOTIFICATION_ID));
 	}
 
@@ -181,7 +185,39 @@ class NotificationApiMockMvcTest {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.data.navigable").value(false))
 			.andExpect(jsonPath("$.data.reason").value("EXPIRED"))
-			.andExpect(jsonPath("$.data.fallback").value("INBOX"));
+			.andExpect(jsonPath("$.data.fallback").value("INBOX"))
+			.andExpect(jsonPath("$.data.postRecipientId").value(nullValue()));
+	}
+
+	@Test
+	@DisplayName("받은 질문의 상세 ID는 진입 판정 최상위에서만 질문 ID와 별도로 반환된다")
+	void targetReturnsInboxIdOutsideSharedSummary() throws Exception {
+		when(inboxService.target(USER_ID, NOTIFICATION_ID)).thenReturn(new NotificationTargetDecision(
+			NotificationTargetKind.DIRECTION_POST, 771L, NotificationTargetState.AVAILABLE, 281L));
+
+		mockMvc.perform(get("/api/v1/notifications/{notificationId}/target", NOTIFICATION_ID))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.navigable").value(true))
+			.andExpect(jsonPath("$.data.postRecipientId").value(281))
+			.andExpect(jsonPath("$.data.target.id").value(771))
+			.andExpect(jsonPath("$.data.target.postRecipientId").doesNotHaveJsonPath());
+	}
+
+	@Test
+	@DisplayName("답변 또는 대상이 없는 알림은 진입 판정의 수신 상세 ID가 null이다")
+	void answerAndTargetlessAlertsDoNotExposeInboxId() throws Exception {
+		when(inboxService.target(USER_ID, NOTIFICATION_ID)).thenReturn(
+			new NotificationTargetDecision(NotificationTargetKind.ANSWER, 44L, NotificationTargetState.AVAILABLE),
+			new NotificationTargetDecision(NotificationTargetKind.NONE, null, null));
+
+		mockMvc.perform(get("/api/v1/notifications/{notificationId}/target", NOTIFICATION_ID))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.target.kind").value("ANSWER"))
+			.andExpect(jsonPath("$.data.postRecipientId").value(nullValue()));
+		mockMvc.perform(get("/api/v1/notifications/{notificationId}/target", NOTIFICATION_ID))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.target.kind").value("NONE"))
+			.andExpect(jsonPath("$.data.postRecipientId").value(nullValue()));
 	}
 
 	@Test
