@@ -59,7 +59,8 @@ public interface SafetyApiSpec {
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "내가 접수한 신고가 아직 처리 중이어서 그 접수 결과를 반환합니다."),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "요청 값이나 신고 사유 조합이 올바르지 않거나 자기 자신을 신고했습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "앱 액세스 토큰이 유효하지 않습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
-			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "답변을 찾을 수 없거나 현재 사용자가 열람할 수 없습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "현재 계정으로는 신고할 수 없습니다. (SAF-APP-007)", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "신고를 요청한 계정을 찾을 수 없습니다. (SAF-APP-006)\n답변을 찾을 수 없거나 현재 사용자가 열람할 수 없습니다. (SAF-APP-002)", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "신고 처리가 일시적으로 지연되고 있습니다. 잠시 후 다시 시도해 주세요.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "신고 요청 또는 긴급 신고 일일 한도를 초과했습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
 	})
@@ -79,7 +80,8 @@ public interface SafetyApiSpec {
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "새 신고를 접수했습니다."),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "내가 접수한 신고가 아직 처리 중이어서 그 접수 결과를 반환합니다."),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "요청 값이나 신고 사유 조합이 올바르지 않거나 자기 자신을 신고했습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
-			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "질문글을 찾을 수 없거나 현재 사용자가 열람할 수 없습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "현재 계정으로는 신고할 수 없습니다. (SAF-APP-007)", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "신고를 요청한 계정을 찾을 수 없습니다. (SAF-APP-006)\n질문글을 찾을 수 없거나 현재 사용자가 열람할 수 없습니다. (SAF-APP-002)", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "신고 처리가 일시적으로 지연되고 있습니다. 잠시 후 다시 시도해 주세요.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "신고 요청 또는 긴급 신고 일일 한도를 초과했습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
 	})
@@ -99,7 +101,8 @@ public interface SafetyApiSpec {
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "새 신고를 접수했습니다."),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "내가 접수한 신고가 아직 처리 중이어서 그 접수 결과를 반환합니다."),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "요청 값이나 신고 사유 조합이 올바르지 않거나 자기 자신을 신고했습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
-			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "신고할 사용자를 찾을 수 없거나 신고할 수 없습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "현재 계정으로는 신고할 수 없습니다. (SAF-APP-007)", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "신고를 요청한 계정을 찾을 수 없습니다. (SAF-APP-006)\n신고할 사용자를 찾을 수 없거나 신고할 수 없습니다. (SAF-APP-002)", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "신고 처리가 일시적으로 지연되고 있습니다. 잠시 후 다시 시도해 주세요.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "신고 요청 또는 긴급 신고 일일 한도를 초과했습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
 	})
@@ -146,7 +149,9 @@ public interface SafetyApiSpec {
 			차단해도 신고는 접수되지 않습니다.""")
 	@ApiResponses({
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "사용자를 차단했습니다."),
-			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "자기 자신은 차단할 수 없습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "자기 자신은 차단할 수 없습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "현재 계정으로는 사용자를 차단할 수 없습니다. (SAF-APP-007)", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "차단을 요청한 계정을 찾을 수 없습니다. (SAF-APP-006)", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
 	})
 	@PostMapping(path = "/api/v1/users/{userId}/blocks")
 	ResponseEntity<ApiResponse<Void>> block(
@@ -161,7 +166,8 @@ public interface SafetyApiSpec {
 			이미 차단 상태로 바뀐 수신 항목은 되돌아오지 않습니다.""")
 	@ApiResponses({
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "사용자 차단을 해제했습니다."),
-			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "활성 차단을 찾을 수 없습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "현재 계정으로는 사용자 차단을 해제할 수 없습니다. (SAF-APP-007)", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "차단 해제를 요청한 계정을 찾을 수 없습니다. (SAF-APP-006)\n활성 차단을 찾을 수 없습니다. (SAF-APP-001)", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
 	})
 	@DeleteMapping(path = "/api/v1/users/{userId}/blocks")
 	ResponseEntity<ApiResponse<Void>> releaseBlock(

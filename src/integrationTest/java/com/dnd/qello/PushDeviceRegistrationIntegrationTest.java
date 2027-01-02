@@ -6,6 +6,8 @@
  * Extended at: 2026-11-21T08:52:10Z
  * Source scenario: TEST-PLAN-GH-365-PUSH-FID-PROVIDER-INT-001..003,
  * TEST-PLAN-GH-365-PUSH-FID-PROVIDER-INT-008
+ * Extended at: 2027-01-02T14:56:24+09:00
+ * Source scenario: TEST-PLAN-GH-480-ACCOUNT-WRITE-ELIGIBILITY-INT-003
  */
 package com.dnd.qello;
 
@@ -32,7 +34,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -40,13 +45,23 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
+import com.dnd.qello.account.domain.AccountRole;
+import com.dnd.qello.account.domain.AccountStatus;
+import com.dnd.qello.account.service.AccountEligibilityGate;
+import com.dnd.qello.account.service.AccountStatusService;
+import com.dnd.qello.account.service.AccountWithdrawalService;
+import com.dnd.qello.auth.token.AccessTokenIssuer;
 import com.dnd.qello.notification.domain.DeliveryStatus;
 import com.dnd.qello.notification.domain.Notification;
 import com.dnd.qello.notification.domain.NotificationDelivery;
@@ -69,6 +84,9 @@ import com.dnd.qello.notification.service.PushDeviceCommand;
 import com.dnd.qello.notification.service.PushDeviceService;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -86,7 +104,6 @@ class PushDeviceRegistrationIntegrationTest extends PostgisContainerIntegrationT
 	private static final Instant NOW = Instant.parse("2026-08-24T11:45:00Z");
 	private static final String TOKEN_SENTINEL = "gh179-int-token-sentinel";
 	private static final String OTHER_TOKEN_SENTINEL = "gh179-int-token-sentinel-other";
-	private static final String SERVICE_CLASS = "com.dnd.qello.notification.service.PushDeviceService";
 	private static final String COMMAND_CLASS = "com.dnd.qello.notification.service.PushDeviceCommand";
 	private static final String CURRENT_KEY_ID = "gh179-current";
 	private static final byte[] ENCRYPTION_KEY = fixedKey((byte) 0x61);
@@ -104,6 +121,21 @@ class PushDeviceRegistrationIntegrationTest extends PostgisContainerIntegrationT
 
 	@Autowired
 	private OutboxEventRepository outboxEvents;
+
+	@Autowired
+	private AccessTokenIssuer accessTokens;
+
+	@Autowired
+	private AccountWithdrawalService withdrawals;
+
+	@Autowired
+	private AccountStatusService accountStatuses;
+
+	@Autowired
+	private AccountEligibilityGate accountEligibilityGate;
+
+	@MockitoSpyBean
+	private PushTokenProtector testPushTokenProtector;
 
 	@BeforeEach
 	void setUp() {
@@ -291,7 +323,7 @@ class PushDeviceRegistrationIntegrationTest extends PostgisContainerIntegrationT
 		notifications.saveDelivery(new NotificationDelivery(null, failedNotificationId, existing.id(),
 				DeliveryStatus.FAILED, 1, NOW, NOW, null, null));
 
-		PushDeviceService service = new PushDeviceService(notifications, protector(), Clock.fixed(NOW, ZoneOffset.UTC));
+		PushDeviceService service = newService();
 		PushDevice refreshed = service.registerOrTransferDevice(userId,
 				new PushDeviceCommand(PushPlatform.ANDROID, PushToken.of(TOKEN_SENTINEL)));
 
@@ -411,6 +443,199 @@ class PushDeviceRegistrationIntegrationTest extends PostgisContainerIntegrationT
 				Integer.class, userId)).isZero();
 	}
 
+	@ParameterizedTest
+	@EnumSource(value = AccountStatus.class, names = {"WITHDRAWAL_PENDING", "BLOCKED"})
+	@DisplayName("GH-480 INT-003: 유예·차단 중 신규 등록과 소유권 이전을 막고 복구 후 같은 요청을 허용한다")
+	void rejectsNewRegistrationAndTransferUntilAccountIsRestored(AccountStatus ineligible) throws Exception {
+		long requester = account("gh480-register-requester");
+		long previousOwner = account("gh480-register-owner");
+		String bearer = issueBearer(requester);
+		String freshFid = "gh480-fresh-fid";
+		String transferFid = "gh480-transfer-fid";
+		PushDevice other = activeDevice(previousOwner, PushPlatform.IOS, transferFid);
+		long otherDelivery = pendingDelivery(previousOwner, other);
+		makeIneligible(requester, ineligible);
+		String deviceBefore = deviceSnapshot(other.id());
+		String deliveryBefore = deliverySnapshot(otherDelivery);
+
+		assertAll(
+				() -> expectRegistrationRejected(bearer, PushPlatform.ANDROID, freshFid),
+				() -> expectRegistrationRejected(bearer, PushPlatform.IOS, transferFid),
+				() -> verifyNoInteractions(testPushTokenProtector),
+				() -> assertThat(deviceRows(requester)).isZero(),
+				() -> assertThat(deviceSnapshot(other.id())).isEqualTo(deviceBefore),
+				() -> assertThat(deliverySnapshot(otherDelivery)).isEqualTo(deliveryBefore));
+
+		restoreAccount(requester, ineligible);
+		pushRequest("", bearer, PushPlatform.ANDROID, freshFid).andExpect(status().isNoContent());
+		pushRequest("", bearer, PushPlatform.IOS, transferFid).andExpect(status().isNoContent());
+
+		assertThat(activeDeviceFid(requester, PushPlatform.ANDROID)).isEqualTo(PushToken.of(freshFid));
+		assertThat(activeDeviceFid(requester, PushPlatform.IOS)).isEqualTo(PushToken.of(transferFid));
+		assertThat(deviceRows(requester)).isEqualTo(2);
+		assertThat(deviceStatus(other.id())).isEqualTo(PushDeviceStatus.REVOKED.name());
+		assertThat(deliveryStatus(otherDelivery)).isEqualTo(DeliveryStatus.CANCELLED.name());
+	}
+
+	@Test
+	@DisplayName("GH-480 INT-003: 정상 계정은 새 기기를 등록하고 타인 기기를 이전한다")
+	void activeUserRegistersNewDeviceAndTransfersAnother() throws Exception {
+		long requester = account("gh480-active-requester");
+		long previousOwner = account("gh480-active-owner");
+		String bearer = issueBearer(requester);
+		String freshFid = "gh480-active-fresh-fid";
+		String transferFid = "gh480-active-transfer-fid";
+		PushDevice other = activeDevice(previousOwner, PushPlatform.IOS, transferFid);
+		long otherDelivery = pendingDelivery(previousOwner, other);
+
+		pushRequest("", bearer, PushPlatform.ANDROID, freshFid).andExpect(status().isNoContent());
+		pushRequest("", bearer, PushPlatform.IOS, transferFid).andExpect(status().isNoContent());
+
+		assertThat(activeDeviceFid(requester, PushPlatform.ANDROID)).isEqualTo(PushToken.of(freshFid));
+		assertThat(activeDeviceFid(requester, PushPlatform.IOS)).isEqualTo(PushToken.of(transferFid));
+		assertThat(deviceStatus(other.id())).isEqualTo(PushDeviceStatus.REVOKED.name());
+		assertThat(deliveryStatus(otherDelivery)).isEqualTo(DeliveryStatus.CANCELLED.name());
+	}
+
+	@Test
+	@DisplayName("GH-480 INT-003: 유효한 인증의 요청자가 사라지면 404를 반환하고 토큰을 보호하지 않는다")
+	void rejectsRegistrationForMissingAccount() throws Exception {
+		long requester = account("gh480-missing");
+		String bearer = issueBearer(requester);
+		jdbc.update("DELETE FROM user_account WHERE id = ?", requester);
+
+		assertAll(
+				() -> pushRequest("", bearer, PushPlatform.ANDROID, "gh480-missing-fid")
+						.andExpect(status().isNotFound())
+						.andExpect(jsonPath("$.errorDetail.code").value("NOT-APP-001")),
+				() -> verifyNoInteractions(testPushTokenProtector),
+				() -> assertThat(deviceRows(requester)).isZero());
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = AccountStatus.class, names = {"WITHDRAWAL_PENDING", "BLOCKED"})
+	@DisplayName("GH-480 INT-003: 유예·차단 중 본인 기기 해지는 멱등이며 타인 기기·전달을 바꾸지 않는다")
+	void revokesOnlyOwnedDeviceWhileIneligible(AccountStatus ineligible) throws Exception {
+		long requester = account("gh480-revoke-requester");
+		long otherOwner = account("gh480-revoke-owner");
+		String bearer = issueBearer(requester);
+		String ownedFid = "gh480-revoke-owned-fid";
+		String otherFid = "gh480-revoke-other-fid";
+		makeIneligible(requester, ineligible);
+		// 탈퇴 요청이 이미 기기를 해지하므로 유예 커밋 이후의 잔존 ACTIVE 기기를 준비한다.
+		PushDevice owned = activeDevice(requester, PushPlatform.ANDROID, ownedFid);
+		PushDevice other = activeDevice(otherOwner, PushPlatform.ANDROID, otherFid);
+		long ownedDelivery = pendingDelivery(requester, owned);
+		long otherDelivery = pendingDelivery(otherOwner, other);
+		String otherDeviceBefore = deviceSnapshot(other.id());
+		String otherDeliveryBefore = deliverySnapshot(otherDelivery);
+
+		pushRequest("/revoke", bearer, PushPlatform.ANDROID, otherFid).andExpect(status().isNoContent());
+		pushRequest("/revoke", bearer, PushPlatform.ANDROID, ownedFid).andExpect(status().isNoContent());
+
+		assertThat(deviceStatus(owned.id())).isEqualTo(PushDeviceStatus.REVOKED.name());
+		assertThat(deliveryStatus(ownedDelivery)).isEqualTo(DeliveryStatus.CANCELLED.name());
+		assertThat(deviceSnapshot(other.id())).isEqualTo(otherDeviceBefore);
+		assertThat(deliverySnapshot(otherDelivery)).isEqualTo(otherDeliveryBefore);
+
+		String revokedDevice = deviceSnapshot(owned.id());
+		String cancelledDelivery = deliverySnapshot(ownedDelivery);
+		pushRequest("/revoke", bearer, PushPlatform.ANDROID, ownedFid).andExpect(status().isNoContent());
+		assertThat(deviceSnapshot(owned.id())).isEqualTo(revokedDevice);
+		assertThat(deliverySnapshot(ownedDelivery)).isEqualTo(cancelledDelivery);
+
+		restoreAccount(requester, ineligible);
+		pushRequest("/revoke", bearer, PushPlatform.ANDROID, ownedFid).andExpect(status().isNoContent());
+		assertThat(deviceSnapshot(owned.id())).isEqualTo(revokedDevice);
+		assertThat(deliverySnapshot(ownedDelivery)).isEqualTo(cancelledDelivery);
+		assertThat(deviceSnapshot(other.id())).isEqualTo(otherDeviceBefore);
+		assertThat(deliverySnapshot(otherDelivery)).isEqualTo(otherDeliveryBefore);
+	}
+
+	private String issueBearer(long userId) {
+		return "Bearer " + accessTokens.issue(userId, AccountRole.USER, userId).value();
+	}
+
+	private ResultActions pushRequest(String suffix, String bearer, PushPlatform platform, String fid)
+			throws Exception {
+		return mockMvc.perform(post("/api/v1/notifications/devices" + suffix)
+				.with(platform == PushPlatform.IOS ? AppRequestHeaders.ios() : AppRequestHeaders.android())
+				.header(HttpHeaders.AUTHORIZATION, bearer)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"platform":"%s","fid":"%s"}
+						""".formatted(platform.name(), fid)));
+	}
+
+	private void expectRegistrationRejected(String bearer, PushPlatform platform, String fid) throws Exception {
+		pushRequest("", bearer, platform, fid)
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.errorDetail.code").value("NOT-APP-003"))
+				.andExpect(jsonPath("$.message").value(containsString("푸시 기기")))
+				.andExpect(jsonPath("$.errorDetail.reason").isNotEmpty());
+	}
+
+	private void makeIneligible(long userId, AccountStatus status) {
+		if (status == AccountStatus.WITHDRAWAL_PENDING) {
+			withdrawals.request(userId);
+		} else {
+			accountStatuses.block(userId);
+		}
+		assertThat(accountStatus(userId)).isEqualTo(status.name());
+	}
+
+	private void restoreAccount(long userId, AccountStatus status) {
+		if (status == AccountStatus.WITHDRAWAL_PENDING) {
+			withdrawals.cancel(userId);
+		} else {
+			accountStatuses.unblock(userId);
+		}
+		assertThat(accountStatus(userId)).isEqualTo(AccountStatus.ACTIVE.name());
+	}
+
+	private String accountStatus(long userId) {
+		return jdbc.queryForObject("SELECT status FROM user_account WHERE id = ?", String.class, userId);
+	}
+
+	private PushDevice activeDevice(long userId, PushPlatform platform, String fid) {
+		ProtectedPushToken token = protectedToken(fid);
+		return notifications.saveDevice(new PushDevice(null, userId, platform, token.envelope(), token.fingerprint(),
+				PushDeviceStatus.ACTIVE, NOW, null));
+	}
+
+	private long pendingDelivery(long recipientId, PushDevice device) {
+		return notifications.saveDelivery(NotificationDelivery.pending(notificationFor(recipientId), device.id(), NOW))
+				.id();
+	}
+
+	private String deviceSnapshot(long id) {
+		return jdbc.queryForObject("SELECT row_to_json(pd)::text FROM push_device pd WHERE id = ?", String.class, id);
+	}
+
+	private String deliverySnapshot(long id) {
+		return jdbc.queryForObject("SELECT row_to_json(nd)::text FROM notification_delivery nd WHERE id = ?",
+				String.class, id);
+	}
+
+	private int deviceRows(long userId) {
+		return jdbc.queryForObject("SELECT count(*) FROM push_device WHERE user_id = ?", Integer.class, userId);
+	}
+
+	private PushToken activeDeviceFid(long userId, PushPlatform platform) {
+		return protector().decrypt(jdbc.queryForObject("""
+				SELECT token_ciphertext FROM push_device
+				WHERE user_id = ? AND platform = ? AND device_status = 'ACTIVE'
+				""", byte[].class, userId, platform.name()));
+	}
+
+	private String deviceStatus(long id) {
+		return jdbc.queryForObject("SELECT device_status FROM push_device WHERE id = ?", String.class, id);
+	}
+
+	private String deliveryStatus(long id) {
+		return jdbc.queryForObject("SELECT status FROM notification_delivery WHERE id = ?", String.class, id);
+	}
+
 	private void rejectsUnauthenticatedRegisterAndRevoke() throws Exception {
 		String invalidBody = """
 				{"platform":"ANDROID","fid":"%s"}
@@ -431,32 +656,10 @@ class PushDeviceRegistrationIntegrationTest extends PostgisContainerIntegrationT
 				.jwt(token -> token.subject(String.valueOf(userId)));
 	}
 
-	private Object newService() {
-		try {
-			Class<?> serviceType = Class.forName(SERVICE_CLASS);
-			for (Constructor<?> constructor : serviceType.getDeclaredConstructors()) {
-				Class<?>[] parameterTypes = constructor.getParameterTypes();
-				if (parameterTypes.length != 3) {
-					continue;
-				}
-				int repositoryIndex = indexOfAssignable(parameterTypes, NotificationRepository.class);
-				int protectorIndex = indexOfAssignable(parameterTypes,
-						com.dnd.qello.notification.push.security.PushTokenProtector.class);
-				int clockIndex = indexOfAssignable(parameterTypes, Clock.class);
-				if (repositoryIndex < 0 || protectorIndex < 0 || clockIndex < 0) {
-					continue;
-				}
-				Object[] arguments = new Object[3];
-				arguments[repositoryIndex] = notifications;
-				arguments[protectorIndex] = protector();
-				arguments[clockIndex] = Clock.fixed(NOW, ZoneOffset.UTC);
-				constructor.setAccessible(true);
-				return constructor.newInstance(arguments);
-			}
-			throw new AssertionError("PushDeviceService constructor with repository, protector, and clock is required");
-		} catch (ReflectiveOperationException exception) {
-			throw new AssertionError("PushDeviceService is not available yet", exception);
-		}
+	private PushDeviceService newService() {
+		var beans = new StaticListableBeanFactory(Map.of("protector", protector()));
+		return new PushDeviceService(notifications, beans.getBeanProvider(PushTokenProtector.class),
+				Clock.fixed(NOW, ZoneOffset.UTC), accountEligibilityGate);
 	}
 
 	private void deleteRegionFixtures() {
@@ -511,15 +714,6 @@ class PushDeviceRegistrationIntegrationTest extends PostgisContainerIntegrationT
 		Method method = service.getClass().getMethod("registerOrTransferDevice", long.class, command.getClass());
 		method.setAccessible(true);
 		return method.invoke(service, userId, command);
-	}
-
-	private int indexOfAssignable(Class<?>[] parameterTypes, Class<?> expectedType) {
-		for (int index = 0; index < parameterTypes.length; index++) {
-			if (expectedType.isAssignableFrom(parameterTypes[index])) {
-				return index;
-			}
-		}
-		return -1;
 	}
 
 	private Object convertParameter(Class<?> parameterType, String parameterName, int index, PushPlatform platform,
@@ -587,6 +781,13 @@ class PushDeviceRegistrationIntegrationTest extends PostgisContainerIntegrationT
 
 	@TestConfiguration(proxyBeanMethods = false)
 	static class TestPushTokenConfiguration {
+
+		@Bean
+		@Primary
+		Clock pushEligibilityTestClock() {
+			// 발급·유예는 고정 시계를 쓰되 JWT 디코더의 시스템 시계와 만료 시각을 맞춘다.
+			return Clock.fixed(Instant.now(), ZoneOffset.UTC);
+		}
 
 		@Bean
 		PushTokenProtector testPushTokenProtector() {

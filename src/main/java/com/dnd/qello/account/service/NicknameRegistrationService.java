@@ -29,9 +29,8 @@ import com.dnd.qello.filtering.moderation.NicknameModerationOutcome;
 // docs/test-plans/gh-168-...md §7 참고). 그래서 changeNickname()은 클래스 기본 트랜잭션에
 // 합류하지 않고, 저장만 TransactionTemplate으로 짧게 연다.
 //
-// 변경 순서는 시도 한도 → 계정 조회·변경 주기 → 정규화 검증(#317) → 중복 → moderation → 저장이다(#315). 거절할
-// 요청에 moderation 비용을 쓰지 않도록 한도와 주기를 먼저 본다. 주기는 저장 트랜잭션 안에서 한 번
-// 더 확인한다. moderation을 기다리는 사이 같은 사용자의 다른 변경이 먼저 저장될 수 있다.
+// 변경 순서는 계정 자격 → 시도 한도 → 변경 주기 → 정규화 검증(#317) → 중복 → moderation → 저장이다.
+// moderation을 기다리는 사이 계정 상태나 닉네임이 바뀔 수 있어 자격과 주기는 저장 트랜잭션 안에서 다시 확인한다.
 //
 // 등록 경로(DeviceRegistrationService.register())는 계정·자격증명 생성의 원자성을 지키기 위해
 // ensureAvailable()을 자기 트랜잭션 안에서 호출한다 — 그 경로에서는 moderation 호출이
@@ -41,6 +40,7 @@ import com.dnd.qello.filtering.moderation.NicknameModerationOutcome;
 public class NicknameRegistrationService {
 
 	private final AccountRepository accountRepository;
+	private final AccountEligibilityGate accountEligibilityGate;
 	private final NicknameModerationChecker moderationChecker;
 	private final FixedWindowRateLimiter changeAttemptLimiter;
 	private final Duration changeCooldown;
@@ -52,8 +52,10 @@ public class NicknameRegistrationService {
 			NicknameModerationChecker moderationChecker,
 			NicknameChangeProperties changeProperties,
 			PlatformTransactionManager transactionManager,
-			Clock clock) {
+			Clock clock,
+			AccountEligibilityGate accountEligibilityGate) {
 		this.accountRepository = accountRepository;
+		this.accountEligibilityGate = accountEligibilityGate;
 		this.moderationChecker = moderationChecker;
 		this.changeAttemptLimiter = new FixedWindowRateLimiter(changeProperties.attemptRateLimit(), clock);
 		this.changeCooldown = changeProperties.cooldown();
@@ -81,33 +83,28 @@ public class NicknameRegistrationService {
 	}
 
 	/**
-	 * 인증된 본인의 닉네임을 변경한다. 시도 한도를 넘으면 NICKNAME_CHANGE_RATE_LIMIT_EXCEEDED, 변경 주기가 지나지
-	 * 않았으면 NICKNAME_CHANGE_TOO_SOON, 대상 계정이 없으면 ACCOUNT_NOT_FOUND를 던진다.
+	 * 활성 사용자 본인의 닉네임을 변경한다. 시도 한도를 넘으면 NICKNAME_CHANGE_RATE_LIMIT_EXCEEDED, 변경 주기가
+	 * 지나지 않았으면 NICKNAME_CHANGE_TOO_SOON을 던진다.
 	 */
 	// moderation 외부 호출을 트랜잭션 밖에 두려고 클래스 read-only 트랜잭션을 열지 않는다.
 	// 저장은 writeTransaction이 따로 연다.
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public Account changeNickname(long accountId, String newNickname) {
+		Account current = accountEligibilityGate.requireActiveUser(accountId);
 		if (!changeAttemptLimiter.tryAcquire(String.valueOf(accountId))) {
 			throw new AccountException(
 					AccountErrorCode.NICKNAME_CHANGE_RATE_LIMIT_EXCEEDED, null, "닉네임 변경 시도 한도를 넘었습니다");
 		}
-		Account current = findAccount(accountId);
 		requireChangeAllowed(current, Instant.now(clock));
 
 		ensureAvailable(newNickname, current.getLocale());
 
 		return writeTransaction.execute(status -> {
-			Account latest = findAccount(accountId);
+			Account latest = accountEligibilityGate.requireActiveUser(accountId);
 			Instant changedAt = Instant.now(clock);
 			requireChangeAllowed(latest, changedAt);
 			return accountRepository.updateProfile(latest.changeNickname(newNickname, changedAt));
 		});
-	}
-
-	private Account findAccount(long accountId) {
-		return accountRepository.findById(accountId)
-				.orElseThrow(() -> new AccountException(AccountErrorCode.ACCOUNT_NOT_FOUND, "id", "대상 계정이 존재하지 않습니다"));
 	}
 
 	private void requireChangeAllowed(Account account, Instant now) {

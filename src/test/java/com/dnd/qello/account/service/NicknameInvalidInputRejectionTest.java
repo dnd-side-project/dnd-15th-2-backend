@@ -149,7 +149,8 @@ class NicknameInvalidInputRejectionTest {
 		NicknameChangeProperties properties = new NicknameChangeProperties(
 				Duration.ofDays(30), new RateLimitPolicy(10, Duration.ofDays(1)));
 		return new NicknameRegistrationService(accountRepository, checker, properties,
-				mock(PlatformTransactionManager.class), Clock.fixed(NOW, ZoneOffset.UTC));
+				mock(PlatformTransactionManager.class), Clock.fixed(NOW, ZoneOffset.UTC),
+				new AccountEligibilityGate(accountRepository));
 	}
 
 	// NicknameModerationGateConfig가 production에서 조립하는 것과 같은 정규화기·파이프라인·게이트.

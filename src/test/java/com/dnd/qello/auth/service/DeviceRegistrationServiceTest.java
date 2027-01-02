@@ -46,6 +46,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import com.dnd.qello.account.config.NicknameChangeProperties;
 import com.dnd.qello.account.domain.Account;
 import com.dnd.qello.account.repository.AccountRepository;
+import com.dnd.qello.account.service.AccountEligibilityGate;
 import com.dnd.qello.account.service.NicknameRegistrationService;
 import com.dnd.qello.auth.domain.DeviceCredential;
 import com.dnd.qello.auth.domain.DevicePlatform;
@@ -139,7 +140,8 @@ class DeviceRegistrationServiceTest {
 						moderationChecker,
 						new NicknameChangeProperties(Duration.ofDays(30), new RateLimitPolicy(10, Duration.ofDays(1))),
 						mock(PlatformTransactionManager.class),
-						Clock.fixed(NOW, ZoneOffset.UTC)),
+						Clock.fixed(NOW, ZoneOffset.UTC),
+						new AccountEligibilityGate(accountRepository)),
 				new DeviceSecretGenerator(),
 				new DeviceSecretHasher(),
 				accessTokenIssuer,

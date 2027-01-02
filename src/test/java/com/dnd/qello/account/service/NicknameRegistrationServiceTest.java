@@ -3,6 +3,7 @@
  * Source scenario: TEST-PLAN-GH-168-NICKNAME-DUPLICATE-MODERATION-UNIT-008 through UNIT-012,
  * TEST-PLAN-GH-315-AUTH-NICKNAME-RATE-LIMIT-UNIT-009 through UNIT-013,
  * TEST-PLAN-GH-317-NICKNAME-INVISIBLE-CHARS-UNIT-007, UNIT-008
+ * Source scenario: TEST-PLAN-GH-480-ACCOUNT-WRITE-ELIGIBILITY-UNIT-001 (added 2027-01-02T05:55:14Z)
  */
 package com.dnd.qello.account.service;
 
@@ -19,6 +20,8 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
@@ -26,6 +29,8 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import com.dnd.qello.account.config.NicknameChangeProperties;
 import com.dnd.qello.account.domain.Account;
+import com.dnd.qello.account.domain.AccountRole;
+import com.dnd.qello.account.domain.AccountStatus;
 import com.dnd.qello.account.error.AccountErrorCode;
 import com.dnd.qello.account.error.AccountException;
 import com.dnd.qello.account.repository.AccountRepository;
@@ -36,6 +41,7 @@ import com.dnd.qello.filtering.moderation.NicknameModerationOutcome;
 import com.dnd.qello.filtering.moderation.NicknameModerationOutcome.Reason;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class NicknameRegistrationServiceTest {
@@ -47,6 +53,55 @@ class NicknameRegistrationServiceTest {
 	private static final String IDEOGRAPHIC_SPACE = Character.toString(0x3000);
 
 	private final FakeTransactionManager transactionManager = new FakeTransactionManager();
+
+	@ParameterizedTest
+	@ValueSource(strings = {"WITHDRAWAL_PENDING", "BLOCKED", "OPERATOR", "MISSING"})
+	@DisplayName("UNIT-001: 부적격 또는 없는 계정의 요청은 닉네임 변경 시도 한도와 의존성을 건드리지 않는다")
+	void rejectsIneligibleAccountBeforeConsumingAttempt(String actor) {
+		FakeAccountRepository accounts = new FakeAccountRepository(false);
+		Account ineligible = ineligibleAccount(actor);
+		if (ineligible != null) {
+			accounts.store(1L, ineligible);
+		}
+		FakeNicknameModerationChecker checker = new FakeNicknameModerationChecker(NicknameModerationOutcome.allowed());
+		NicknameRegistrationService service = service(accounts, checker, 1);
+		String expectedCode = ineligible == null ? "ACC-APP-001" : "ACC-APP-005";
+
+		for (int attempt = 0; attempt < 2; attempt++) {
+			assertThatExceptionOfType(AccountException.class)
+					.isThrownBy(() -> service.changeNickname(1L, "새닉네임"))
+					.satisfies(error -> assertThat(error.getErrorCode().code()).isEqualTo(expectedCode));
+		}
+		assertThat(accounts.lastCheckedNickname).isNull();
+		assertThat(checker.callCount).isZero();
+		assertThat(accounts.updateProfileCallCount).isZero();
+		assertThat(transactionManager.begun).isZero();
+
+		accounts.store(1L, sampleAccount());
+		assertThat(service.changeNickname(1L, "새닉네임").getNickname()).isEqualTo("새닉네임");
+		assertThat(accounts.lastCheckedNickname).isEqualTo("새닉네임");
+		assertThat(accounts.updateProfileCallCount).isOne();
+		assertThat(transactionManager.committed).isOne();
+		assertThat(checker.callCount).isOne();
+
+		accounts.store(1L, sampleAccount().block());
+		assertThatExceptionOfType(AccountException.class)
+				.isThrownBy(() -> service.changeNickname(1L, "다른닉네임"))
+				.satisfies(error -> assertThat(error.getErrorCode().code()).isEqualTo("ACC-APP-005"));
+		service.ensureAvailable("가입닉네임", "ko-KR");
+		assertThat(checker.callCount).isEqualTo(2);
+	}
+
+	private static Account ineligibleAccount(String actor) {
+		return switch (actor) {
+			case "WITHDRAWAL_PENDING" -> sampleAccount().requestWithdrawal(NOW);
+			case "BLOCKED" -> sampleAccount().block();
+			case "OPERATOR" -> Account.restore(
+					1L, AccountRole.OPERATOR, AccountStatus.ACTIVE, null, "KR", "ko-KR", "Asia/Seoul", "운영자", null);
+			case "MISSING" -> null;
+			default -> throw new IllegalArgumentException(actor);
+		};
+	}
 
 	@Test
 	@DisplayName("UNIT-008: 이미 존재하는(대소문자 다른) 닉네임이면 DUPLICATED_NICKNAME이고 moderation은 호출되지 않는다")
@@ -200,7 +255,7 @@ class NicknameRegistrationServiceTest {
 	}
 
 	@Test
-	@DisplayName("#315 UNIT-010: 시도 한도를 넘으면 NICKNAME_CHANGE_RATE_LIMIT_EXCEEDED이고 계정 조회·moderation·저장을 하지 않는다")
+	@DisplayName("#315 UNIT-010: 시도 한도를 넘으면 계정 자격만 확인하고 429로 거절한다")
 	void rejectsWhenAttemptLimitExceeded() {
 		FakeAccountRepository accountRepository = new FakeAccountRepository(false);
 		accountRepository.store(1L, sampleAccount());
@@ -210,13 +265,16 @@ class NicknameRegistrationServiceTest {
 		attemptAndIgnore(service, 1L, "첫시도");
 		attemptAndIgnore(service, 1L, "두번째시도");
 		int readsBefore = accountRepository.findByIdCallCount;
+		String lastCheckedBefore = accountRepository.lastCheckedNickname;
 
 		assertThatThrownBy(() -> service.changeNickname(1L, "세번째시도"))
 				.isInstanceOf(AccountException.class)
 				.hasFieldOrPropertyWithValue("errorCode", AccountErrorCode.NICKNAME_CHANGE_RATE_LIMIT_EXCEEDED);
-		assertThat(accountRepository.findByIdCallCount).isEqualTo(readsBefore);
+		assertThat(accountRepository.findByIdCallCount).isEqualTo(readsBefore + 1);
+		assertThat(accountRepository.lastCheckedNickname).isEqualTo(lastCheckedBefore);
 		assertThat(moderationChecker.callCount).isEqualTo(2);
 		assertThat(accountRepository.updateProfileCallCount).isZero();
+		assertThat(transactionManager.begun).isZero();
 	}
 
 	@Test
@@ -352,7 +410,8 @@ class NicknameRegistrationServiceTest {
 		NicknameChangeProperties properties = new NicknameChangeProperties(COOLDOWN,
 				new RateLimitPolicy(maxAttempts, Duration.ofDays(1)));
 		return new NicknameRegistrationService(
-				accountRepository, checker, properties, transactionManager, Clock.fixed(NOW, ZoneOffset.UTC));
+				accountRepository, checker, properties, transactionManager, Clock.fixed(NOW, ZoneOffset.UTC),
+				new AccountEligibilityGate(accountRepository));
 	}
 
 	private static void attemptAndIgnore(NicknameRegistrationService service, long accountId, String nickname) {
