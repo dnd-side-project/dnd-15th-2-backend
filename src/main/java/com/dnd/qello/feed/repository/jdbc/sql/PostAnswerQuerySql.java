@@ -74,11 +74,8 @@ public final class PostAnswerQuerySql {
 			  AND dp.deleted_at IS NULL
 			  AND a.status = 'PUBLISHED'
 			  AND a.deleted_at IS NULL
-			  AND NOT EXISTS (SELECT 1 FROM user_block ub
-			                  WHERE ub.blocker_id = :viewerId
-			                    AND ub.blocked_id = a.author_id
-			                    AND ub.released_at IS NULL)
-			  """ + ContentSuppressionSql.notReportedByViewer(":viewerId", "a.id") + """
+			  """ + AnswerVisibilitySql.notBlockedBetween(":viewerId", "a.author_id") + """
+			""" + ContentSuppressionSql.notReportedByViewer(":viewerId", "a.id") + """
 
 			""";
 
