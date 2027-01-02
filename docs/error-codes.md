@@ -54,6 +54,7 @@
 | `NOT` | `notification` |
 | `FED` | `feed` |
 | `APP` | `app` (앱 스플래시, 버전 정책과 공지) |
+| `FLT` | `filtering` |
 
 | 카테고리 | 의미 | 운영 대응 |
 | --- | --- | --- |
@@ -425,3 +426,12 @@ time step 이하의 코드, 같은 코드를 먼저 통과시킨 요청이 있�
 | `uq_user_account_nickname_ci` | `ACC-APP-002` | `nickname` |
 
 Flyway 마이그레이션에서 제약 이름을 바꾸면 이 매핑과 표를 함께 고친다.
+
+## 16. filtering (FLT)
+
+| 코드 | 이름 | HTTP | 분류 | 메시지 |
+| --- | --- | --- | --- | --- |
+| `FLT-APP-001` | APPEAL_ACCOUNT_NOT_FOUND | 404 | APP | 이의제기를 접수할 계정을 찾을 수 없습니다. |
+| `FLT-APP-002` | APPEAL_ACCOUNT_NOT_ELIGIBLE | 403 | APP | 현재 계정 상태로는 이의제기를 접수할 수 없습니다. |
+
+다른 FLT 오류 코드는 아직 이 문서에 옮기지 않았으며, 전체 정의는 `FilteringErrorCode`를 기준으로 한다.

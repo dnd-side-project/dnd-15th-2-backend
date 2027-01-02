@@ -31,15 +31,23 @@ public interface AppealApiSpec {
 	@Operation(summary = "이의제기 접수", description = """
 			비공개 처리된 내 답변에 이의제기를 접수합니다. 검토가 끝날 때까지 답변은 비공개로 유지됩니다.
 
-			앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요합니다.
+			앱 로그인이 필요합니다. Authorization 헤더에 앱 액세스 토큰이 필요하며, 활성 상태인 일반 사용자만 접수할 수 있습니다.
 
-			대상 유형(targetType)은 현재 ANSWER만 지원합니다. 접수 기간이 지난 판정에는 접수할 수 없습니다.""")
+			대상 유형(targetType)은 현재 ANSWER만 지원합니다. 접수 기간이 지난 판정에는 접수할 수 없습니다.
+
+			탈퇴를 철회하거나 차단이 풀리면 기존 접수 기간 안에 다시 신청할 수 있습니다.""")
 	@ApiResponses({
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "이의제기를 접수했습니다."),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "이의제기를 지원하지 않는 대상 유형입니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "앱 액세스 토큰이 없거나 유효하지 않습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
-			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "본인이 작성한 답변에만 이의제기를 접수할 수 있습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
-			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "지정한 필터 판정을 찾을 수 없습니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = """
+					현재 계정 상태로는 이의제기를 접수할 수 없습니다. (FLT-APP-002)
+
+					본인이 작성한 답변에만 이의제기를 접수할 수 있습니다. (FLT-DOM-015)""", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
+			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = """
+					이의제기를 접수할 계정을 찾을 수 없습니다. (FLT-APP-001)
+
+					지정한 필터 판정을 찾을 수 없습니다. (FLT-DOM-017)""", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class))),
 			@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "이미 접수했거나, 접수 기간이 지났거나, 비공개 대상이 아닙니다.", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = ApiErrorResponse.class)))
 	})
 	@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)

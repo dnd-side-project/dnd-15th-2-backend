@@ -1,17 +1,9 @@
 /**
  * Created at: 2026-08-17T19:35:00+09:00
  * Source scenario: TEST-PLAN-GH-112-AUTHOR-APPEAL-AND-MANUAL-RESTORE-UNIT-016 ~ UNIT-019
+ * Source scenario: TEST-PLAN-GH-494-APPEAL-ELIGIBILITY-UNIT-002 through UNIT-003 (added 2027-01-02T17:30:02+09:00)
  */
 package com.dnd.qello.filtering.moderation;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -21,6 +13,8 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import com.dnd.qello.filtering.audit.OperatorActionAuditRecorder;
 import com.dnd.qello.filtering.domain.AppealAcceptanceReasonCode;
@@ -44,6 +38,17 @@ import com.dnd.qello.notification.domain.OutboxEventType;
 import com.dnd.qello.notification.repository.OutboxEventRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
 class AppealCaseServiceTest {
 
 	private static final Instant NOW = Instant.parse("2026-08-17T00:00:00Z");
@@ -60,26 +65,45 @@ class AppealCaseServiceTest {
 	private final FilterDecisionRepository filterDecisionRepository = mock(FilterDecisionRepository.class);
 	private final FilterJobRepository filterJobRepository = mock(FilterJobRepository.class);
 	private final OutboxEventRepository outboxEventRepository = mock(OutboxEventRepository.class);
+	private final AppealFilingEligibilityChecker eligibilityChecker = mock(AppealFilingEligibilityChecker.class);
 	private final AppealTargetOwnershipChecker ownershipChecker = mock(AppealTargetOwnershipChecker.class);
 	private final PublicationBlockChecker publicationBlockChecker = mock(PublicationBlockChecker.class);
 	private final OperatorActionAuditRecorder auditRecorder = mock(OperatorActionAuditRecorder.class);
 	private final AppealCaseService service = new AppealCaseService(appealCaseRepository, filterDecisionRepository,
-		filterJobRepository, outboxEventRepository, ownershipChecker, publicationBlockChecker, auditRecorder,
-		new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
+			filterJobRepository, outboxEventRepository, eligibilityChecker, ownershipChecker, publicationBlockChecker,
+			auditRecorder,
+			new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
 
-	@Test
-	@DisplayName("UNIT-016: NICKNAME 대상 이의제기는 지원하지 않는 대상 유형으로 거절한다")
-	void rejectsUnsupportedTargetType() {
-		assertThatThrownBy(() -> service.file(FilterTargetType.NICKNAME, 11L, FILTER_DECISION_ID, APPELLANT_USER_ID))
-			.isInstanceOf(FilteringException.class)
-			.hasFieldOrPropertyWithValue("errorCode", FilteringErrorCode.UNSUPPORTED_APPEAL_TARGET);
+	@ParameterizedTest
+	@EnumSource(value = FilterTargetType.class, names = {"NICKNAME", "DIRECTION_POST"})
+	@DisplayName("UNIT-002: 미지원 대상은 접수자 자격과 대상에 접근하기 전에 거절한다")
+	void rejectsUnsupportedTargetType(FilterTargetType targetType) {
+		assertThatThrownBy(() -> service.file(targetType, TARGET.targetId(), FILTER_DECISION_ID, APPELLANT_USER_ID))
+				.isInstanceOf(FilteringException.class)
+				.hasFieldOrPropertyWithValue("errorCode", FilteringErrorCode.UNSUPPORTED_APPEAL_TARGET);
 
-		// 대상 유형 검사가 가장 먼저이므로 소유권 조회나 저장이 일어나지 않는다.
-		verifyNoInteractions(ownershipChecker, appealCaseRepository, filterDecisionRepository);
+		verifyNoInteractions(eligibilityChecker, ownershipChecker, filterDecisionRepository, filterJobRepository,
+				appealCaseRepository, outboxEventRepository);
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = FilteringErrorCode.class, names = {"APPEAL_ACCOUNT_NOT_FOUND", "APPEAL_ACCOUNT_NOT_ELIGIBLE"})
+	@DisplayName("UNIT-002: 접수자 자격에서 발생한 403·404를 그대로 전달하고 대상 조회와 저장을 시작하지 않는다")
+	void rejectsBeforeLookingUpTarget(FilteringErrorCode errorCode) {
+		var rejection = new FilteringException(errorCode);
+		doThrow(rejection).when(eligibilityChecker).requireEligible(APPELLANT_USER_ID);
+
+		assertThatThrownBy(
+				() -> service.file(FilterTargetType.ANSWER, TARGET.targetId(), FILTER_DECISION_ID, APPELLANT_USER_ID))
+				.isSameAs(rejection);
+
+		verify(eligibilityChecker).requireEligible(APPELLANT_USER_ID);
+		verifyNoInteractions(ownershipChecker, filterDecisionRepository, filterJobRepository, appealCaseRepository,
+				outboxEventRepository);
 	}
 
 	@Test
-	@DisplayName("UNIT-017: 작성자가 아니면 decision 존재 여부를 알려주지 않고 거절한다")
+	@DisplayName("UNIT-003: 자격은 있지만 작성자가 아니면 판정 존재 여부를 알려주지 않고 거절한다")
 	void rejectsFilingByNonOwner() {
 		when(ownershipChecker.isOwnedBy(FilterTargetType.ANSWER, TARGET.targetId(), APPELLANT_USER_ID))
 			.thenReturn(false);
@@ -89,7 +113,37 @@ class AppealCaseServiceTest {
 			.isInstanceOf(FilteringException.class)
 			.hasFieldOrPropertyWithValue("errorCode", FilteringErrorCode.APPEAL_NOT_OWNED);
 
-		verifyNoInteractions(filterDecisionRepository, appealCaseRepository);
+		var order = inOrder(eligibilityChecker, ownershipChecker);
+		order.verify(eligibilityChecker).requireEligible(APPELLANT_USER_ID);
+		order.verify(ownershipChecker).isOwnedBy(FilterTargetType.ANSWER, TARGET.targetId(), APPELLANT_USER_ID);
+		verifyNoInteractions(filterDecisionRepository, filterJobRepository, appealCaseRepository, outboxEventRepository);
+	}
+
+	@Test
+	@DisplayName("UNIT-003: 자격과 소유권을 확인한 뒤 판정·작업·중복을 조회하고 한 번만 접수한다")
+	void filesAfterCheckingEligibilityOwnershipAndDecision() {
+		when(ownershipChecker.isOwnedBy(FilterTargetType.ANSWER, TARGET.targetId(), APPELLANT_USER_ID))
+			.thenReturn(true);
+		when(filterDecisionRepository.findById(FILTER_DECISION_ID)).thenReturn(Optional.of(blockDecision()));
+		when(filterJobRepository.findById(FILTER_JOB_ID)).thenReturn(Optional.of(job()));
+		when(appealCaseRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+		var filed = service.file(FilterTargetType.ANSWER, TARGET.targetId(), FILTER_DECISION_ID, APPELLANT_USER_ID);
+
+		assertThat(filed.appellantUserId()).isEqualTo(APPELLANT_USER_ID);
+		assertThat(filed.status()).isEqualTo(AppealCaseStatus.OPEN);
+		var order = inOrder(eligibilityChecker, ownershipChecker, filterDecisionRepository, filterJobRepository,
+			appealCaseRepository);
+		order.verify(eligibilityChecker).requireEligible(APPELLANT_USER_ID);
+		order.verify(ownershipChecker).isOwnedBy(FilterTargetType.ANSWER, TARGET.targetId(), APPELLANT_USER_ID);
+		order.verify(filterDecisionRepository).findById(FILTER_DECISION_ID);
+		order.verify(filterJobRepository).findById(FILTER_JOB_ID);
+		order.verify(appealCaseRepository)
+			.findByTargetAndFilterDecisionId(FilterTargetType.ANSWER, TARGET.targetId(), FILTER_DECISION_ID);
+		verify(appealCaseRepository).save(any());
+		order.verify(appealCaseRepository).save(filed);
+		order.verifyNoMoreInteractions();
+		verifyNoInteractions(outboxEventRepository);
 	}
 
 	@Test
@@ -145,13 +199,13 @@ class AppealCaseServiceTest {
 
 	private static AppealCase openCase() {
 		return AppealCase.restore(APPEAL_CASE_ID, FilterTargetType.ANSWER, TARGET.targetId(), FILTER_DECISION_ID,
-			APPELLANT_USER_ID, AppealCaseStatus.OPEN, DECIDED_AT, DECIDED_AT.plus(Duration.ofDays(184)),
-			AppealAcceptanceReasonCode.WITHIN_WINDOW, null, null, null, null, NOW);
+				APPELLANT_USER_ID, AppealCaseStatus.OPEN, DECIDED_AT, DECIDED_AT.plus(Duration.ofDays(184)),
+				AppealAcceptanceReasonCode.WITHIN_WINDOW, null, null, null, null, NOW);
 	}
 
 	private static FilterDecision blockDecision() {
 		return FilterDecision.restore(FILTER_DECISION_ID, FILTER_JOB_ID, 1, FilterVerdict.BLOCK, RELEASE_ID,
-			"text-moderation-2026-08", DECIDED_AT);
+				"text-moderation-2026-08", DECIDED_AT);
 	}
 
 	private static FilterJob job() {
