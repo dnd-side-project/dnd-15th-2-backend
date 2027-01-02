@@ -1,10 +1,12 @@
 /**
  * Created at: 2026-10-09T18:41:10+09:00
  * Source scenario: TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-INT-010 through INT-012, INT-015
+ * Source scenario: TEST-PLAN-GH-491-DELETED-ACCOUNT-PROFILE-INT-001 through INT-003 (added 2027-01-02T23:26:25+09:00)
  */
 package com.dnd.qello;
 
 import java.math.BigDecimal;
+import java.net.URI;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -35,16 +38,22 @@ import org.springframework.core.Ordered;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import com.dnd.qello.account.domain.AccountStatus;
+import com.dnd.qello.account.service.AccountStatusService;
 import com.dnd.qello.account.service.AccountWithdrawalCleanup;
 import com.dnd.qello.account.service.AccountWithdrawalService;
 import com.dnd.qello.account.sweep.AccountWithdrawalSweepWorker;
 import com.dnd.qello.account.sweep.AccountWithdrawalSweepWorker.BatchCommand;
 import com.dnd.qello.account.sweep.AccountWithdrawalSweepWorker.BatchResult;
+import com.dnd.qello.answer.service.port.ObjectStoragePort;
+import com.dnd.qello.answer.service.port.PresignedView;
 import com.dnd.qello.direction.domain.ActiveUserPresence;
 import com.dnd.qello.direction.repository.ActiveUserPresenceRepository;
 import com.dnd.qello.notification.domain.Notification;
@@ -68,7 +77,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -78,7 +91,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 // 유예 경계는 시계를 옮기거나 BatchCommand.at을 직접 넘겨 고정한다. 시계는 실제 현재 시각에서 시작해 앱 액세스 토큰이 계속
 // 유효하다. 실패 주입용 정리 bean은 이 컨텍스트에만 등록되고, 켜지 않으면 아무것도 하지 않는다.
 @SpringBootTest
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("test")
 @Import(AccountWithdrawalSweepIntegrationTest.TestConfig.class)
 class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationTestSupport {
@@ -89,6 +102,7 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 	private static final byte[] ENCRYPTION_KEY = fixedKey((byte) 0x63);
 	private static final byte[] FINGERPRINT_KEY = fixedKey((byte) 0x73);
 	private static final AtomicInteger SEQUENCE = new AtomicInteger();
+	private static final String PROFILE_IMAGE_URL = "https://storage.invalid/profile-image";
 
 	@Autowired
 	private MockMvc mockMvc;
@@ -112,6 +126,9 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 	private AccountWithdrawalService withdrawalService;
 
 	@Autowired
+	private AccountStatusService accountStatusService;
+
+	@Autowired
 	private AccountWithdrawalSweepWorker sweepWorker;
 
 	@Autowired
@@ -119,6 +136,12 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 
 	@Autowired
 	private MutableClock clock;
+
+	@Autowired
+	private JwtDecoder jwtDecoder;
+
+	@MockitoBean
+	private ObjectStoragePort storage;
 
 	@BeforeEach
 	void resetFixtures() {
@@ -146,6 +169,45 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 	}
 
 	@Test
+	@DisplayName("#491 INT-001: 같은 유효 토큰으로 정리 전에는 프로필을 조회하고 정리 후에는 삭제 완료 오류만 받는다")
+	void hidesProfileAfterSweepWithSameValidToken() throws Exception {
+		stubProfileImage();
+		String nickname = "삭제조회";
+		Registered user = register(nickname);
+		withdrawalService.request(user.userId());
+		Instant requestedAt = instant(account(user.userId()).get("withdrawal_requested_at"));
+		Instant expiresAt = jwtDecoder.decode(user.accessToken()).getExpiresAt();
+
+		assertThat(Instant.now()).isBefore(expiresAt);
+		assertProfileAvailable(user, nickname);
+
+		BatchResult result = sweepWorker.processBatch(new BatchCommand(10, requestedAt.plus(GRACE_PERIOD)));
+		assertThat(result).isEqualTo(new BatchResult(1, 1, 0, 0));
+		assertThat(account(user.userId())).containsEntry("status", "DELETED");
+		assertThat(Instant.now()).isBefore(expiresAt);
+
+		assertProfileDeleted(user, nickname);
+	}
+
+	@Test
+	@DisplayName("#491 INT-002: 활성·유예·차단 계정은 전이 전에 받은 토큰으로 본인 프로필을 조회한다")
+	void keepsProfileAvailableForNonDeletedAccounts() throws Exception {
+		stubProfileImage();
+		Registered pending = register("유예조회");
+		Registered blocked = register("차단조회");
+
+		assertProfileAvailable(pending, "유예조회");
+		assertProfileAvailable(blocked, "차단조회");
+
+		withdrawalService.request(pending.userId());
+		assertThat(account(pending.userId())).containsEntry("status", "WITHDRAWAL_PENDING");
+		assertProfileAvailable(pending, "유예조회");
+
+		assertThat(accountStatusService.block(blocked.userId())).isEqualTo(AccountStatus.BLOCKED);
+		assertProfileAvailable(blocked, "차단조회");
+	}
+
+	@Test
 	@DisplayName("TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-INT-010: 유예가 지났거나 정확히 끝난 계정만 DELETED·닉네임 NULL·자격증명 전부 REVOKED·유예 중 재등록 푸시 기기 REVOKED가 되고 재발급은 401이며, 1초 남은 계정은 그대로다")
 	void completesOnlyDueWithdrawalsAndRevokesEverything() throws Exception {
 		Instant start = clock.instant();
@@ -167,6 +229,19 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 		BatchResult result = sweepWorker.processBatch(new BatchCommand(10, at));
 
 		assertThat(result).isEqualTo(new BatchResult(2, 2, 0, 0));
+		assertWithdrawalCleanup(elapsed, secondCredential, reRegistered, at);
+		assertOtherWithdrawalStates(boundary, remaining, start);
+
+		mockMvc.perform(reissue(elapsed))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.errorDetail.code").value("AUT-APP-006"));
+		mockMvc.perform(reissue(remaining))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.accountStatus").value("WITHDRAWAL_PENDING"));
+	}
+
+	private void assertWithdrawalCleanup(Registered elapsed, long secondCredential, PushDevice reRegistered,
+			Instant at) {
 		Map<String, Object> deleted = account(elapsed.userId());
 		assertThat(deleted.get("status")).isEqualTo("DELETED");
 		assertThat(instant(deleted.get("deleted_at"))).isEqualTo(at);
@@ -184,7 +259,9 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 		assertThat(jdbc.queryForObject("SELECT revoked_at FROM push_device WHERE id = ?", OffsetDateTime.class,
 				reRegistered.id()).toInstant()).isEqualTo(at);
 		assertThat(activePushDevices(elapsed.userId())).isZero();
+	}
 
+	private void assertOtherWithdrawalStates(long boundary, Registered remaining, Instant start) {
 		Map<String, Object> exactBoundary = account(boundary);
 		assertThat(exactBoundary.get("status")).isEqualTo("DELETED");
 		assertThat(exactBoundary.get("nickname")).isNull();
@@ -196,13 +273,6 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 		assertThat(stillPending.get("deleted_at")).isNull();
 		assertThat(jdbc.queryForList("SELECT credential_status FROM device_credential WHERE user_id = ?",
 				String.class, remaining.userId())).containsExactly("ACTIVE");
-
-		mockMvc.perform(reissue(elapsed))
-				.andExpect(status().isUnauthorized())
-				.andExpect(jsonPath("$.errorDetail.code").value("AUT-APP-006"));
-		mockMvc.perform(reissue(remaining))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.data.accountStatus").value("WITHDRAWAL_PENDING"));
 	}
 
 	@Test
@@ -242,8 +312,9 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 	}
 
 	@Test
-	@DisplayName("TEST-PLAN-GH-337-ACCOUNT-WITHDRAWAL-INT-012: 삭제 예정 시각과 같거나 지난 뒤 sweep 전 철회는 409 ACC-DOM-004로 상태를 바꾸지 않고 다음 sweep이 완료한다")
+	@DisplayName("#337 INT-012 / #491 INT-003: 삭제 예정 시각부터 정리 전까지 조회는 200, 철회는 409 ACC-DOM-004다")
 	void rejectsCancelAfterDeadlineBeforeSweepAndSweepCompletes() throws Exception {
+		stubProfileImage();
 		Registered user = register("기한지남");
 		Instant requestedAt = clock.instant();
 		mockMvc.perform(post("/api/v1/users/me/withdrawal").with(AppRequestHeaders.ios())
@@ -252,10 +323,12 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 		Map<String, Object> before = account(user.userId());
 
 		clock.advance(GRACE_PERIOD);
+		assertProfileAvailable(user, "기한지남");
 		mockMvc.perform(cancelWithdrawal(user.accessToken()))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.errorDetail.code").value("ACC-DOM-004"));
 		clock.advance(Duration.ofSeconds(1));
+		assertProfileAvailable(user, "기한지남");
 		mockMvc.perform(cancelWithdrawal(user.accessToken()))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.errorDetail.code").value("ACC-DOM-004"));
@@ -269,6 +342,38 @@ class AccountWithdrawalSweepIntegrationTest extends PostgisContainerIntegrationT
 		Map<String, Object> completed = account(user.userId());
 		assertThat(completed.get("status")).isEqualTo("DELETED");
 		assertThat(instant(completed.get("deleted_at"))).isEqualTo(requestedAt.plus(GRACE_PERIOD).plusSeconds(1));
+	}
+
+	private void stubProfileImage() throws Exception {
+		when(storage.issueGetUrl(anyString(), any()))
+				.thenReturn(new PresignedView(URI.create(PROFILE_IMAGE_URL).toURL(), clock.instant().plusSeconds(600)));
+	}
+
+	private void assertProfileAvailable(Registered user, String nickname) throws Exception {
+		mockMvc.perform(profile(user))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.nickname").value(nickname))
+				.andExpect(jsonPath("$.data.profileImageUrl").value(PROFILE_IMAGE_URL));
+	}
+
+	private void assertProfileDeleted(Registered user, String nickname) throws Exception {
+		MvcResult result = mockMvc.perform(profile(user))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.errorDetail.code").value("ACC-APP-006"))
+				.andReturn();
+		String body = result.getResponse().getContentAsString();
+		JsonNode response = objectMapper.readTree(body);
+		for (String field : List.of("data", "userId", "nickname", "profileImageUrl",
+				"profileImageExpiresAt", "usesDefaultProfileImage")) {
+			assertThat(response.findValues(field).isEmpty()).as("no %s field", field).isTrue();
+		}
+		assertThat(body.contains(nickname)).as("no previous nickname").isFalse();
+		assertThat(body.contains(PROFILE_IMAGE_URL)).as("no previous profile image URL").isFalse();
+	}
+
+	private MockHttpServletRequestBuilder profile(Registered user) {
+		return get("/api/v1/me/profile").with(AppRequestHeaders.ios())
+				.header(HttpHeaders.AUTHORIZATION, bearer(user.accessToken()));
 	}
 
 	@Test

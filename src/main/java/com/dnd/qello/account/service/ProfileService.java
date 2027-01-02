@@ -4,6 +4,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.dnd.qello.account.domain.Account;
+import com.dnd.qello.account.domain.AccountStatus;
 import com.dnd.qello.account.error.AccountErrorCode;
 import com.dnd.qello.account.error.AccountException;
 import com.dnd.qello.account.repository.AccountRepository;
@@ -29,6 +30,9 @@ public class ProfileService {
 
 	public Profile getProfile(long userId) {
 		Account account = findAccount(userId);
+		if (account.getStatus() == AccountStatus.DELETED) {
+			throw new AccountException(AccountErrorCode.ACCOUNT_DELETED);
+		}
 		return new Profile(account, profileImageResolver.resolve(account));
 	}
 
