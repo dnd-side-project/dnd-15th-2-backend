@@ -284,7 +284,7 @@ class OperatorAccessLogIntegrationTest extends PostgisContainerIntegrationTestSu
 				.andExpect(status().isUnauthorized());
 		mockMvc.perform(get(MANUAL_REVIEW_CASES).param("agingThresholdSeconds", "60").with(from("192.0.2.31")))
 				.andExpect(status().isUnauthorized());
-		mockMvc.perform(get("/api/v1/anything").with(from("192.0.2.31")))
+		mockMvc.perform(get("/api/v1/anything").with(AppRequestHeaders.android()).with(from("192.0.2.31")))
 				.andExpect(status().isUnauthorized());
 
 		assertThat(rows()).isEmpty();

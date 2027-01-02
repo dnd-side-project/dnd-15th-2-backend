@@ -17,6 +17,7 @@
  * Source scenario: TEST-PLAN-GH-405-APP-BOOTSTRAP-NOTICE-INT-010 (added 2026-12-08T21:53:21+09:00)
  * Source scenario: TEST-PLAN-GH-448-TERMS-EFFECTIVE-DATE-INT-006
  * Source scenario: TEST-PLAN-GH-449-AGE-CONFIRMATION-INT-004 (added 2026-12-24T21:03:58+09:00)
+ * Source scenario: TEST-PLAN-GH-479-APP-VERSION-GATE-INT-015 (added 2027-01-02T15:05:38+09:00)
  */
 package com.dnd.qello;
 
@@ -92,6 +93,85 @@ class OpenApiSpecificationIntegrationTest extends PostgisContainerIntegrationTes
 
 		// 순서가 흔들리면 CI의 diff 검사가 거짓 실패를 낸다.
 		assertThat(second).isEqualTo(first);
+	}
+
+	@Test
+	@DisplayName("INT-015: 앱 API operation만 필수 버전 헤더와 공통 400·426·503을 선언한다")
+	void documentsVersionGateAcrossAppOperations() throws Exception {
+		JsonNode spec = objectMapper.readTree(fetchSpecification());
+		var paths = spec.path("paths").fields();
+		while (paths.hasNext()) {
+			var path = paths.next();
+			var operations = path.getValue().fields();
+			while (operations.hasNext()) {
+				var operation = operations.next();
+				if (Set.of("get", "post", "put", "patch", "delete", "head", "options", "trace")
+						.contains(operation.getKey())) {
+					assertVersionGateDocumentation(path.getKey(), operation.getKey(), operation.getValue());
+				}
+			}
+		}
+		assertVersionGatePreservesExistingDocumentation(spec);
+	}
+
+	private void assertVersionGateDocumentation(String path, String method, JsonNode operation) {
+		String label = method + " " + path;
+		var headers = operation.path("parameters").valueStream()
+				.filter(parameter -> parameter.path("in").asText().equals("header")).toList();
+		var versionHeaders = headers.stream().filter(header -> Set.of("X-App-Platform", "X-App-Version")
+				.contains(header.path("name").asText())).toList();
+		if (!path.startsWith("/api/") || path.equals("/api/v1/operator") || path.startsWith("/api/v1/operator/")
+				|| method.equals("options") || (method.equals("get") && path.equals("/api/v1/app/bootstrap"))) {
+			assertThat(versionHeaders).as(label).isEmpty();
+			assertThat(operation.at("/responses/426").isMissingNode()).as(label).isTrue();
+			assertThat(operation.at("/responses/400/description").asText()).as(label).doesNotContain("APP-VAL-004");
+			return;
+		}
+		assertThat(versionHeaders).as(label).extracting(h -> h.path("name").asText())
+				.containsExactlyInAnyOrder("X-App-Platform", "X-App-Version");
+		var platform = headerNamed(versionHeaders, "X-App-Platform");
+		var version = headerNamed(versionHeaders, "X-App-Version");
+		assertThat(platform.path("required").asBoolean() && version.path("required").asBoolean()).as(label).isTrue();
+		assertThat(platform.at("/schema/enum").valueStream().map(JsonNode::asText))
+				.containsExactlyInAnyOrder("ANDROID", "IOS");
+		assertThat(platform.path("description").asText()).contains("한 번", "먼저");
+		assertThat(version.path("description").asText()).contains("한 번", "2147483647");
+		assertThat("1.10.0").matches(version.at("/schema/pattern").asText());
+		assertThat("1.10").doesNotMatch(version.at("/schema/pattern").asText());
+		assertGateResponse(operation, "400", "APP-VAL-004", "APP-VAL-001");
+		assertGateResponse(operation, "426", "APP-APP-001");
+		assertGateResponse(operation, "503", "APP-INFRA-001");
+	}
+
+	private void assertVersionGatePreservesExistingDocumentation(JsonNode spec) {
+		var signup = operation(spec, "/api/v1/auth/devices", "post");
+		assertThat(signup.path("security").isEmpty()).isTrue();
+		assertThat(operation(spec, "/api/v1/auth/token", "post").path("security").isEmpty()).isTrue();
+		assertThat(signup.at("/responses/400/description").asText()).contains("AUT-VAL-009", "AUT-VAL-007");
+		assertThat(operation(spec, "/api/v1/media-assets/{mediaId}/confirm", "post")
+				.at("/responses/503/description").asText()).contains("이미지 저장소");
+		var posts = operation(spec, "/api/v1/direction/posts", "post");
+		assertThat(posts.at("/security/0/appAccessToken").isArray()).isTrue();
+		assertThat(posts.at("/responses/202").isMissingNode()).isFalse();
+		assertThat(headerNamed(posts.path("parameters").valueStream().toList(), "Idempotency-Key")
+				.path("required").asBoolean()).isTrue();
+		var bootstrap = operation(spec, "/api/v1/app/bootstrap", "get");
+		assertThat(headerNamed(bootstrap.path("parameters").valueStream().toList(), "platform").path("in").asText())
+				.isEqualTo("query");
+		assertThat(bootstrap.at("/responses/400").isMissingNode() || bootstrap.at("/responses/503").isMissingNode())
+				.isFalse();
+	}
+
+	private static JsonNode headerNamed(List<JsonNode> parameters, String name) {
+		return parameters.stream().filter(parameter -> parameter.path("name").asText().equals(name))
+				.findFirst().orElseThrow();
+	}
+
+	private static void assertGateResponse(JsonNode operation, String code, String... errorCodes) {
+		var response = operation.path("responses").path(code);
+		assertThat(response.path("description").asText()).contains(errorCodes);
+		assertThat(response.at("/content/application~1json/schema/$ref").asText())
+				.isEqualTo("#/components/schemas/ApiErrorResponse");
 	}
 
 	@Test

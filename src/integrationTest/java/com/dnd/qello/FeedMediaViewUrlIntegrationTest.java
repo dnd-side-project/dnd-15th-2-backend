@@ -277,8 +277,9 @@ class FeedMediaViewUrlIntegrationTest extends LocalStackContainerIntegrationTest
 
 	private JsonNode data(MockHttpServletRequestBuilder request, long userId) throws Exception {
 		String response = mockMvc
-				.perform(request.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
-						.jwt(token -> token.subject(String.valueOf(userId)))))
+				.perform(request.with(AppRequestHeaders.android())
+						.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
+								.jwt(token -> token.subject(String.valueOf(userId)))))
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsString();
 		return objectMapper.readTree(response).path("data");

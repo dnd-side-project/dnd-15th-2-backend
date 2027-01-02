@@ -156,7 +156,7 @@ class LocationCollectionGateDisabledIntegrationTest extends PostgisContainerInte
 	@Test
 	@DisplayName("게이트가 꺼져 있어도 토큰이 없는 위치 갱신은 게이트보다 먼저 401이다")
 	void authenticationPrecedesGate() throws Exception {
-		mockMvc.perform(put("/api/v1/direction/presence")
+		mockMvc.perform(put("/api/v1/direction/presence").with(AppRequestHeaders.android())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"latitude":37.5,"longitude":127.0,"accuracyMeters":10,"receiveAllowed":true,"observedAt":"%s"}
@@ -165,7 +165,7 @@ class LocationCollectionGateDisabledIntegrationTest extends PostgisContainerInte
 	}
 
 	private MockHttpServletRequestBuilder authenticated(MockHttpServletRequestBuilder request) {
-		return request.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
+		return request.with(AppRequestHeaders.android()).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 				.jwt(token -> token.subject(Long.toString(userId))));
 	}
 

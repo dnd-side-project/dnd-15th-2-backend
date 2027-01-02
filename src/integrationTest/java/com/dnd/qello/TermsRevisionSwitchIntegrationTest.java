@@ -174,7 +174,7 @@ class TermsRevisionSwitchIntegrationTest extends PostgisContainerIntegrationTest
 	}
 
 	private HttpRequest.Builder request(String path) {
-		return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+		return AppRequestHeaders.ios(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)))
 				.timeout(Duration.ofSeconds(10)).header("Content-Type", "application/json");
 	}
 

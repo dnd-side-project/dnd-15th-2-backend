@@ -689,7 +689,7 @@ class DirectionMatchingWorkerIntegrationTest extends PostgisContainerIntegration
 	}
 
 	private MockHttpServletRequestBuilder authenticated(MockHttpServletRequestBuilder request, long userId) {
-		return request.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
+		return request.with(AppRequestHeaders.android()).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 				.jwt(token -> token.subject(Long.toString(userId))));
 	}
 

@@ -40,6 +40,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import com.dnd.qello.AppRequestHeaders;
 import com.dnd.qello.direction.domain.ActiveUserPresence;
 import com.dnd.qello.direction.matching.DirectionMatchingWorker;
 import com.dnd.qello.direction.matching.DirectionMatchingWorker.Outcome;
@@ -146,7 +147,8 @@ class LocationUsageRecordIntegrationTest extends PostgisContainerIntegrationTest
 	@Test
 	@DisplayName("INT-001: 인증·동의·계정 자격·좌표·시각 검증 실패는 위치와 원장을 변경하지 않는다")
 	void rejectsBeforeRecording() throws Exception {
-		mvc.perform(put(PRESENCE).contentType(MediaType.APPLICATION_JSON).content(observation(LAT, NOW)))
+		mvc.perform(put(PRESENCE).with(AppRequestHeaders.android()).contentType(MediaType.APPLICATION_JSON)
+				.content(observation(LAT, NOW)))
 				.andExpect(status().isUnauthorized());
 		mvc.perform(update("91.123456", NOW)).andExpect(status().isBadRequest());
 		mvc.perform(update(LAT, NOW.minusSeconds(301))).andExpect(status().isBadRequest());
@@ -530,7 +532,7 @@ class LocationUsageRecordIntegrationTest extends PostgisContainerIntegrationTest
 	}
 
 	private MockHttpServletRequestBuilder authenticated(MockHttpServletRequestBuilder request) {
-		return request.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
+		return request.with(AppRequestHeaders.android()).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 				.jwt(token -> token.subject(Long.toString(sender))));
 	}
 

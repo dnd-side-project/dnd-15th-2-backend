@@ -77,7 +77,7 @@ class NotificationPreferenceApiIntegrationTest extends PostgisContainerIntegrati
 	@Test
 	@DisplayName("인증 사용자 A는 B용 body 필드를 보내도 A 설정만 조회·변경하고 B는 건드리지 않는다")
 	void authenticatedUserCanOnlyAccessOwnPreferences() throws Exception {
-		mockMvc.perform(get("/api/v1/notifications/preferences")
+		mockMvc.perform(get("/api/v1/notifications/preferences").with(AppRequestHeaders.android())
 				.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 						.jwt(token -> token.subject(String.valueOf(userA)))))
 				.andExpect(status().isOk())
@@ -86,7 +86,7 @@ class NotificationPreferenceApiIntegrationTest extends PostgisContainerIntegrati
 				.andExpect(jsonPath("$.data.preferences.length()").value(6))
 				.andExpect(jsonPath("$.data.inboxRecordingPolicy").value("ALWAYS_RECORD"));
 
-		String putResponse = mockMvc.perform(put("/api/v1/notifications/preferences")
+		String putResponse = mockMvc.perform(put("/api/v1/notifications/preferences").with(AppRequestHeaders.android())
 				.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 						.jwt(token -> token.subject(String.valueOf(userA))))
 				.contentType(MediaType.APPLICATION_JSON)
@@ -108,13 +108,13 @@ class NotificationPreferenceApiIntegrationTest extends PostgisContainerIntegrati
 	@Test
 	@DisplayName("비활성 사용자는 preference GET·PUT 모두 403이다")
 	void inactiveUserIsForbidden() throws Exception {
-		mockMvc.perform(get("/api/v1/notifications/preferences")
+		mockMvc.perform(get("/api/v1/notifications/preferences").with(AppRequestHeaders.android())
 				.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 						.jwt(token -> token.subject(String.valueOf(blockedUser)))))
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.errorDetail.code").value("NOT-APP-002"));
 
-		mockMvc.perform(put("/api/v1/notifications/preferences")
+		mockMvc.perform(put("/api/v1/notifications/preferences").with(AppRequestHeaders.android())
 				.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 						.jwt(token -> token.subject(String.valueOf(blockedUser))))
 				.contentType(MediaType.APPLICATION_JSON)

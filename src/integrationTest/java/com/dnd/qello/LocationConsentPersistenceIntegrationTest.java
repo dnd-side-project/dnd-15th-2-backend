@@ -131,14 +131,15 @@ class LocationConsentPersistenceIntegrationTest extends PostgisContainerIntegrat
 		long other = account();
 		history.append(new LocationConsent(null, other, "test-v2", LocationConsentAction.CONSENT, AT));
 		List<Map<String, Object>> otherBefore = rows(other);
-		mvc.perform(get("/api/v1/location-consents/current").with(auth(user)))
+		mvc.perform(get("/api/v1/location-consents/current").with(AppRequestHeaders.android()).with(auth(user)))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.data.consented").value(false))
 				.andExpect(jsonPath("$.data.lastAction").isEmpty());
 		assertThat(rows(user)).isEmpty();
 		List<Map<String, Object>> before = List.of();
 		for (int request = 0; request < 4; request++) {
 			String path = request < 2 ? "/api/v1/location-consents" : "/api/v1/location-consents/withdrawals";
-			mvc.perform(post(path).with(auth(user)).contentType(MediaType.APPLICATION_JSON)
+			mvc.perform(post(path).with(AppRequestHeaders.android()).with(auth(user))
+					.contentType(MediaType.APPLICATION_JSON)
 					.content(request < 2
 							? "{\"termsVersion\":\"test-v1\",\"recordedAt\":\"1900-01-01T00:00:00Z\"}"
 							: ""))
@@ -150,7 +151,7 @@ class LocationConsentPersistenceIntegrationTest extends PostgisContainerIntegrat
 					.isEqualTo(AT);
 			before = after;
 		}
-		mvc.perform(get("/api/v1/location-consents/current").with(auth(user)))
+		mvc.perform(get("/api/v1/location-consents/current").with(AppRequestHeaders.android()).with(auth(user)))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.data.lastAction").value("WITHDRAW"));
 		assertThat(rows(user)).isEqualTo(before);
 		assertThat(rows(other)).isEqualTo(otherBefore);

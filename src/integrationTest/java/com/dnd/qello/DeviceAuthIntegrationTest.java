@@ -167,7 +167,8 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 
 		// 매핑된 핸들러가 없어 404가 나더라도, Security 필터를 통과했다는 사실이 중요하다.
 		// 토큰 없이 호출하면(다른 테스트) 필터에서 401로 막히고, role이 USER가 아니면 403이다.
-		mockMvc.perform(get(PROTECTED_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + issuedToken))
+		mockMvc.perform(get(PROTECTED_PATH).with(AppRequestHeaders.ios()).header(HttpHeaders.AUTHORIZATION,
+				"Bearer " + issuedToken))
 				.andExpect(result -> assertThat(result.getResponse().getStatus()).isNotIn(401, 403));
 	}
 
@@ -176,7 +177,8 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 	void rejectsOperatorRoleTokenOnAppApi() throws Exception {
 		String token = signedToken(claims -> claims.claim("role", "OPERATOR"));
 
-		mockMvc.perform(get(PROTECTED_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+		mockMvc.perform(
+				get(PROTECTED_PATH).with(AppRequestHeaders.ios()).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isForbidden());
 	}
 
@@ -185,7 +187,8 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 	void rejectsTokenWithoutRoleOnAppApi() throws Exception {
 		String token = signedToken(claims -> claims.claims(values -> values.remove("role")));
 
-		mockMvc.perform(get(PROTECTED_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+		mockMvc.perform(
+				get(PROTECTED_PATH).with(AppRequestHeaders.ios()).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isForbidden());
 	}
 
@@ -194,7 +197,8 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 	void rejectsTokenWithDifferentIssuerOnAppApi() throws Exception {
 		String token = signedToken(claims -> claims.issuer("another-service"));
 
-		mockMvc.perform(get(PROTECTED_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+		mockMvc.perform(
+				get(PROTECTED_PATH).with(AppRequestHeaders.ios()).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isUnauthorized());
 	}
 
@@ -203,14 +207,15 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 	void rejectsTokenWithDifferentAudienceOnAppApi() throws Exception {
 		String token = signedToken(claims -> claims.audience(List.of("another-app")));
 
-		mockMvc.perform(get(PROTECTED_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+		mockMvc.perform(
+				get(PROTECTED_PATH).with(AppRequestHeaders.ios()).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isUnauthorized());
 	}
 
 	@Test
 	@DisplayName("유효하지 않은 토큰으로 보호된 /api/** 경로에 접근하면 401을 받는다")
 	void rejectsProtectedApiPathWithoutValidToken() throws Exception {
-		mockMvc.perform(get(PROTECTED_PATH)
+		mockMvc.perform(get(PROTECTED_PATH).with(AppRequestHeaders.ios())
 				.header(HttpHeaders.AUTHORIZATION, "Bearer not-a-real-token"))
 				.andExpect(status().isUnauthorized());
 	}
@@ -218,7 +223,7 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 	@Test
 	@DisplayName("installationId 없는 등록 요청은 400을 받는다")
 	void rejectsRegistrationWithoutInstallationId() throws Exception {
-		mockMvc.perform(post("/api/v1/auth/devices")
+		mockMvc.perform(post("/api/v1/auth/devices").with(AppRequestHeaders.ios())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"platform":"IOS","countryCode":"%s","locale":"ko-KR","timezone":"Asia/Seoul",
@@ -230,7 +235,7 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 	@Test
 	@DisplayName("국가가 없는 등록 요청은 계정과 자격증명을 만들지 않고 400을 반환한다")
 	void rejectsRegistrationWithoutCountryBeforePersistence() throws Exception {
-		mockMvc.perform(post("/api/v1/auth/devices")
+		mockMvc.perform(post("/api/v1/auth/devices").with(AppRequestHeaders.ios())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"installationId":"missing-country","platform":"IOS",
@@ -258,7 +263,7 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 	@Test
 	@DisplayName("INT-002: 이전 앱처럼 coarseRegionCode를 함께 보내도 등록되고 그 값은 저장하지 않는다")
 	void ignoresLegacyCoarseRegionCodeField() throws Exception {
-		mockMvc.perform(post("/api/v1/auth/devices")
+		mockMvc.perform(post("/api/v1/auth/devices").with(AppRequestHeaders.ios())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"installationId":"legacy-app","platform":"IOS","countryCode":"%s",
@@ -274,7 +279,7 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 	@Test
 	@DisplayName("INT-003: 지원하지 않는 국가 코드는 계정과 자격증명을 만들지 않고 400을 반환한다")
 	void rejectsUnsupportedCountryBeforePersistence() throws Exception {
-		mockMvc.perform(post("/api/v1/auth/devices")
+		mockMvc.perform(post("/api/v1/auth/devices").with(AppRequestHeaders.ios())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"installationId":"unsupported-country","platform":"IOS","countryCode":"ZZ",
@@ -288,7 +293,7 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 	}
 
 	private MockHttpServletRequestBuilder register(String installationId) {
-		return post("/api/v1/auth/devices")
+		return post("/api/v1/auth/devices").with(AppRequestHeaders.ios())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{
@@ -306,7 +311,7 @@ class DeviceAuthIntegrationTest extends PostgisContainerIntegrationTestSupport {
 
 	private MockHttpServletRequestBuilder reissue(
 			String installationId, String deviceSecret) {
-		return post("/api/v1/auth/token")
+		return post("/api/v1/auth/token").with(AppRequestHeaders.ios())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"installationId": "%s", "deviceSecret": "%s"}

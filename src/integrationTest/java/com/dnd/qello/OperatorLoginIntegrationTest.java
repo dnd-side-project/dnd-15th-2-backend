@@ -202,7 +202,7 @@ class OperatorLoginIntegrationTest extends PostgisContainerIntegrationTestSuppor
 	@Test
 	@DisplayName("/api는 인증 없이 접근할 수 없고 세션을 만들지 않는다")
 	void appApiChainIsStatelessAndSecured() throws Exception {
-		MvcResult result = mockMvc.perform(get("/api/v1/anything"))
+		MvcResult result = mockMvc.perform(get("/api/v1/anything").with(AppRequestHeaders.android()))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.status").value("error"))
 				.andReturn();

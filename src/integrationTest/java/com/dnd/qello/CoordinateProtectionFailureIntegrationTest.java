@@ -258,7 +258,7 @@ class CoordinateProtectionFailureIntegrationTest extends PostgisContainerIntegra
 		logs.start();
 		logger.addAppender(logs);
 		try {
-			var result = mockMvc.perform(put("/api/v1/direction/presence")
+			var result = mockMvc.perform(put("/api/v1/direction/presence").with(AppRequestHeaders.android())
 					.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 							.jwt(token -> token.subject(Long.toString(senderId))))
 					.contentType(MediaType.APPLICATION_JSON)

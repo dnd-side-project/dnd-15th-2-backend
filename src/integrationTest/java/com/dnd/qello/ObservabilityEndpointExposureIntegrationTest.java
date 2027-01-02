@@ -12,6 +12,8 @@ import org.springframework.boot.test.autoconfigure.actuate.observability.AutoCon
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -59,7 +61,7 @@ class ObservabilityEndpointExposureIntegrationTest extends PostgisContainerInteg
 	@DisplayName("INT-003: management port에서 노출 목록 밖 endpoint와 API 경로는 열리지 않는다")
 	void blocksNonExposedPathsOnManagementPort() {
 		int envStatus = get(managementPort, "/actuator/env").getStatusCode().value();
-		int apiStatus = get(managementPort, "/api/v1/direction/inbox").getStatusCode().value();
+		int apiStatus = appInbox(managementPort).getStatusCode().value();
 
 		// 보안 불변식은 "200이 아니다"이고, 정확한 코드는 실측해 고정한 계약이다.
 		assertThat(envStatus).isNotEqualTo(200).isEqualTo(401);
@@ -81,11 +83,16 @@ class ObservabilityEndpointExposureIntegrationTest extends PostgisContainerInteg
 	@Test
 	@DisplayName("INT-009: 관측 체인 추가 후에도 app port의 도메인 API 인증 계약이 유지된다")
 	void keepsAppApiAuthenticationContractUnchanged() {
-		int status = get(appPort, "/api/v1/direction/inbox").getStatusCode().value();
+		int status = appInbox(appPort).getStatusCode().value();
 
 		assertThat(status)
 				.as("토큰 없는 인증 필요 endpoint")
 				.isEqualTo(401);
+	}
+
+	private ResponseEntity<String> appInbox(int port) {
+		return restTemplate.exchange("http://localhost:" + port + "/api/v1/direction/inbox", HttpMethod.GET,
+				new HttpEntity<>(AppRequestHeaders.androidHttpHeaders()), String.class);
 	}
 
 	private ResponseEntity<String> get(int port, String path) {

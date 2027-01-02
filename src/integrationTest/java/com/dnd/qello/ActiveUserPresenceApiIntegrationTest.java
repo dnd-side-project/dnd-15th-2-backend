@@ -99,13 +99,13 @@ class ActiveUserPresenceApiIntegrationTest extends PostgisContainerIntegrationTe
 		String sentinelLatitude = "37.512345";
 		String sentinelLongitude = "127.098765";
 
-		mockMvc.perform(get("/api/v1/direction/preview")
+		mockMvc.perform(get("/api/v1/direction/preview").with(AppRequestHeaders.android())
 				.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 						.jwt(token -> token.subject(String.valueOf(userA)))))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.errorDetail.code").value("DIR-APP-004"));
 
-		String response = mockMvc.perform(put("/api/v1/direction/presence")
+		String response = mockMvc.perform(put("/api/v1/direction/presence").with(AppRequestHeaders.android())
 				.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 						.jwt(token -> token.subject(String.valueOf(userA))))
 				.contentType(MediaType.APPLICATION_JSON)
@@ -150,7 +150,7 @@ class ActiveUserPresenceApiIntegrationTest extends PostgisContainerIntegrationTe
 	@Test
 	@DisplayName("토큰이 없으면 presence API는 401이고 행을 만들지 않는다")
 	void requiresAppAccessToken() throws Exception {
-		mockMvc.perform(put("/api/v1/direction/presence")
+		mockMvc.perform(put("/api/v1/direction/presence").with(AppRequestHeaders.android())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(request("37.5", "127", "1", true, Instant.now())))
 				.andExpect(status().isUnauthorized());
@@ -163,7 +163,7 @@ class ActiveUserPresenceApiIntegrationTest extends PostgisContainerIntegrationTe
 	void rejectsInvalidJwtSubject() throws Exception {
 		String body = request("37.5", "127", "1", true, Instant.now());
 		for (String subject : new String[]{"0", "-1", "not-a-number", ""}) {
-			mockMvc.perform(put("/api/v1/direction/presence")
+			mockMvc.perform(put("/api/v1/direction/presence").with(AppRequestHeaders.android())
 					.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 							.jwt(token -> token.subject(subject)))
 					.contentType(MediaType.APPLICATION_JSON)
@@ -295,7 +295,7 @@ class ActiveUserPresenceApiIntegrationTest extends PostgisContainerIntegrationTe
 
 	private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder update(long userId,
 			String body) {
-		return put("/api/v1/direction/presence")
+		return put("/api/v1/direction/presence").with(AppRequestHeaders.android())
 				.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 						.jwt(token -> token.subject(String.valueOf(userId))))
 				.contentType(MediaType.APPLICATION_JSON)

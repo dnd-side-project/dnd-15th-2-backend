@@ -89,17 +89,17 @@ class QelloLocalProfileIntegrationTest extends PostgisContainerIntegrationTestSu
 				{"latitude":37.5,"longitude":127.0,"accuracyMeters":1,"receiveAllowed":true,"observedAt":"%s"}
 				""".formatted(java.time.Instant.now());
 		try {
-			mvc.perform(put("/api/v1/direction/presence")
+			mvc.perform(put("/api/v1/direction/presence").with(AppRequestHeaders.android())
 					.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 							.jwt(token -> token.subject(Long.toString(user))))
 					.contentType(MediaType.APPLICATION_JSON).content(body))
 					.andExpect(status().isForbidden()).andExpect(jsonPath("$.errorDetail.code").value("DIR-APP-009"));
-			mvc.perform(post("/api/v1/location-consents")
+			mvc.perform(post("/api/v1/location-consents").with(AppRequestHeaders.android())
 					.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 							.jwt(token -> token.subject(Long.toString(user))))
 					.contentType(MediaType.APPLICATION_JSON)
 					.content("{\"termsVersion\":\"dev-v1\"}")).andExpect(status().isOk());
-			mvc.perform(put("/api/v1/direction/presence")
+			mvc.perform(put("/api/v1/direction/presence").with(AppRequestHeaders.android())
 					.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 							.jwt(token -> token.subject(Long.toString(user))))
 					.contentType(MediaType.APPLICATION_JSON).content(body))

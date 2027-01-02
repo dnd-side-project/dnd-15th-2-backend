@@ -213,7 +213,8 @@ class SignupTermsConsentIntegrationTest extends PostgisContainerIntegrationTestS
 			try (var context = defaultSignupServer(missing); HttpClient client = HttpClient.newHttpClient()) {
 				assertThat(context.getEnvironment().getActiveProfiles()).isEmpty();
 				int isolatedPort = context.getWebServer().getPort();
-				HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + isolatedPort + REGISTER))
+				HttpRequest request = AppRequestHeaders.ios(
+						HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + isolatedPort + REGISTER)))
 						.timeout(Duration.ofSeconds(10)).header("Content-Type", "application/json")
 						.POST(HttpRequest.BodyPublishers.ofString(signupBody().toString())).build();
 				assertError(client.send(request, HttpResponse.BodyHandlers.ofString()), 503, "AUT-APP-015");
@@ -322,7 +323,7 @@ class SignupTermsConsentIntegrationTest extends PostgisContainerIntegrationTestS
 	}
 
 	private HttpRequest.Builder request(String path) {
-		return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+		return AppRequestHeaders.ios(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)))
 				.header("Content-Type", "application/json").timeout(Duration.ofSeconds(10));
 	}
 

@@ -202,7 +202,7 @@ class LocationConsentApiIntegrationTest extends PostgisContainerIntegrationTestS
 		for (var request : List.of(post("/api/v1/location-consents").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"termsVersion\":\"test-v1\"}"), post("/api/v1/location-consents/withdrawals"),
 				get("/api/v1/location-consents/current"))) {
-			mvc.perform(request).andExpect(status().isUnauthorized());
+			mvc.perform(request.with(AppRequestHeaders.android())).andExpect(status().isUnauthorized());
 		}
 		var before = snapshot();
 		for (String body : List.of("{}", "{\"termsVersion\":\" \"}", "{\"termsVersion\":\" test-v1\"}",
@@ -228,7 +228,7 @@ class LocationConsentApiIntegrationTest extends PostgisContainerIntegrationTestS
 		assertThat(jdbc.queryForList("SELECT action FROM location_consent_history WHERE user_id = ? ORDER BY id",
 				String.class, user)).containsExactly("CONSENT", "WITHDRAW");
 		for (String subject : List.of("0", "-1", "invalid")) {
-			mvc.perform(get("/api/v1/location-consents/current")
+			mvc.perform(get("/api/v1/location-consents/current").with(AppRequestHeaders.android())
 					.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 							.jwt(token -> token.subject(subject))))
 					.andExpect(status().isUnauthorized());
@@ -309,7 +309,7 @@ class LocationConsentApiIntegrationTest extends PostgisContainerIntegrationTestS
 	}
 
 	private MockHttpServletRequestBuilder auth(MockHttpServletRequestBuilder request, long id) {
-		return request.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
+		return request.with(AppRequestHeaders.android()).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 				.jwt(token -> token.subject(Long.toString(id))));
 	}
 

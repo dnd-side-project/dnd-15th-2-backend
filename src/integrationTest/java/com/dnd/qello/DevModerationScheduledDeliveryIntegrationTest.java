@@ -273,8 +273,9 @@ abstract class DevModerationIntegrationSupport extends PostgisContainerIntegrati
 	}
 
 	ResultActions api(MockHttpServletRequestBuilder request, long user) throws Exception {
-		return mvc.perform(request.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
-				.jwt(token -> token.subject(Long.toString(user)))));
+		return mvc.perform(request.with(AppRequestHeaders.android())
+				.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
+						.jwt(token -> token.subject(Long.toString(user)))));
 	}
 
 	JsonNode data(MvcResult result) throws Exception {

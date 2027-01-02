@@ -241,7 +241,7 @@ class DevProfileBootIntegrationTest extends PostgisContainerIntegrationTestSuppo
 				""", Long.class);
 		String body = "{\"platform\":\"ANDROID\",\"fid\":\"" + FID + "\"}";
 		try {
-			mockMvc.perform(post("/api/v1/notifications/devices")
+			mockMvc.perform(post("/api/v1/notifications/devices").with(AppRequestHeaders.android())
 					.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 							.jwt(token -> token.subject(Long.toString(userId))))
 					.contentType(MediaType.APPLICATION_JSON).content(body))
@@ -256,7 +256,7 @@ class DevProfileBootIntegrationTest extends PostgisContainerIntegrationTestSuppo
 			assertThat(jdbc.queryForObject("SELECT device_status FROM push_device WHERE user_id = ?",
 					String.class, userId)).isEqualTo("ACTIVE");
 
-			mockMvc.perform(post("/api/v1/notifications/devices/revoke")
+			mockMvc.perform(post("/api/v1/notifications/devices/revoke").with(AppRequestHeaders.android())
 					.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 							.jwt(token -> token.subject(Long.toString(userId))))
 					.contentType(MediaType.APPLICATION_JSON).content(body))
@@ -283,7 +283,7 @@ class DevProfileBootIntegrationTest extends PostgisContainerIntegrationTestSuppo
 				{"latitude":37.5,"longitude":127.0,"accuracyMeters":10,"receiveAllowed":false,"observedAt":"%s"}
 				""".formatted(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
 		try {
-			mockMvc.perform(put("/api/v1/direction/presence")
+			mockMvc.perform(put("/api/v1/direction/presence").with(AppRequestHeaders.android())
 					.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 							.jwt(token -> token.subject(Long.toString(userId))))
 					.contentType(MediaType.APPLICATION_JSON).content(body))
@@ -293,7 +293,7 @@ class DevProfileBootIntegrationTest extends PostgisContainerIntegrationTestSuppo
 					INSERT INTO location_consent_history (user_id, terms_version, action, recorded_at)
 					VALUES (?, 'dev-v1', 'CONSENT', now())
 					""", userId);
-			mockMvc.perform(put("/api/v1/direction/presence")
+			mockMvc.perform(put("/api/v1/direction/presence").with(AppRequestHeaders.android())
 					.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))
 							.jwt(token -> token.subject(Long.toString(userId))))
 					.contentType(MediaType.APPLICATION_JSON).content(body))

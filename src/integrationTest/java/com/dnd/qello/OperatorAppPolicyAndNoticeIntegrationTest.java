@@ -145,8 +145,10 @@ class OperatorAppPolicyAndNoticeIntegrationTest extends PostgisContainerIntegrat
 		Session operator = login(csrf);
 		String bearer = "Bearer " + tokens.issue(operatorId(), AccountRole.USER, 1L).value();
 		bootstrap("IOS").andExpect(jsonPath("$.data.versionPolicy").isEmpty());
-		mvc.perform(post(AppBootstrapApiIntegrationTest.PATH)).andExpect(status().isUnauthorized());
-		mvc.perform(get("/api/v1/location-consents/current")).andExpect(status().isUnauthorized());
+		mvc.perform(post(AppBootstrapApiIntegrationTest.PATH).with(AppRequestHeaders.android()))
+				.andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/v1/location-consents/current").with(AppRequestHeaders.android()))
+				.andExpect(status().isUnauthorized());
 		mvc.perform(get(POLICIES)).andExpect(status().isUnauthorized());
 		mvc.perform(get(NOTICES).header("Authorization", bearer)).andExpect(status().isUnauthorized());
 		ObjectNode changed = policy("1.0.0", "1.1.0", "ios-store");
